@@ -1,0 +1,18 @@
+[package]
+name = "master"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+shared.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+renet_netcode.workspace = true
+log.workspace = true
+env_logger.workspace = true
+rand.workspace = true
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "macros", "migrate", "json"] }
+argon2 = { version = "0.5", features = ["std"] }
+sha2 = "0.10"

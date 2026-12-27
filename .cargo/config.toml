@@ -1,0 +1,3 @@
+# Para mahanap ng `cargo run` ang assets folder sa root ng repo.
+[env]
+BEVY_ASSET_ROOT = { value = ".", relative = true }

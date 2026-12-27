@@ -1,0 +1,364 @@
+use crate::assets::Library;
+use crate::hud::{ALPHA, DIM, INK, PAPER, RED, abs};
+use crate::session::{Join, Notice, Session, connect};
+use crate::settings::{Quality, Settings};
+use crate::{Screen, Typing};
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::picking::hover::Hovered;
+use bevy::prelude::*;
+use bevy::ui_widgets::{Activate, Button};
+use shared::net::api;
+use std::sync::{Mutex, mpsc};
+
+#[derive(Message)]
+pub struct Click(Entity);
+pub fn on_activate(a: On<Activate>, mut w: MessageWriter<Click>) {
+    w.write(Click(a.entity));
+}
+#[derive(Component)]
+pub struct MenuRoot;
+#[derive(Component, Clone, Debug, PartialEq)]
+pub enum Act {
+    Go(Page), Practice(f32), Direct, Login, Register, Logout, Refresh, JoinServer(i64), Sens(f32), Vol(f32), Fov(f32), Qual, Full, Resume, SwapTeam, Leave, Quit,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum Page {
+    #[default]
+    Main, Practice, Direct, Online, Settings,
+}
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub enum Field {
+    Name, Address, Master, User, Pass,
+}
+
+type Reply = Result<Got, String>;
+enum Got {
+    Session(api::Session),
+    Servers(Vec<api::ServerRow>),
+    Ticket(String),
+}
+
+#[derive(Resource)]
+pub struct Menu {
+    pub page: Page,
+    focus: Option<Field>,
+    pass: String,
+    account: Option<api::Session>,
+    servers: Vec<api::ServerRow>,
+    busy: bool,
+    tx: mpsc::Sender<Reply>,
+    rx: Mutex<mpsc::Receiver<Reply>>,
+    dirty: bool,
+    was_paused: bool,
+    was_loading: bool,
+}
+impl Default for Menu {
+    fn default() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Menu { page: Page::Main, focus: None, pass: String::new(), account: None, servers: vec![], busy: false, tx, rx: Mutex::new(rx), dirty: true, was_paused: false, was_loading: true }
+    }
+}
+
+fn field_mut<'a>(f: Field, s: &'a mut Settings, m: &'a mut Menu) -> &'a mut String {
+    match f {
+        Field::Name => &mut s.name,
+        Field::Address => &mut s.address,
+        Field::Master => &mut s.master,
+        Field::User => &mut s.username,
+        Field::Pass => &mut m.pass,
+    }
+}
+
+fn call<T: serde::de::DeserializeOwned>(method: &str, url: String, token: Option<&str>, body: Option<serde_json::Value>) -> Result<T, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(8))).http_status_as_error(false).build().into();
+    let auth = token.map(|t| format!("Bearer {t}"));
+    let r = if method == "GET" {
+        let mut q = agent.get(url);
+        if let Some(a) = auth { q = q.header("authorization", a) }
+        q.call()
+    } else {
+        let mut q = agent.post(url);
+        if let Some(a) = auth { q = q.header("authorization", a) }
+        q.send_json(body.unwrap_or(serde_json::json!({})))
+    };
+    let mut r = r.map_err(|_| "Hindi maabot ang master server.".to_string())?;
+    let text = r.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    if !r.status().is_success() {
+        return Err(serde_json::from_str::<api::ApiError>(&text).map_or(format!("Error {}", r.status()), |e| e.error));
+    }
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+impl Menu {
+    fn spawn(&mut self, f: impl FnOnce() -> Reply + Send + 'static) {
+        self.busy = true;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || drop(tx.send(f())));
+    }
+    fn refresh(&mut self, s: &Settings) {
+        let base = s.master.trim_end_matches('/').to_string();
+        self.spawn(move || call("GET", format!("{base}/v1/servers"), None, None).map(Got::Servers));
+    }
+}
+
+pub fn replies(mut m: ResMut<Menu>, mut notice: ResMut<Notice>, s: Res<Settings>, mut commands: Commands, mut next: ResMut<NextState<Screen>>) {
+    let Ok(r) = m.rx.get_mut().unwrap().try_recv() else { return };
+    m.busy = false;
+    m.dirty = true;
+    match r {
+        Ok(Got::Session(a)) => {
+            m.account = Some(a);
+            m.pass.clear();
+            notice.0.clear();
+            m.refresh(&s);
+        }
+        Ok(Got::Servers(l)) => m.servers = l,
+        Ok(Got::Ticket(t)) => enter(Join::Ticket(t), &mut commands, &mut next, &mut notice),
+        Err(e) => notice.0 = e,
+    }
+}
+
+pub fn enter(j: Join, commands: &mut Commands, next: &mut NextState<Screen>, notice: &mut Notice) {
+    match connect(j) {
+        Ok(s) => {
+            commands.insert_resource(s);
+            notice.0.clear();
+            next.set(Screen::Playing);
+        }
+        Err(e) => notice.0 = e,
+    }
+}
+
+pub fn keyboard(mut keys: MessageReader<KeyboardInput>, mut m: ResMut<Menu>, mut s: ResMut<Settings>) {
+    let Some(f) = m.focus else {
+        keys.clear();
+        return;
+    };
+    for k in keys.read().filter(|k| k.state.is_pressed()) {
+        match &k.logical_key {
+            Key::Enter | Key::Escape => m.focus = None,
+            Key::Tab => m.focus = Some(match f { Field::User => Field::Pass, Field::Pass => Field::User, x => x }),
+            Key::Backspace => drop(field_mut(f, &mut s, &mut m).pop()),
+            _ => {
+                if let Some(t) = &k.text {
+                    let max = match f { Field::Name | Field::User => 16, _ => 80 };
+                    let v = field_mut(f, &mut s, &mut m);
+                    v.extend(t.chars().filter(|c| !c.is_control()));
+                    while v.chars().count() > max { v.pop(); }
+                }
+            }
+        }
+        m.dirty = true;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn clicks(
+    mut msgs: MessageReader<Click>, q: Query<(Option<&Act>, Option<&Field>)>, mut m: ResMut<Menu>, mut s: ResMut<Settings>, mut commands: Commands,
+    mut next: ResMut<NextState<Screen>>, mut notice: ResMut<Notice>, mut typing: ResMut<Typing>, session: Option<ResMut<Session>>, mut exit: MessageWriter<AppExit>, mut sfx: crate::fx::Sfx,
+) {
+    let Some((act, field)) = msgs.read().last().and_then(|c| q.get(c.0).ok()) else { return };
+    sfx.play("ui", 0.8, None);
+    m.dirty = true;
+    m.focus = field.copied();
+    let Some(act) = act.cloned() else { return };
+    let base = s.master.trim().trim_end_matches('/').to_string();
+    match act {
+        Act::Go(p) => {
+            m.page = p;
+            notice.0.clear();
+            if p == Page::Online {
+                m.refresh(&s);
+            }
+        }
+        Act::Practice(skill) => enter(Join::Practice { bots: 10, skill }, &mut commands, &mut next, &mut notice),
+        Act::Direct => enter(Join::Direct(s.address.clone()), &mut commands, &mut next, &mut notice),
+        Act::Login | Act::Register => {
+            if !m.busy {
+                let path = if act == Act::Login { "login" } else { "register" };
+                let body = serde_json::json!({ "username": s.username.trim(), "password": m.pass });
+                m.spawn(move || call("POST", format!("{base}/v1/auth/{path}"), None, Some(body)).map(Got::Session));
+            }
+        }
+        Act::Logout => m.account = None,
+        Act::Refresh => m.refresh(&s),
+        Act::JoinServer(id) => match &m.account {
+            None => notice.0 = "Mag-login muna bago sumali.".into(),
+            Some(a) => {
+                let t = a.token.clone();
+                m.spawn(move || call::<api::JoinTicket>("POST", format!("{base}/v1/servers/{id}/join"), Some(&t), None).map(|t| Got::Ticket(t.token)));
+            }
+        },
+        Act::Sens(d) => s.sensitivity = ((s.sensitivity + d) * 10.0).round().clamp(1.0, 50.0) / 10.0,
+        Act::Vol(d) => s.volume = ((s.volume + d) * 10.0).round().clamp(0.0, 10.0) / 10.0,
+        Act::Fov(d) => s.fov = (s.fov + d).clamp(70.0, 110.0),
+        Act::Qual => s.quality = match s.quality { Quality::Low => Quality::Medium, Quality::Medium => Quality::High, Quality::High => Quality::Ultra, Quality::Ultra => Quality::Low },
+        Act::Full => s.fullscreen = !s.fullscreen,
+        Act::Resume => typing.paused = false,
+        Act::SwapTeam => {
+            if let Some(mut x) = session {
+                let t = x.team().other();
+                x.send(shared::net::ClientMsg::Team(t));
+            }
+            typing.paused = false;
+        }
+        Act::Leave => {
+            commands.remove_resource::<Session>();
+            typing.paused = false;
+            next.set(Screen::Menu);
+        }
+        Act::Quit => drop(exit.write(AppExit::Success)),
+    }
+}
+
+pub fn hover(mut q: Query<(&Hovered, &mut BackgroundColor), (Changed<Hovered>, With<Act>)>) {
+    for (i, mut b) in &mut q {
+        b.0 = if !i.get() { BTN } else { Color::srgba(0.36, 0.46, 0.3, 0.95) };
+    }
+}
+const BTN: Color = Color::srgba(0.13, 0.15, 0.14, 0.92);
+
+pub fn pause(keys: Res<ButtonInput<KeyCode>>, mut t: ResMut<Typing>, screen: Res<State<Screen>>, mut m: ResMut<Menu>) {
+    if *screen.get() == Screen::Playing && keys.just_pressed(KeyCode::Escape) && !t.chat && m.focus.is_none() {
+        t.paused = !t.paused;
+        t.loadout = false;
+        m.page = Page::Main;
+        m.dirty = true;
+    }
+}
+
+pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notice: Res<Notice>, screen: Res<State<Screen>>, typing: Res<Typing>, lib: Res<Library>, old: Query<Entity, With<MenuRoot>>, demo: Option<Res<crate::demo::Demo>>) {
+    let playing = *screen.get() == Screen::Playing;
+    let show = (!playing || typing.paused) && demo.is_none_or(|d| d.menu);
+    if !(m.dirty || notice.is_changed() || screen.is_changed() || typing.paused != m.was_paused || lib.loading() != m.was_loading) {
+        return;
+    }
+    m.dirty = false;
+    m.was_paused = typing.paused;
+    m.was_loading = lib.loading();
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    if !show {
+        return;
+    }
+    let button = |p: &mut ChildSpawnerCommands, t: &str, a: Act, w: f32| {
+        p.spawn((Button, Hovered::default(), a, Node { min_width: px(w), padding: UiRect::axes(px(16), px(9)), border: UiRect::left(px(3)), ..default() }, BackgroundColor(BTN), BorderColor::all(ALPHA))).with_children(|p| { p.spawn((Text::new(t), lib.text(18.0), TextColor(PAPER))); });
+    };
+    let text = |p: &mut ChildSpawnerCommands, t: String, size: f32, c: Color| { p.spawn((Text::new(t), lib.text(size), TextColor(c))); };
+    let input = |p: &mut ChildSpawnerCommands, name: &str, f: Field| {
+        let on = m.focus == Some(f);
+        let v = match f { Field::Name => s.name.clone(), Field::Address => s.address.clone(), Field::Master => s.master.clone(), Field::User => s.username.clone(), Field::Pass => "*".repeat(m.pass.chars().count()) };
+        p.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(3), ..default() }).with_children(|p| {
+            text(p, name.into(), 13.0, DIM);
+            p.spawn((Button, Hovered::default(), f, Node { width: px(300), min_height: px(38), padding: UiRect::axes(px(10), px(7)), border: UiRect::all(px(1)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), BorderColor::all(if on { ALPHA } else { DIM.with_alpha(0.4) }))).with_children(|p| text(p, if on { format!("{v}|") } else { v }, 17.0, PAPER));
+        });
+    };
+    let step = |p: &mut ChildSpawnerCommands, name: &str, v: String, a: Act, b: Act| {
+        p.spawn(Node { align_items: AlignItems::Center, column_gap: px(8), ..default() }).with_children(|p| {
+            p.spawn(Node { width: px(150), ..default() }).with_children(|p| text(p, name.into(), 16.0, DIM));
+            button(p, "-", a, 0.0);
+            p.spawn(Node { width: px(64), justify_content: JustifyContent::Center, ..default() }).with_children(|p| text(p, v, 18.0, PAPER));
+            button(p, "+", b, 0.0);
+        });
+    };
+    commands.spawn((MenuRoot, GlobalZIndex(10), Node { width: percent(100), height: percent(100), ..abs() }, BackgroundColor(if playing { Color::srgba(0.0, 0.0, 0.0, 0.5) } else { Color::NONE }))).with_children(|r| {
+        r.spawn((Node { height: percent(100), width: px(if m.page == Page::Online { 640 } else { 400 }), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::axes(px(48), px(30)), row_gap: px(9), ..default() }, BackgroundColor(INK))).with_children(|p| {
+            p.spawn((Text::new("KAMPILAN"), lib.title(66.0), TextColor(PAPER)));
+            p.spawn(Node { margin: UiRect::bottom(px(14)), ..default() }).with_children(|p| text(p, if lib.loading() { "Naglo-load ng mapa...".into() } else { "Team Deathmatch   /   Bodega".into() }, 15.0, DIM));
+            match m.page {
+                Page::Main if playing => {
+                    button(p, "Ituloy", Act::Resume, 280.0);
+                    button(p, "Lumipat ng team", Act::SwapTeam, 280.0);
+                    button(p, "Settings", Act::Go(Page::Settings), 280.0);
+                    button(p, "Umalis sa laban", Act::Leave, 280.0);
+                }
+                Page::Main => {
+                    input(p, "Pangalan mo", Field::Name);
+                    button(p, "Practice kasama ang bots", Act::Go(Page::Practice), 300.0);
+                    button(p, "Online servers", Act::Go(Page::Online), 300.0);
+                    button(p, "Direct connect (LAN)", Act::Go(Page::Direct), 300.0);
+                    button(p, "Settings", Act::Go(Page::Settings), 300.0);
+                    button(p, "Quit", Act::Quit, 300.0);
+                }
+                Page::Practice => {
+                    text(p, "Gaano kagaling ang bots?".into(), 17.0, PAPER);
+                    button(p, "Madali", Act::Practice(0.2), 300.0);
+                    button(p, "Katamtaman", Act::Practice(0.5), 300.0);
+                    button(p, "Mahirap", Act::Practice(0.85), 300.0);
+                    button(p, "Bumalik", Act::Go(Page::Main), 300.0);
+                }
+                Page::Direct => {
+                    input(p, "Address ng server", Field::Address);
+                    button(p, "Sumali", Act::Direct, 300.0);
+                    button(p, "Bumalik", Act::Go(Page::Main), 300.0);
+                }
+                Page::Online => {
+                    input(p, "Master server", Field::Master);
+                    if let Some(a) = &m.account {
+                        text(p, format!("{}   {}   {} EXP", a.username, a.rank, a.exp), 18.0, ALPHA);
+                    } else {
+                        p.spawn(Node { column_gap: px(10), ..default() }).with_children(|p| { input(p, "Username", Field::User); });
+                        input(p, "Password", Field::Pass);
+                        p.spawn(Node { column_gap: px(8), ..default() }).with_children(|p| {
+                            button(p, "Login", Act::Login, 110.0);
+                            button(p, "Gumawa ng account", Act::Register, 180.0);
+                        });
+                    }
+                    p.spawn(Node { margin: UiRect::top(px(12)), flex_direction: FlexDirection::Column, row_gap: px(5), ..default() }).with_children(|p| {
+                        if m.servers.is_empty() {
+                            text(p, if m.busy { "Hinahanap ang servers...".into() } else { "Walang online na server ngayon.".into() }, 16.0, DIM);
+                        }
+                        for x in m.servers.iter().take(8) {
+                            button(p, &format!("{}{}   {}/{}   ({} bots)", if x.official { "[OFFICIAL] " } else { "" }, x.name, x.players, x.max_players, x.bots), Act::JoinServer(x.id), 520.0);
+                        }
+                    });
+                    p.spawn(Node { column_gap: px(8), margin: UiRect::top(px(8)), ..default() }).with_children(|p| {
+                        button(p, "I-refresh", Act::Refresh, 110.0);
+                        if m.account.is_some() { button(p, "Logout", Act::Logout, 110.0); }
+                        button(p, "Bumalik", Act::Go(Page::Main), 110.0);
+                    });
+                }
+                Page::Settings => {
+                    step(p, "Sensitivity", format!("{:.1}", s.sensitivity), Act::Sens(-0.1), Act::Sens(0.1));
+                    step(p, "Volume", format!("{:.0}%", s.volume * 100.0), Act::Vol(-0.1), Act::Vol(0.1));
+                    step(p, "FOV", format!("{:.0}", s.fov), Act::Fov(-5.0), Act::Fov(5.0));
+                    button(p, &format!("Graphics: {:?}", s.quality), Act::Qual, 300.0);
+                    text(p, "Magbabago ang linaw ng textures sa susunod na bukas.".into(), 13.0, DIM);
+                    button(p, if s.fullscreen { "Fullscreen: ON" } else { "Fullscreen: OFF" }, Act::Full, 300.0);
+                    button(p, "Bumalik", Act::Go(Page::Main), 300.0);
+                }
+            }
+            if !notice.0.is_empty() {
+                p.spawn(Node { margin: UiRect::top(px(10)), ..default() }).with_children(|p| text(p, notice.0.clone(), 16.0, RED));
+            }
+        });
+    });
+}
+
+#[derive(Component)]
+pub struct Cover;
+/// Takip habang naglo-load ang mapa at kino-compile ng GPU ang mga shader.
+pub fn cover(mut commands: Commands, lib: Res<Library>, q: Query<(Entity, &Children), With<Cover>>, mut texts: Query<&mut Text>, mut left: Local<Option<f32>>, time: Res<Time<Real>>, demo: Option<Res<crate::demo::Demo>>, photo: Option<Res<crate::demo::Photo>>) {
+    if demo.is_some() || photo.is_some() || left.is_some_and(|t| t <= 0.0) {
+        return;
+    }
+    let t = left.get_or_insert(2.5);
+    if q.is_empty() {
+        commands.spawn((Cover, GlobalZIndex(50), Node { width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, row_gap: px(10), ..abs() }, BackgroundColor(Color::srgb(0.035, 0.04, 0.038)))).with_children(|p| {
+            p.spawn((Text::new("KAMPILAN"), lib.title(84.0), TextColor(PAPER)));
+            p.spawn((Text::new(""), lib.text(18.0), TextColor(DIM)));
+        });
+        return;
+    }
+    let (done, all) = lib.progress();
+    if done == all && !lib.loading() {
+        *t -= time.delta_secs().min(0.1);
+    }
+    let Ok((e, kids)) = q.single() else { return };
+    if *t <= 0.0 {
+        commands.entity(e).despawn();
+    } else if let Some(mut x) = kids.get(1).and_then(|k| texts.get_mut(*k).ok()) {
+        x.0 = if done < all { format!("Naglo-load  {}%", done * 100 / all.max(1)) } else { "Inihahanda ang ilaw...".into() };
+    }
+}

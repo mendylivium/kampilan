@@ -1,0 +1,38 @@
+# Master + database + isang official server sa iisang VPS.
+# cp .env.example .env, punan, tapos: docker compose up -d --build
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: kampilan
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+      POSTGRES_DB: kampilan
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kampilan"]
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+  master:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: master }
+    environment:
+      DATABASE_URL: postgres://kampilan:${DB_PASSWORD}@db/kampilan
+      KAMPILAN_OFFICIAL_KEY: ${OFFICIAL_KEY:?}
+      TRUST_PROXY: "1"
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+  caddy: # automatic HTTPS
+    image: caddy:2
+    command: caddy reverse-proxy --from ${DOMAIN:?} --to master:8080
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+    restart: unless-stopped
+  game:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: game_server }
+    command: ["--name", "Official #1", "--public", "${PUBLIC_IP:?}:27100", "--master", "http://master:8080"]
+    environment:
+      KAMPILAN_OFFICIAL_KEY: ${OFFICIAL_KEY}
+    ports: ["27100:27100/udp"]
+    depends_on: [master]
+    restart: unless-stopped
+volumes: { db: {}, caddy: {} }

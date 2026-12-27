@@ -1,0 +1,15 @@
+[package]
+name = "client"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+shared.workspace = true
+game_server.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+renet.workspace = true
+renet_netcode.workspace = true
+rand.workspace = true
+ureq.workspace = true
+bevy = { version = "=0.20.1", default-features = false, features = ["3d", "ui", "audio", "wav", "jpeg"] }

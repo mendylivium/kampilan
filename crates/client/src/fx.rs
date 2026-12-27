@@ -1,0 +1,311 @@
+//! Panandaliang effects at tunog.
+use crate::assets::{Library, ViewModelRoot};
+use crate::session::Session;
+use crate::settings::Settings;
+use crate::view::MainCam;
+use bevy::audio::{PlaybackSettings, SpatialScale, Volume};
+use bevy::camera::visibility::NoFrustumCulling;
+use bevy::ecs::system::SystemParam;
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+use rand::Rng;
+use shared::{Surface, WeaponId};
+use std::collections::{HashMap, VecDeque};
+
+#[derive(Resource)]
+pub struct FxMeshes {
+    quad: Handle<Mesh>,
+    bit: Handle<Mesh>,
+    beam: Handle<Mesh>,
+    shell: Handle<Mesh>,
+    tracer: Handle<StandardMaterial>,
+    spark: Handle<StandardMaterial>,
+    chip: Handle<StandardMaterial>,
+    brass: Handle<StandardMaterial>,
+}
+#[derive(Resource, Default)]
+pub struct Holes(VecDeque<Entity>);
+
+#[derive(Component)]
+pub struct Life {
+    t: f32,
+    max: f32,
+}
+#[derive(Component)]
+pub struct Move {
+    v: Vec3,
+    g: f32,
+    spin: Vec3,
+    floor: f32,
+}
+#[derive(Component)]
+pub struct Beam {
+    dir: Vec3,
+    left: f32,
+}
+#[derive(Component)]
+pub struct Puff {
+    grow: f32,
+    alpha: f32,
+    roll: f32,
+}
+#[derive(Component)]
+pub struct Glow(f32);
+
+pub fn setup(mut commands: Commands, mut m: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+    let glow = |r: f32, g: f32, b: f32| StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(r, g, b)), unlit: true, fog_enabled: false, ..default() };
+    commands.insert_resource(FxMeshes {
+        quad: m.add(Rectangle::new(1.0, 1.0)),
+        bit: m.add(Cuboid::new(1.0, 1.0, 1.0)),
+        beam: m.add(Cuboid::new(0.012, 0.012, 1.0)),
+        shell: m.add(Cylinder::new(0.0035, 0.02).mesh().resolution(8)),
+        tracer: mats.add(StandardMaterial { alpha_mode: AlphaMode::Add, ..glow(9.0, 5.6, 2.2) }),
+        spark: mats.add(glow(22.0, 11.0, 3.2)),
+        chip: mats.add(StandardMaterial { base_color: Color::srgb(0.42, 0.4, 0.37), perceptual_roughness: 1.0, ..default() }),
+        brass: mats.add(StandardMaterial { base_color: Color::srgb(0.85, 0.65, 0.3), metallic: 0.9, perceptual_roughness: 0.35, ..default() }),
+    });
+}
+
+#[derive(SystemParam)]
+pub struct Fx<'w, 's> {
+    commands: Commands<'w, 's>,
+    m: Res<'w, FxMeshes>,
+    lib: Res<'w, Library>,
+    mats: ResMut<'w, Assets<StandardMaterial>>,
+    holes: ResMut<'w, Holes>,
+    vms: Query<'w, 's, (Entity, &'static Visibility), With<ViewModelRoot>>,
+}
+impl Fx<'_, '_> {
+    fn facing(n: Vec3) -> Quat {
+        Quat::from_rotation_arc(Vec3::Z, n)
+    }
+    pub fn flash_view(&mut self, w: WeaponId, at: Vec3, seed: u32) {
+        let size = match w {
+            WeaponId::Sm9 => 0.09,
+            WeaponId::P12 => 0.12,
+            WeaponId::Lr7 => 0.26,
+            _ => 0.17,
+        };
+        let Some((e, _)) = self.vms.iter().find(|v| *v.1 == Visibility::Inherited) else { return };
+        let roll = seed as f32 * 2.4;
+        let id = self
+            .commands
+            .spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.flash.clone()), NotShadowCaster, NoFrustumCulling, Life { t: 0.0, max: 0.035 }, Transform { translation: at - Vec3::Z * 0.02, rotation: Quat::from_rotation_z(roll), scale: Vec3::splat(size) }))
+            .id();
+        self.commands.entity(e).add_child(id);
+    }
+    pub fn flash_world(&mut self, at: Vec3, dir: Vec3) {
+        for r in [0.0, 1.57] {
+            let rot = Quat::from_rotation_arc(Vec3::X, dir) * Quat::from_rotation_x(r);
+            self.commands.spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.flash.clone()), NotShadowCaster, Life { t: 0.0, max: 0.05 }, Transform { translation: at + dir * 0.1, rotation: rot, scale: Vec3::splat(0.42) }));
+        }
+        self.commands.spawn((PointLight { color: Color::srgb(1.0, 0.8, 0.5), intensity: 26_000.0, range: 7.0, ..default() }, Life { t: 0.0, max: 0.05 }, Transform::from_translation(at + dir * 0.2)));
+    }
+    pub fn tracer(&mut self, from: Vec3, to: Vec3) {
+        let d = to - from;
+        let len = d.length();
+        if len < 4.0 {
+            return;
+        }
+        let dir = d / len;
+        self.commands.spawn((Mesh3d(self.m.beam.clone()), MeshMaterial3d(self.m.tracer.clone()), NotShadowCaster, Beam { dir, left: len - 1.5 }, Transform { translation: from + dir * 1.5, rotation: Quat::from_rotation_arc(Vec3::Z, dir), scale: Vec3::new(1.0, 1.0, 2.6) }));
+    }
+    pub fn shell(&mut self, at: Vec3, rot: Quat) {
+        let mut r = rand::rng();
+        let v = rot * Vec3::new(r.random_range(1.4..2.2), r.random_range(1.2..1.9), r.random_range(-0.2..0.4));
+        self.commands.spawn((Mesh3d(self.m.shell.clone()), MeshMaterial3d(self.m.brass.clone()), NotShadowCaster, Life { t: 0.0, max: 1.6 }, Move { v, g: 9.0, spin: Vec3::new(14.0, 3.0, 9.0), floor: at.y - 1.55 }, Transform { translation: at, rotation: rot * Quat::from_rotation_x(1.57), scale: Vec3::ONE }));
+    }
+    pub fn puff(&mut self, at: Vec3, v: Vec3, size: f32, grow: f32, life: f32, c: Color) {
+        let mat = self.mats.add(StandardMaterial { base_color: c, base_color_texture: Some(self.lib.smoke.clone()), alpha_mode: AlphaMode::Blend, unlit: true, cull_mode: None, ..default() });
+        let roll = rand::rng().random_range(0.0..6.28);
+        self.commands.spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(mat), NotShadowCaster, Life { t: 0.0, max: life }, Puff { grow, alpha: c.alpha(), roll }, Move { v, g: 0.0, spin: Vec3::ZERO, floor: -99.0 }, Transform::from_translation(at).with_scale(Vec3::splat(size))));
+    }
+    fn bits(&mut self, at: Vec3, n: Vec3, count: usize, spark: bool, speed: f32) {
+        let mut r = rand::rng();
+        let mat = if spark { self.m.spark.clone() } else { self.m.chip.clone() };
+        for _ in 0..count {
+            let v = (n * 0.9 + Vec3::new(r.random_range(-1.0..1.0), r.random_range(-0.5..1.0), r.random_range(-1.0..1.0)) * 0.8) * speed * r.random_range(0.4..1.0);
+            let s = if spark { Vec3::new(0.007, 0.007, 0.05) } else { Vec3::splat(r.random_range(0.004..0.011)) };
+            self.commands.spawn((Mesh3d(self.m.bit.clone()), MeshMaterial3d(mat.clone()), NotShadowCaster, Life { t: 0.0, max: if spark { 0.25 } else { 0.7 } }, Move { v, g: 9.0, spin: if spark { Vec3::ZERO } else { Vec3::splat(9.0) }, floor: 0.01 }, Transform { translation: at + n * 0.02, rotation: Quat::from_rotation_arc(Vec3::Z, v.normalize_or(Vec3::Z)), scale: s }));
+        }
+    }
+    pub fn impact(&mut self, at: Vec3, n: Vec3, s: Surface) {
+        let c = match s {
+            Surface::Concrete => Color::srgba(0.55, 0.52, 0.47, 0.5),
+            Surface::Wood => Color::srgba(0.6, 0.48, 0.34, 0.45),
+            Surface::Dirt => Color::srgba(0.6, 0.5, 0.36, 0.55),
+            Surface::Metal => Color::srgba(0.6, 0.6, 0.6, 0.2),
+        };
+        self.puff(at + n * 0.05, n * 0.7, 0.12, 1.1, 0.55, c);
+        self.bits(at, n, 5, s == Surface::Metal, if s == Surface::Metal { 5.0 } else { 2.6 });
+        let roll = rand::rng().random_range(0.0..6.28);
+        let e = self
+            .commands
+            .spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.hole.clone()), NotShadowCaster, Life { t: 0.0, max: 14.0 }, Transform { translation: at + n * 0.004, rotation: Self::facing(n) * Quat::from_rotation_z(roll), scale: Vec3::splat(0.12) }))
+            .id();
+        self.holes.0.push_back(e);
+        if self.holes.0.len() > 90
+            && let Some(e) = self.holes.0.pop_front()
+        {
+            self.commands.entity(e).try_despawn();
+        }
+    }
+    pub fn blood(&mut self, at: Vec3, dir: Vec3) {
+        self.puff(at, dir * 0.8, 0.1, 1.0, 0.3, Color::srgba(0.42, 0.05, 0.04, 0.75));
+    }
+    pub fn boom(&mut self, at: Vec3) {
+        let mut r = rand::rng();
+        self.commands.spawn((Glow(2_600_000.0), PointLight { color: Color::srgb(1.0, 0.7, 0.4), intensity: 2_600_000.0, range: 22.0, ..default() }, Life { t: 0.0, max: 0.22 }, Transform::from_translation(at + Vec3::Y * 0.6)));
+        for k in 0..6 {
+            let v = Vec3::new(r.random_range(-2.0..2.0), r.random_range(0.4..2.6), r.random_range(-2.0..2.0));
+            self.puff(at + Vec3::Y * 0.4 + v * 0.12, v * 1.4, 0.8, 4.0, 0.22, Color::LinearRgba(LinearRgba::new(12.0, 5.0 + 0.5 * k as f32, 1.3, 0.9)));
+        }
+        for _ in 0..12 {
+            let v = Vec3::new(r.random_range(-1.6..1.6), r.random_range(0.3..1.9), r.random_range(-1.6..1.6));
+            let g = r.random_range(0.2..0.42);
+            self.puff(at + Vec3::Y * 0.3 + v * 0.3, v, 1.0, 1.5, r.random_range(1.1..2.3), Color::srgba(g, g * 0.95, g * 0.88, 0.62));
+        }
+        self.bits(at + Vec3::Y * 0.1, Vec3::Y, 26, true, 11.0);
+        self.bits(at + Vec3::Y * 0.1, Vec3::Y, 14, false, 7.0);
+    }
+}
+
+pub fn update(
+    mut commands: Commands, time: Res<Time>, cam: Query<&GlobalTransform, With<MainCam>>, mut mats: ResMut<Assets<StandardMaterial>>,
+    mut q: Query<(Entity, &mut Life, &mut Transform, Option<&mut Move>, Option<&mut Puff>, Option<&MeshMaterial3d<StandardMaterial>>, Option<&Glow>, Option<&mut PointLight>), Without<Beam>>,
+    mut beams: Query<(Entity, &mut Beam, &mut Transform), Without<Life>>,
+) {
+    let dt = time.delta_secs();
+    let face = cam.single().map_or(Quat::IDENTITY, |c| c.rotation());
+    for (e, mut l, mut t, mv, puff, mat, glow, light) in &mut q {
+        l.t += dt;
+        if l.t > l.max {
+            commands.entity(e).try_despawn();
+            continue;
+        }
+        let k = l.t / l.max;
+        if let Some(mut m) = mv {
+            m.v.y -= m.g * dt;
+            t.translation += m.v * dt;
+            if t.translation.y < m.floor {
+                t.translation.y = m.floor;
+                m.v = Vec3::new(m.v.x * 0.4, -m.v.y * 0.3, m.v.z * 0.4);
+                m.spin *= 0.4;
+            }
+            t.rotate_local(Quat::from_scaled_axis(m.spin * dt));
+            if m.g == 0.0 {
+                m.v *= (-2.0 * dt).exp();
+            }
+        }
+        if let Some(p) = puff {
+            t.scale += Vec3::splat(p.grow * dt * (1.0 - k * 0.7));
+            t.rotation = face * Quat::from_rotation_z(p.roll);
+            if let Some(mut m) = mat.and_then(|m| mats.get_mut(m)) {
+                m.base_color.set_alpha(p.alpha * (1.0 - k) * (1.0 - k * 0.3));
+            }
+        }
+        if let (Some(g), Some(mut p)) = (glow, light) {
+            p.intensity = g.0 * (1.0 - k) * (1.0 - k);
+        }
+    }
+    for (e, mut b, mut t) in &mut beams {
+        let s = (260.0 * dt).min(b.left);
+        t.translation += b.dir * s;
+        b.left -= s;
+        if b.left <= 0.0 {
+            commands.entity(e).try_despawn();
+        }
+    }
+}
+
+/// Mga granada na lumilipad.
+pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Library>, mut live: Local<HashMap<u16, Entity>>, mut q: Query<&mut Transform>, time: Res<Time>) {
+    let empty = HashMap::new();
+    let now = session.as_ref().map_or(&empty, |s| &s.frags);
+    live.retain(|id, e| {
+        let keep = now.contains_key(id);
+        if !keep {
+            commands.entity(*e).try_despawn();
+        }
+        keep
+    });
+    for (id, b) in now {
+        let Some((_, p)) = b.back() else { continue };
+        match live.get(id) {
+            Some(e) => {
+                if let Ok(mut t) = q.get_mut(*e) {
+                    let k = 1.0 - (-22.0 * time.delta_secs()).exp();
+                    let d = *p - t.translation;
+                    t.translation += d * k;
+                    t.rotate_local_x(d.length() * 6.0);
+                }
+            }
+            None => {
+                let e = commands.spawn((WorldAssetRoot(lib.guns[&WeaponId::Frag].clone()), Transform::from_translation(*p))).id();
+                live.insert(*id, e);
+            }
+        }
+    }
+}
+
+#[derive(Resource)]
+pub struct Sounds(HashMap<String, Handle<AudioSource>>);
+const NAMES: [&str; 36] = [
+    "ar4", "rk7", "sm9", "lr7", "p12", "mag_out", "mag_in", "bolt", "draw", "dry", "swing", "throw", "step_c0", "step_c1", "step_c2", "step_c3", "step_m0",
+    "step_m1", "step_m2", "step_m3", "land", "hit", "headshot", "kill", "hurt", "impact0", "impact1", "impact2", "impact_m", "bounce", "boom", "ui", "start",
+    "win", "lose", "ambient",
+];
+#[derive(Component)]
+pub struct Ambient;
+
+pub fn load_sounds(mut commands: Commands, server: Res<AssetServer>) {
+    let map: HashMap<_, _> = NAMES.iter().map(|n| (n.to_string(), server.load(format!("sounds/{n}.wav")))).collect();
+    commands.spawn((Ambient, AudioPlayer::new(map["ambient"].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.35))));
+    commands.insert_resource(Sounds(map));
+}
+pub fn volume(s: Res<Settings>, mut g: ResMut<GlobalVolume>, mut amb: Query<&mut AudioSink, With<Ambient>>) {
+    if s.is_changed() {
+        g.volume = Volume::Linear(s.volume);
+        for mut a in &mut amb {
+            a.set_volume(Volume::Linear(0.35 * s.volume));
+        }
+    }
+}
+
+#[derive(SystemParam)]
+pub struct Sfx<'w, 's> {
+    commands: Commands<'w, 's>,
+    sounds: Res<'w, Sounds>,
+    cam: Query<'w, 's, &'static GlobalTransform, With<MainCam>>,
+}
+impl Sfx<'_, '_> {
+    pub fn play(&mut self, name: &str, vol: f32, at: Option<Vec3>) {
+        let Some(h) = self.sounds.0.get(name).cloned() else { return };
+        let speed = rand::rng().random_range(0.96..1.04);
+        let base = PlaybackSettings::DESPAWN.with_speed(speed);
+        match at {
+            None => {
+                self.commands.spawn((AudioPlayer::new(h), base.with_volume(Volume::Linear(vol))));
+            }
+            Some(p) => {
+                // sariling paghina ayon sa layo; ang engine ay para lang sa kaliwa/kanan
+                let ear = self.cam.single().map_or(Vec3::ZERO, |c| c.translation());
+                let d = p.distance(ear);
+                let v = vol / (1.0 + (d / 9.0).powf(1.5));
+                if v < 0.012 {
+                    return;
+                }
+                let near = ear + (p - ear).normalize_or(Vec3::Z);
+                self.commands.spawn((AudioPlayer::new(h), base.with_volume(Volume::Linear(v)).with_spatial(true).with_spatial_scale(SpatialScale::new(1.0)), Transform::from_translation(near)));
+            }
+        }
+    }
+    pub fn step(&mut self, at: Option<Vec3>, vol: f32, metal: bool) {
+        let k = rand::rng().random_range(0..4);
+        self.play(&format!("step_{}{k}", if metal { "m" } else { "c" }), vol, at);
+    }
+    pub fn impact(&mut self, at: Vec3, s: Surface) {
+        let k = rand::rng().random_range(0..3);
+        if s == Surface::Metal { self.play("impact_m", 0.4, Some(at)) } else { self.play(&format!("impact{k}"), 0.5, Some(at)) }
+    }
+}
