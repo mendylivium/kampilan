@@ -2,15 +2,20 @@
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 mod assets;
 mod bc;
+mod cars;
 mod demo;
 mod fx;
+mod gait;
 mod hud;
+mod isla;
 mod menu;
 mod nettest;
+mod rig;
 mod session;
 mod settings;
 mod soldiers;
 mod view;
+mod voice;
 
 use bevy::prelude::*;
 use bevy::window::{PresentMode, WindowResolution};
@@ -27,7 +32,6 @@ pub enum Screen {
 pub struct Typing {
     pub paused: bool,
     pub chat: bool,
-    pub loadout: bool,
     pub text: String,
 }
 
@@ -45,13 +49,17 @@ fn main() {
         nettest::ticket(t);
         return;
     }
+    if args.iter().any(|a| a == "--nettest-ride") {
+        nettest::ride();
+        return;
+    }
     if args.iter().any(|a| a == "--nettest") {
         nettest::run();
         return;
     }
     let demo = opt("--demo");
     let photo = opt("--photo");
-    let settings = if demo.is_some() || photo.is_some() { settings::Settings { quality: match opt("--quality").as_deref() { Some("low") => settings::Quality::Low, Some("high") => settings::Quality::High, Some("ultra") => settings::Quality::Ultra, _ => settings::Quality::Medium }, detected: true, ..default() } } else { settings::Settings::load() };
+    let settings = if demo.is_some() || photo.is_some() || opt("--demo-ride").is_some() { settings::Settings { quality: match opt("--quality").as_deref() { Some("low") => settings::Quality::Low, Some("high") => settings::Quality::High, Some("ultra") => settings::Quality::Ultra, _ => settings::Quality::Medium }, detected: true, render: knob("RENDER", 1.0), ..default() } } else { settings::Settings::load() };
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -64,7 +72,8 @@ fn main() {
         ..default()
     }))
     .init_state::<Screen>()
-    .insert_resource(ClearColor(Color::srgb(0.7, 0.72, 0.74)))
+    .add_plugins(isla::IslaPlugin)
+    .insert_resource(ClearColor(Color::srgb(0.10, 0.11, 0.12)))
     .insert_resource(settings)
     .init_resource::<Typing>()
     .init_resource::<menu::Menu>()
@@ -72,33 +81,92 @@ fn main() {
     .init_resource::<session::Eye>()
     .init_resource::<session::Notice>()
     .init_resource::<view::Feel>()
+    .init_resource::<view::BigMap>()
+    .init_resource::<rig::Grips>()
     .init_resource::<fx::Holes>()
+    .init_resource::<voice::Talk>()
     .add_message::<session::GameMsg>()
     .add_message::<menu::Click>()
     .add_observer(menu::on_activate)
-    .add_systems(Startup, ((assets::load, fx::load_sounds, fx::setup), (view::setup, hud::spawn)).chain())
+    .add_systems(Startup, ((assets::load, fx::load_sounds, fx::setup, cars::load), (view::setup, hud::spawn)).chain())
     .add_systems(PreUpdate, session::receive)
     .add_systems(
         Update,
         (
-            (menu::pause, menu::keyboard.run_if(menu_open), menu::clicks, menu::replies, menu::hover, hud::chat_and_loadout).chain(),
+            (menu::pause, menu::keyboard.run_if(menu_open), menu::clicks, menu::replies, menu::hover, hud::chat).chain(),
             (view::controls, session::predict).chain(),
-            (soldiers::sync, soldiers::index, soldiers::animate, soldiers::blobs).chain(),
-            (view::camera, view::index_nodes, view::sleeves, view::viewmodel, view::own_effects, view::own_steps, soldiers::events, fx::frags).chain(),
-            (hud::events, hud::expire, hud::texts, hud::marks, hud::radar, hud::tags, hud::board, hud_visible).chain(),
+            (cars::sync, cars::index, cars::animate, cars::sounds, voice::update).chain(),
+            (soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::dummies, soldiers::blobs, soldiers::loot).chain(),
+            (view::camera, view::index_nodes, view::viewmodel, view::own_effects, view::own_steps, soldiers::events, fx::frags).chain(),
+            (hud::events, hud::expire, hud::texts, hud::marks, hud::maps, hud::tags, hud::board, hud_visible).chain(),
             menu::draw,
             menu::cover,
         )
             .chain(),
     )
-    .add_systems(Update, (assets::mipmaps, assets::lightmaps, assets::dress, assets::apply_quality, assets::reveal, view::detect, view::quality, view::cursor, fx::update, fx::volume, settings::autosave));
+    .add_systems(Update, (assets::mipmaps, assets::dress, assets::sun_quality, view::loops, view::detect, view::quality, view::cursor, fx::update, fx::volume, settings::autosave, hud::fit, view::resolution, view::adapt))
+    .add_systems(Last, view::pace);
+    if photo.is_some() || demo.is_some() || opt("--demo-ride").is_some() {
+        // mabagal ang bawat frame sa test machine; maliliit na hakbang para natural ang usok
+        app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(60));
+    }
     if let Some(dir) = photo {
+        app.add_systems(Update, cars::parade);
         app.insert_resource(demo::Photo::new(dir, opt("--only"))).add_systems(PostUpdate, demo::photo.before(TransformSystems::Propagate));
+    }
+    if let Some(dir) = opt("--demo-ride") {
+        app.insert_resource(demo::Demo::new(dir, None)).init_resource::<demo::Trip>().add_systems(Update, demo::trip.before(session::predict));
     }
     if let Some(dir) = demo {
         app.insert_resource(demo::Demo::new(dir, opt("--connect"))).add_systems(Update, demo::run.before(session::predict));
     }
+    if std::env::var("KMP_DEBUGUI").is_ok() {
+        app.add_systems(Update, |q: Query<(Entity, &ComputedNode, &InheritedVisibility, &bevy::ui::ComputedUiTargetCamera, &GlobalZIndex)>, f: Res<bevy::diagnostic::FrameCount>| {
+            if f.0 % 20 == 0 {
+                for (e, n, v, c, z) in &q {
+                    println!("UI {} {e} {:?} {} {:?} z{}", f.0, n.size(), v.get(), c.get(), z.0);
+                }
+            }
+        });
+    }
+    if std::env::var("KMP_PROF").is_ok() {
+        prof(&mut app);
+    }
     app.run();
+}
+
+/// `KMP_PROF=1`: ilang ms ang bawat yugto ng isang frame sa CPU.
+fn prof(app: &mut App) {
+    use bevy::app::MainScheduleOrder;
+    use bevy::ecs::schedule::ScheduleLabel;
+    use std::time::Instant;
+    #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+    struct Mark(u8);
+    #[derive(Resource)]
+    struct Clock(Instant, [f64; 6], u32);
+    app.insert_resource(Clock(Instant::now(), [0.0; 6], 0));
+    for k in 0..6u8 {
+        app.add_systems(Mark(k), move |mut c: ResMut<Clock>, q: Query<(), With<Mesh3d>>, v: Query<&ViewVisibility, With<Mesh3d>>| {
+            let now = Instant::now();
+            let ms = now.duration_since(c.0).as_secs_f64() * 1000.0;
+            c.0 = now;
+            c.1[k as usize] += ms;
+            if k == 5 {
+                c.2 += 1;
+                if c.2 == 120 {
+                    println!("ms: render/hintay {:.2} pre {:.2} update {:.2} post {:.2} last {:.2}   mesh {} kita {}", c.1[0] / 120.0, c.1[1] / 120.0, c.1[2] / 120.0, c.1[3] / 120.0, c.1[4] / 120.0, q.iter().count(), v.iter().filter(|v| v.get()).count());
+                    (c.1, c.2) = ([0.0; 6], 0);
+                }
+            }
+        });
+    }
+    let mut o = app.world_mut().resource_mut::<MainScheduleOrder>();
+    o.insert_before(First, Mark(0));
+    o.insert_after(PreUpdate, Mark(1));
+    o.insert_after(Update, Mark(2));
+    o.insert_after(PostUpdate, Mark(3));
+    o.insert_after(Last, Mark(4));
+    o.insert_after(Mark(4), Mark(5));
 }
 
 fn menu_open(t: Res<Typing>, s: Res<State<Screen>>) -> bool {

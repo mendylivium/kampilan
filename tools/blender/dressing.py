@@ -1,6 +1,7 @@
 """Lahat ng palamuti ng mapa: decals, halaman, trusses, yero, mga gusali sa labas. Blender axes (y = -z ng laro)."""
 import sys, os, math, random; sys.path.insert(0, os.path.dirname(__file__))
 from common import *
+import props as PR
 from mathutils import noise as mn
 sys.path.insert(0, os.path.join(ROOT, "tools", "texgen"))
 R = random.Random(9); AW, AH = 2048, 4096
@@ -75,6 +76,7 @@ def ibeam(a, b, h=.16, w=.1, m="steel"):
 def bar(a, b, r=.022, m="steel", seg=4): return cyl(a, b, r, m, seg=seg, bevel=0)
 def both(f): f(1); f(-1)
 
+FAR = []
 def warehouse():
     o = []; Yy = 7.62
     for x in (-10.2, -8.1, -5.0, -1.5, 1.5, 5.0, 8.1, 10.2):   # trusses
@@ -103,8 +105,11 @@ def warehouse():
         # kanal, downspout, aircon, kahon ng kuryente
         g = (lambda y: [(y * s, 0)]); o.append(cyl((-11.6 * s, 8.52 * s, 5.98), (11.6 * s, 8.52 * s, 5.98), .075, "steel", seg=10, bevel=0))
         for x in (-10.8, 10.75): o.append(cyl((x * s, 8.16 * s, .15), (x * s, 8.16 * s, 5.95), .048, "steel", seg=10, bevel=0)); o.append(cyl((x * s, 8.16 * s, 5.9), (x * s, 8.5 * s, 6.0), .048, "steel", seg=10, bevel=0))
-        for x in (-3.4, 8.9): B(x, 8.02, 3.0, x + .86, 8.44, 3.62, m="plaster", b=.02); B(x + .05, 8.02, 2.9, x + .1, 8.42, 3.0, m="steel", b=0); B(x + .76, 8.02, 2.9, x + .81, 8.42, 3.0, m="steel", b=0); decal("vent", ((x + .43) * s, 8.441 * s, 3.31), "y+" if s > 0 else "y-", .56, .54)
-        B(-11.2, 2.75, 1.1, -11.04, 3.35, 1.95, m="steel", b=.015); decal("ebox", (-11.202 * s, 3.05 * s, 1.52), "x-" if s > 0 else "x+", .58, .83); o.append(cyl((-11.1 * s, 3.05 * s, 1.95), (-11.1 * s, 3.05 * s, 5.6), .022, "steel", seg=8, bevel=0))
+        ac = PR.lib("exterior_aircon_unit", lambda n: n.endswith("unit" if s > 0 else "rusted"), 2000, name="ac%d" % s)
+        for x in (-3.4, 8.9): FAR.append(PR.put(ac, ((x + .43) * s, 8.24 * s, 2.62), math.pi if s > 0 else 0, 1.1))
+        FAR.append(PR.put(PR.lib("power_box_01", lambda n: True, 2200), (-11.13 * s, 3.05 * s, 1.1), -math.pi / 2 * s, 1.55)); o.append(cyl((-11.1 * s, 3.05 * s, 1.85), (-11.1 * s, 3.05 * s, 5.6), .022, "steel", seg=8, bevel=0))
+        for y in (-2.75, 2.75): FAR.append(PR.put(PR.lib("industrial_wall_lamp", None, 1500), (-11.08 * s, y * s, 2.55), -math.pi / 2 * s, .95))
+        for x in (-10.4, 10.4): FAR.append(PR.put(PR.lib("security_camera_01", None, 1800), (x * s, 8.36 * s, 4.7), math.pi if s > 0 else 0, 1.25))
         # loob: tubo sa dingding
         for z, r in ((2.62, .035), (2.74, .022)): o.append(cyl((-10.52 * s, 2.3 * s, z), (-10.52 * s, 7.5 * s, z), r, "steel", seg=8, bevel=0))
         for x in (-9.4, 9.8): o.append(cyl((x * s, -7.56 * s, .1), (x * s, -7.56 * s, 5.3), .045, "rail" if x > 0 else "steel", seg=10, bevel=0))
@@ -116,7 +121,7 @@ def warehouse():
         for x in (-8.6, -3, 7.5): decal("moss", (x * s, 8.062 * s, .3), fy, 3.4, .62)
         for y in (-5.4, 5.2): decal("moss", (-11.062 * s, y * s, .3), f, 3.4, .62)
         gi = "x+" if s > 0 else "x-"; decal("drip", (-10.6 * s, 5 * s, 4.6), gi, 3.6, 1.9); decal("bawal", (-10.6 * s, -3.1 * s, 1.75), gi, .85, .85); decal("graf2", (-3 * s, -7.6 * s, 1.5), fy, 3.4, 1.6)
-        decal("door", (9.2 * s, 7.6 * s, 1.05), "y-" if s > 0 else "y+", 1.05, 2.1)
+        FAR.append(PR.put(PR.lib("rollershutter_door", lambda n: n.endswith("graffiti") == (s < 0), name="rs%d" % s), (9.2 * s, 7.46 * s, 0), 0 if s > 0 else math.pi, 1.0))
         for x0, x1 in ((-11.45, -7.6), (-5.6, -1.0)): 
             a, b = sorted((x0 * s, x1 * s)); o.extend(sheet(a, b, -8.55, 8.55, 6.12))
             for xx in ((x1,) if x0 < -11 else (x0, x1)): o.append(box((xx * s - .02, -5, 6.0), (xx * s + .02, 5, 6.24), "steel", 0))
@@ -165,7 +170,7 @@ def ground(blocked):
             if not blocked(x, 9.6 * s, .1): decal("yline", (x, 22.9 * s, 0), "z+", 4., 1.1)
         for y in (-13, 13): decal("arrow", (-23 * s, y, 0), "z+", 1.5, 2.6, -math.pi / 2 * s)
         decal("hatch", (-12.6 * s, 0, 0), "z+", 2.6, 3.9); decal("hatch", (3.2 * s, 9.2 * s, 0), "z+", 2.4, 2.); decal("num7", (-27 * s, 0, 0), "z+", 3.2, 3.2, -math.pi / 2 * s)
-        for x, y in ((-18, 20.4), (7, 11.6), (27, 3.5)): decal("manhole", (x * s, y * s, 0), "z+", .95, .95)
+        for x, y in ((-18, 20.4), (7, 11.6), (27, 3.5)): FAR.append(PR.put(PR.lib("water_manhole_cover", None, 1400), (x * s, y * s, -.052), 1.1 * x, 1.15))
         for x, y, r in ((-24, 7, .2), (-6, 17.6, .05), (17, 14.2, -.1), (25, 20, 1.4), (-15.5, 11, 1.5)): decal("tire", (x * s, y * s, 0), "z+", 6.5, 2.2, r + R.uniform(-.1, .1))
         for x, y, z in ((-22.5, 9.6, 1.9), (-9.6, 16.8, 1.6), (1.4, 21.3, 2.1), (8.6, 17.2, 1.5), (18.2, 20.6, 2.2), (-28, 18.4, 1.8), (20.2, 5.4, 1.6), (-14.6, 3.6, 1.35)): puddle(x * s, y * s, z, R.random() * 6)
     for n, c, sz in (("oil", 34, (.9, 2.4)), ("crack", 46, (1.4, 3.2)), ("litter", 74, (.9, 1.9))):
@@ -186,23 +191,54 @@ def container_decals(p, rot, flip, color, size):
     for s in (1, -1):
         c = (x, y + s * (W / 2 - .006), z + H * .60) if long == "y" else (x + s * (W / 2 - .006), y, z + H * .60); decal("line", c, long + ("+" if s > 0 else "-"), 3.3, 1.5, lift=.008)
         off = 2.1 * (1 if long == "y" else 1); d = (c[0] + off, c[1], z + H * .66) if long == "y" else (c[0], c[1] + off, z + H * .66); decal("cont_id", d, long + ("+" if s > 0 else "-"), 1.05, 1.05, lift=.008); e = (c[0] - 2.2, c[1], z + H * .3) if long == "y" else (c[0], c[1] - 2.2, z + H * .3); decal("leak", e, long + ("+" if s > 0 else "-"), .9, 1.3, lift=.009)
+KIT = dict(brick=("modular_factory_facade", "p_factory_brick", ("centered_large_01", "centered_medium_01", "centered_double_01"), "cornice02_standard_standard_01"), plaster=("modular_urban_apartments_facade", "p_urban_apartments_plaster", ("centered_double_03", "centered_large_03", "centered_small_03"), "cornice_standard_standard_01"))
+def module(kit, w):
+    n = "wall_window_" + w; k = "window_" + w; return PR.lib(kit, lambda q: q == n, center=False, planar=True, name=n), PR.lib(kit, lambda q: q == k, 360, center=False, name=k)
 def building(x0, y0, x1, y1, h, m, inner):
-    """Gusali sa labas; inner = mukha na nakaharap sa mapa"""
-    o = [grid_box((x0, y0, -.5), (x1, y1, h), m, 2.5), box((x0 - .15, y0 - .15, h), (x1 + .15, y1 + .15, h + .35), "concrete", .02, 1), box((x0 + .2, y0 + .2, h + .2), (x1 - .2, y1 - .2, h + .36), "floor", 0)]; ax = inner[0]; s = 1 if inner[1] == "+" else -1; fl = int(h // 3.1)
-    a0, a1 = (x0, x1) if ax == "y" else (y0, y1); f = (y1 if s > 0 else y0) if ax == "y" else (x1 if s > 0 else x0); n = int((a1 - a0) // 3.2); P = lambda a, d, z: (a, f + s * d, z) if ax == "y" else (f + s * d, a, z)
-    def bx(a, b, z0, z1, d, mm): p, q = P(a, -.02, z0), P(b, d, z1); o.append(box([min(p[i], q[i]) for i in range(3)], [max(p[i], q[i]) for i in range(3)], mm, 0))
-    for k in range(fl + 1): bx(a0, a1, k * 3.1 + 2.95, k * 3.1 + 3.12, .1, "concrete")
+    """Gusali sa labas; inner = mukha na nakaharap sa mapa, gawa sa mga modular na scan"""
+    kit, wall, wins, corn = KIT[m]; TILE.setdefault(wall, 3); ax = inner[0]; s = 1 if inner[1] == "+" else -1; fl = int(h // 3.1); d = .16
+    X0, Y0, X1, Y1 = x0, y0, x1, y1
+    if ax == "y": Y1, Y0 = (y1 - d, y0) if s > 0 else (y1, y0 + d)
+    else: X1, X0 = (x1 - d, x0) if s > 0 else (x1, x0 + d)
+    o = [grid_box((X0, Y0, -.5), (X1, Y1, h), wall, 2.5), box((x0 - .15, y0 - .15, h), (x1 + .15, y1 + .15, h + .35), "concrete", .02, 1), box((x0 + .2, y0 + .2, h + .2), (x1 - .2, y1 - .2, h + .36), "floor", 0)]
+    a0, a1 = (x0, x1) if ax == "y" else (y0, y1); f = (y1 if s > 0 else y0) if ax == "y" else (x1 if s > 0 else x0); n = max(1, round((a1 - a0) / 3)); w = (a1 - a0) / n; rot = {"y-": 0, "y+": math.pi, "x-": -math.pi / 2, "x+": math.pi / 2}[inner]; zs = h / fl
+    Q = lambda a, z: (a, f, z) if ax == "y" else (f, a, z); w0 = R.choice(wins)
     for i in range(n):
         for k in range(fl):
-            a = a0 + (i + .5) * (a1 - a0) / n; z = k * 3.1 + 1.55; bx(a - 1.0, a + 1.0, z - .86, z - .74, .16, "concrete"); decal("window" if R.random() < .85 else "shutter", P(a, .01, z), inner, 1.8, 1.5); decal("drip", P(a, .012, z - 1.4), inner, 2., 1.1)
-            if R.random() < .3: bx(a - .4, a + .4, z - 1.35, z - .85, .5, "sheet"); decal("vent", P(a, .5, z - 1.1), inner, .5, .46)
+            wl, wn = module(kit, w0 if R.random() < .8 else R.choice(wins)); a = a0 + (i + .5) * w; rt = Matrix.Rotation(rot, 3, "Z") @ Vector((1.5 * w / 3, 0, 0)); p = Vector(Q(a, k * zs)) + rt
+            for q in (wl, wn): o.append(PR.put(q, p, rot, (w / 3, 1, zs / 3)))
+            c = PR.lib(kit, lambda q: q == corn, center=False, name=corn); o.append(PR.put(c, Vector(Q(a, (k + 1) * zs - .2)) + rt, rot, (w / 3, 1, 1)))
+            if R.random() < .16: ap = Vector(Q(a + w * .36, k * zs + .5)) - Matrix.Rotation(rot, 3, "Z") @ Vector((0, .2, 0)) * 1; ap = Vector(Q(a + w * .36, k * zs + .5)) + Matrix.Rotation(rot, 3, "Z") @ Vector((0, -.22, 0)); o.append(PR.put(PR.lib("exterior_aircon_unit", lambda n: n.endswith("rusted"), 420, name="acfar"), ap, rot, 1.1))
     for _ in range(3):   # tangke ng tubig, tubo, antenna sa bubong
         x, y = R.uniform(x0 + 1.5, x1 - 1.5), R.uniform(y0 + 1.5, y1 - 1.5); t = R.random()
         if t < .5: o += [cyl((x, y, h + .9), (x, y, h + 2.7), .75, "steel", seg=18, bevel=.03), cyl((x, y, h + 2.7), (x, y, h + 2.95), .75, "steel", r2=.2, seg=18, bevel=0)] + [bar((x + a, y + b, h), (x + a, y + b, h + .95), .04) for a in (-.5, .5) for b in (-.5, .5)]
         elif t < .8: o += [bar((x, y, h), (x, y, h + 3.6), .025)] + [bar((x - .5, y, h + 2.2 + q * .28), (x + .5, y, h + 2.2 + q * .28), .012) for q in range(5)]
-        else: o.append(box((x - 1.2, y - 1, h), (x + 1.2, y + 1, h + 2.2), m, .02, 1))
+        else: o.append(box((x - 1.2, y - 1, h), (x + 1.2, y + 1, h + 2.2), wall, .02, 1))
+    return o
+def clutter():
+    """Maliliit na gamit na nakadikit sa pader o nasa ibabaw ng kahon; walang collision kaya hindi inilalagay sa daanan."""
+    o = []; L = lambda m, t=1800, pick=None, name=None: PR.lib(m, pick, t, name=name); r = lambda a=.2: R.uniform(-a, a)
+    for s in (1, -1):
+        f = 0 if s > 0 else math.pi; p = lambda m, x, y, z=0., rot=0., sc=1., tilt=None: o.append(PR.put(m, (x * s, y * s, z), rot + f, sc, tilt))
+        bag, box_, cem, jer, tyr, amm, gas, pla = L("trashbag"), L("cardboard_box_01", 1400), L("cement_bag"), L("metal_jerrycan_green", 2200), L("old_tyre", 1400), L("ammo_box", 1500), L("propane_tank", 2000), L("plastic_crate_02", 1500); can = lambda q: L("metal_trash_can", 2600, lambda n: ("rust" in n) == q, "can%d" % q)
+        for x, y, z in ((-27.6, 23.45, 0), (-27.05, 23.6, 0), (-27.3, 23.1, 0), (-.5, 8.42, 0), (24.6, 23.5, 0), (12.9, 23.55, 0)): p(bag, x, y, z, R.random() * 6, R.uniform(.9, 1.2))
+        for x, y, q in ((-26.1, 23.55, 1), (5.4, 8.45, 0), (23.6, 23.55, 1)): p(can(q), x, y, 0, math.pi + r())
+        for k in range(8): p(cem, -16.4 + (k % 2) * .52, 23.45 + r(.03), .16 * (k // 2), r(.12))
+        for k in range(4): p(tyr, -5.4 + r(.04), 23.5 + r(.04), .085 + k * .165, R.random() * 6, 1.05, (math.pi / 2, "X"))
+        p(tyr, -4.75, 23.72, 0, .1, 1.05, (.2, "X")); p(tyr, 6.5, 8.28, 0, .15, 1.05, (.2, "X"))
+        for x in (10.4, 10.8, 11.15): p(gas, x, 23.6 + r(.05), 0, R.random() * 6)
+        p(L("utility_box_02", 2600), -12.9, 23.68, 0, 0, 1.35); p(L("utility_box_02", 2600), 9.6, 8.32, 0, math.pi, 1.2)
+        p(L("portable_generator", 4000), -7.95, 8.5, 0, math.pi); p(jer, -9.55, 8.25, 0, .1); p(jer, -9.12, 8.27, 0, -.15); p(jer, 8.8, .75, 1.2, .6)
+        for x, y, z, q in ((25.5, 23.5, 0, .1), (25.45, 23.5, .34, .5), (26.0, 23.5, 0, -.2), (26.75, 13.25, 1.2, .4), (26.95, 12.95, 1.2, 1.1), (2.3, 2.7, 1.2, .3)): p(box_, x, y, z, q, 1.05)
+        # loob ng bodega
+        wm = L("wooden_military_crate", 2800); om = lambda q: L("old_military_crate", 2400, lambda n: n.endswith(q), "om" + q)
+        p(wm, -2.4, 7.3, 0, .02); p(wm, -.9, 7.28, 0, -.05); p(om("a"), -2.3, 7.28, .46, .08); p(amm, -1.1, 7.25, .46, 1.3); p(amm, -.85, 7.3, .46, 1.7); p(amm, .5, 10.15, 1.2, .5); p(amm, .72, 10.3, 1.2, .9); p(om("b"), 8.65, 15.3, 1.8, .4)
+        p(L("hand_truck", 2200), 6.0, 7.12, 0, math.pi, 1, (-.2, "X")); [p(pla, 7.2 + r(.02), 7.3, .25 * k, r(.08)) for k in range(4)]; [p(pla, 7.78, 7.3 + r(.02), .25 * k, r(.08)) for k in range(2)]
+        p(L("Barrel_02", 1800), .7, 7.2, 0, .5); p(L("Barrel_02", 1800), 1.25, 7.3, 0, 2.5); [p(box_, x, 7.25, z, q, 1.05) for x, z, q in ((4.9, 0, .1), (4.95, .35, .4), (5.42, 0, -.15))]
+        p(gas, 10.35, -6.9, 0, 1); p(gas, 10.35, -6.5, 0, 2)
     return o
 def gable(x0, y0, x1, y1, h, m="concrete"):
+    m = "p_factory_brick" if m == "brick" else m; TILE.setdefault(m, 3)
     o = [grid_box((x0, y0, -.5), (x1, y1, h), m, 2.5)]; ym = (y0 + y1) / 2; hh = (y1 - y0) * .22
     for s in (1, -1):
         q = sheet(x0 - .5, x1 + .5, 0, (y1 - y0) / 2 + .6, 0, pitch=.6, amp=.06, slope=-.44); [w.data.transform(Matrix.Translation((0, ym, h + hh)) @ (Matrix.Identity(4) if s > 0 else Matrix.Translation((x0 + x1, 0, 0)) @ Matrix.Rotation(math.pi, 4, "Z"))) for w in q]; o += q

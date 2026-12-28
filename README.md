@@ -1,50 +1,81 @@
 <h1 align="center">KAMPILAN</h1>
 
 <p align="center">
-  A multiplayer team FPS built with Rust and Bevy, set in an old warehouse in San Pedro, Laguna, Philippines.<br>
-  <b>Windows and Linux · 16 players · bots · host your own server</b>
+  A battle royale built with Rust and Bevy, set on a Philippine island.<br>
+  <b>Windows and Linux · 40 players · bots · jeepneys · voice chat · host your own server</b>
 </p>
 
-<p align="center"><img src="docs/screenshots/bodega.jpg" alt="Front of the Bodega 7 warehouse" width="100%"></p>
+<p align="center"><img src="docs/screenshots/banner.jpg" alt="Players fighting on the main street of San Pedro" width="100%"></p>
 
-> This is an early version. Team Deathmatch is playable. "Kampilan" is a working title.
+> This is an early version. "Kampilan" is a working title.
 
 ## Screenshots
 
 | | |
 |---|---|
-| ![Firing the AR-4](docs/screenshots/putok.jpg) | ![Aiming down the AR-4 sight](docs/screenshots/tutok.jpg) |
-| ![God rays inside the warehouse](docs/screenshots/god-rays.jpg) | ![Shipping containers outside](docs/screenshots/lane.jpg) |
-| ![Holding the bolo](docs/screenshots/bolo.jpg) | ![Main menu](docs/screenshots/menu.jpg) |
+| ![Driving a jeepney](docs/screenshots/jeep.jpg) | ![A jeepney blowing black smoke](docs/screenshots/bomba.jpg) |
+| ![A tricycle with two riders](docs/screenshots/trike.jpg) | ![Lying prone](docs/screenshots/dapa.jpg) |
+| ![A road still under construction, with its project sign](docs/screenshots/gawaan.jpg) | ![Rice fields](docs/screenshots/bukid.jpg) |
+| ![Parachuting onto the island](docs/screenshots/parachute.jpg) | ![Aiming down a sight](docs/screenshots/tutok.jpg) |
+| ![The beach](docs/screenshots/dagat.jpg) | ![The island map with the safe zone](docs/screenshots/mapa.jpg) |
+| ![Main menu](docs/screenshots/menu.jpg) | |
 
-All screenshots were taken in the game. They were captured with a software renderer, so any FPS shown in them does not reflect real performance.
+All screenshots come from the game engine; some are posed scenes. The weapon picture is a render of the game models. The screenshots were captured with a software renderer, so any FPS shown in them does not reflect real performance.
 
 ## Features
 
-- **Team Deathmatch**: Alpha against Bravo, first team to 50 kills wins
-- **Bots** that fill empty slots, so you can play alone
-- **Seven weapons**, each with its own damage and handling
-- **Server-authoritative** movement and hits, with client prediction and lag compensation
+- **Battle royale**: jump from the plane, find weapons, stay inside the shrinking zone, be the last one standing
+- **Solo or squads** of up to 4
+- **A 2 × 2 km island** with ten named places: towns, a pier, a school, a military camp, a resort, a mine, rice fields and a radio tower on a mountain
+- **Jeepneys and tricycles** you can drive or ride with your squad, in five colors each. Passengers can shoot
+- **Vault** over railings and fences and through windows, **crouch** or **go prone**
+- **Auto pickup** for ammo, healing items and better armor. It never swaps the gun you are holding
+- **Proximity voice chat**: players within 45 m hear you, louder the closer they are
+- **Most buildings can be entered**, and loot is placed inside and around them
+- **Fourteen weapons**, plus vests, helmets, bandages and first aid kits
+- **Eight characters**, four women and four men, in everyday clothes
+- **Bots** that parachute, loot, heal, fight and run from the zone, so you can play alone
+- **Server-authoritative** movement, hits and loot, with client prediction and lag compensation
 - **Accounts, EXP and a server list** through a master server
-- **Four graphics presets**, from old PCs to powerful GPUs
+- **Four graphics presets**, a render scale and an FPS cap, from old PCs to powerful GPUs
+
+A match lasts about 7 to 8 minutes with 40 players.
+
+### Characters
+
+![The eight characters](docs/screenshots/characters.jpg)
 
 ### Weapons
 
 ![All weapons](docs/screenshots/mga-armas.jpg)
 
-| Weapon | Type | Damage | Rounds per minute | Ammo |
-|---|---|---:|---:|---:|
-| AR-4 | Assault rifle | 27 | 720 | 30 / 90 |
-| RK-7 | Assault rifle | 35 | 600 | 30 / 90 |
-| SM-9 | Submachine gun | 21 | 860 | 30 / 120 |
-| LR-7 | Sniper rifle | 95 | 45 | 5 / 25 |
-| P-12 | Pistol | 26 | 420 | 12 / 48 |
-| BOLO | Melee | 60 | 110 | – |
-| FRAG | Grenade | 130 | – | 2 |
+| Weapon | Type | Ammo | Damage | Rounds per minute | Magazine |
+|---|---|---|---:|---:|---:|
+| AR-4 | Assault rifle | 5.56 mm | 24 | 750 | 30 |
+| AU-5 | Bullpup rifle | 5.56 mm | 23 | 690 | 30 |
+| RK-7 | Assault rifle | 7.62 mm | 30 | 600 | 30 |
+| SM-9 | Submachine gun | 9 mm | 19 | 880 | 30 |
+| VK-12 | Shotgun | 12 gauge | 13 × 9 | 66 | 6 |
+| MG-5 | Machine gun | 7.62 mm | 28 | 720 | 100 |
+| DM-14 | Marksman rifle, scope | 7.62 mm | 46 | 300 | 10 |
+| K-30 | Bolt-action rifle, scope | 7.62 mm | 79 | 48 | 5 |
+| LR-7 | Sniper rifle, scope | .338 | 118 | 40 | 5 |
+| P-12 | Pistol | 9 mm | 24 | 420 | 15 |
+| S-38 | Heavy pistol | 9 mm | 33 | 300 | 8 |
+| BOLO | Melee, always carried | – | 55 | 100 | – |
+| GRANADA | Frag grenade | – | 130 | – | – |
+| SMOKE | Smoke grenade | – | – | – | – |
 
-### Characters
+Damage is for a body hit at close range without armor. Players have 100 HP.
 
-![Alpha and Bravo, front and back](docs/screenshots/characters.jpg)
+### Vehicles
+
+| | Seats | Top speed | Horn | Extra |
+|---|---:|---:|---|---|
+| Jeepney | 8 | about 75 km/h | yes | rev the engine for black smoke; alarm while braking |
+| Tricycle | 4 | about 58 km/h | yes | smaller and quicker to turn |
+
+Vehicles take damage from bullets, grenades and crashes. A burning one explodes after a few seconds, so get out.
 
 ## Play
 
@@ -57,12 +88,21 @@ The in-game text is in Taglish (Tagalog and English).
 
 | Key | Action | Key | Action |
 |---|---|---|---|
-| WASD | move | 1 2 3 4 / wheel | rifle, pistol, bolo, grenade |
-| Mouse 1 / 2 | fire / aim | Q | last weapon |
-| Space | jump | R | reload |
-| Ctrl or C | crouch | B | choose a primary weapon |
-| Shift | walk (silent) | T | chat |
-| Tab | scores | Esc | menu |
+| WASD | move, swim, steer in the air | 1 2 | main weapons |
+| Shift | sprint | 3 4 | pistol, bolo |
+| Space | jump, vault, leave the plane, open the parachute | 5 or G | grenade or smoke |
+| Ctrl or C | crouch | 6 7 | bandage, first aid kit |
+| Z | go prone, stand up | V | hold to talk |
+| N | mute or unmute everyone's voice | E | change seats in a vehicle |
+| Mouse 1 / 2 | fire / aim | H | heal with what you have |
+| R | reload | Q / wheel | last weapon / next weapon |
+| F | pick up, get in or out of a vehicle | X | drop the weapon |
+| M | map | T | chat |
+| Tab | player list | Esc | menu |
+
+Driving: WASD to steer, Space to brake, Mouse 1 for the horn, Mouse 2 to rev the jeepney.
+
+Voice chat opens the microphone only while you are in a match. In Settings you can switch between push to talk, open mic and off.
 
 If the game crashes, it writes a `crash.txt` next to the program. Please attach it to your issue.
 
@@ -72,18 +112,20 @@ The game picks a preset for your GPU on first launch. You can change it in Setti
 
 | Preset | For | Includes |
 |---|---|---|
-| Low | old PCs, no GPU | baked light and shadows, 1K textures |
-| Medium | integrated GPUs | real-time shadows, bloom, 1K textures |
-| High | gaming GPUs | 2K textures, SSAO, contact shadows, sharpening |
-| Ultra | powerful GPUs | everything in High, god rays, highest SSAO |
+| Low | old PCs, integrated GPUs | baked light, shadows close to you, no grass, half-size textures |
+| Medium | entry-level GPUs | longer shadows, grass, bloom, half-size textures |
+| High | gaming GPUs | full textures, more grass, SSAO, sharpening |
+| Ultra | powerful GPUs | farthest grass, shadows and detail, highest SSAO |
+
+If it is still slow on Low, reduce **Render scale** in Settings. The 3D view renders at a lower resolution while the text stays sharp.
 
 ## Build from source
 
 You need [Rust](https://rustup.rs) 1.97.1 or newer. The first build takes a while because it compiles Bevy.
 
 ```sh
-cargo run --release -p client          # game
-cargo test -p shared -p game_server    # tests
+cargo run --release -p client                    # game
+cargo test --release -p shared -p game_server    # tests, including a full match with 40 bots
 ```
 
 On Linux (Debian or Ubuntu), install these first:
@@ -103,7 +145,13 @@ cargo run --release -p game_server -- --name "My Server" --port 27100
 ```
 
 Open UDP port 27100 in your firewall. In the game, choose **Direct connect (LAN)** and enter the server's IP address.
-Run with `--help` to see the other options: number and skill of bots, kills to win, and match length. The help text is in Taglish.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--squad N` | players per squad, 1 to 4 | 1 |
+| `--bots N` | fill the match with bots up to N players, 0 for none | 40 |
+| `--skill 0..1` | how good the bots are | 0.5 |
+| `--lobby N` | seconds to wait before the plane takes off | 30 |
 
 ### Online, with accounts and a server list
 
@@ -140,32 +188,35 @@ Do not commit `deploy/.env` or this key.
 
 | Folder | Contents |
 |---|---|
-| `crates/shared` | movement, weapons, collision and network messages, shared by client and server |
-| `crates/game_server` | tick loop, lag compensation, bots, match rules |
-| `crates/client` | graphics, input, prediction, HUD, menu |
+| `crates/shared` | movement, vehicles, weapons, items, the island's collision and network messages, shared by client and server |
+| `crates/game_server` | match rules, zone, loot, lag compensation, bots and their pathfinding |
+| `crates/client` | graphics, character rig, input, prediction, vehicles, voice chat, HUD, menu |
 | `crates/master` | accounts, server list, join tokens, EXP |
 | `assets` | models, textures, sounds, map |
-| `tools` | scripts that generate the assets ([how to use them](docs/ASSETS.md)) |
+| `tools` | scripts that generate and process the assets ([how to use them](docs/ASSETS.md)) |
 | `deploy` | Dockerfile and Docker Compose |
 
 Built with [Bevy](https://bevy.org) 0.20 for the client, renet for networking, and Axum and PostgreSQL for the master server.
 
-Weapon balance is in `crates/shared/src/weapons.rs`. If you change anything in `shared`, increase `PROTOCOL_ID` and rebuild both the client and the server.
+Weapon balance is in `crates/shared/src/weapons.rs`. Zone times and sizes are in `STAGES` in `crates/game_server/src/lib.rs`. If you change anything in `shared`, increase `PROTOCOL_ID` and rebuild both the client and the server.
 
 To test the netcode on a simulated bad connection:
 
 ```sh
-cargo run --release -p client -- --nettest
+cargo run --release -p client -- --nettest         # walking and shooting
+cargo run --release -p client -- --nettest-ride    # a driver and a passenger in one jeepney
 ```
 
 ## Not done yet
 
-- Bomb mode and shop
+- Supply drops, and reviving teammates
+- Bots do not drive
 - macOS and Android
-- More natural character and hand animation
 - FPS measurements on different GPUs
+- Voice chat tested with a real microphone
 
 ## Credits
 
-Fonts: [Anton](assets/fonts/OFL-Anton.txt) and [Fira Sans](assets/fonts/OFL-FiraSans.txt), both under the SIL Open Font License.
-All other models, textures and sounds are generated by the scripts in `tools`.
+Photo textures, scanned props and the sky come from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0). Bodies, clothes, shoes and hair come from [MakeHuman](http://www.makehumancommunity.org) and its community (CC0). Walk and run cycles come from the [CMU motion capture database](http://mocap.cs.cmu.edu).
+
+The K-30, S-38 and BOLO are based on Poly Haven scans. The island, buildings, gear, other firearms and sounds were made for this project by the scripts in `tools`. Full list and licenses: [docs/CREDITS.md](docs/CREDITS.md).

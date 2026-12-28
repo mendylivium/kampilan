@@ -2,3 +2,4 @@ target/
 deploy/.env
 __pycache__/
 crash.txt
+tools/audio/tala/

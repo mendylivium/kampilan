@@ -1,20 +1,30 @@
-use crate::{Input, Part, PlayerSim, Team, WeaponId};
-use glam::Vec3;
+use crate::*;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 pub const CH_UNRELIABLE: u8 = 0;
 pub const CH_RELIABLE: u8 = 1;
-pub const MAX_PLAYERS: usize = 16;
+pub const MAX_PLAYERS: usize = 60;
 
 pub type PlayerId = u8;
+/// Layo (m) kung hanggang saan naririnig ang boses.
+pub const VOICE_R: f32 = 45.0;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub enum ClientMsg {
     /// Unreliable: huling ilang input, para hindi mawala kapag may nalaglag na packet.
     Inputs(Vec<Input>),
-    Hello { name: String },
-    Loadout(WeaponId),
-    Team(Team),
+    Hello { name: String, look: u8, auto: bool },
+    Pick(u16),
+    /// Sumakay sa sasakyang ito; bumaba kapag nakasakay na.
+    Board(u8),
+    /// Kusang pamumulot.
+    Auto(bool),
+    /// Lumipat ng upuan.
+    Shift(u8),
+    /// Isang piraso ng boses (Opus, 20 ms bawat isa).
+    Voice { seq: u16, data: Vec<u8> },
+    /// Iwan sa lupa ang nasa slot.
+    Drop(u8),
     Chat(String),
 }
 
@@ -24,30 +34,83 @@ pub struct Snapshot {
     pub acked: u32,
     pub hp: u8,
     pub me: Option<PlayerSim>,
+    /// Kung patay na: sino ang pinapanood.
+    pub watch: Option<PlayerId>,
     pub players: Vec<NetPlayer>,
-    pub frags: Vec<(u16, [i16; 3])>,
+    pub frags: Vec<(u16, bool, [i32; 3])>,
+    pub cars: Vec<NetCar>,
 }
 
-/// Siniksik na estado ng ibang player (mga 14 bytes).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+pub struct NetCar {
+    pub id: u8,
+    pub kind: Ride,
+    pub paint: u8,
+    pub pos: [i32; 3],
+    pub yaw: i16,
+    pub pitch: i8,
+    pub roll: i8,
+    /// m/s x 4
+    pub speed: i8,
+    /// radians x 100
+    pub steer: i8,
+    pub brake: bool,
+    /// Porsyento; 0 = sunog na.
+    pub hp: u8,
+}
+impl NetCar {
+    pub fn new(id: u8, paint: u8, hp: u8, c: &Car) -> NetCar {
+        let t = std::f32::consts::TAU;
+        NetCar {
+            id, kind: c.kind, paint, pos: pack_pos(c.pos), yaw: ((c.yaw / t - (c.yaw / t).round()) * 65534.0) as i16, pitch: (c.pitch * 100.0) as i8, roll: (c.roll * 100.0) as i8,
+            speed: (c.speed * 4.0).clamp(-127.0, 127.0) as i8, steer: (c.steer * 100.0) as i8, brake: c.brake, hp,
+        }
+    }
+    pub fn car(&self) -> Car {
+        Car {
+            kind: self.kind, pos: unpack_pos(self.pos), yaw: self.yaw as f32 / 65534.0 * std::f32::consts::TAU, pitch: self.pitch as f32 / 100.0, roll: self.roll as f32 / 100.0,
+            speed: self.speed as f32 / 4.0, steer: self.steer as f32 / 100.0, vy: 0.0, brake: self.brake, rev: 0.0,
+        }
+    }
+}
+
+/// Siniksik na estado ng ibang player (mga 18 bytes).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
 pub struct NetPlayer {
     pub id: PlayerId,
-    pub pos: [i16; 3],
+    pub pos: [i32; 3],
     pub yaw: i8,
     pub pitch: i8,
+    /// 0-100 yuko; 100-200 dapa
     pub crouch: u8,
+    pub seat: Option<Seat>,
     pub weapon: WeaponId,
-    pub flags: u8,
+    pub flags: u16,
+    /// antas ng vest (2 bits) at helmet (2 bits)
+    pub gear: u8,
 }
-pub const F_ALIVE: u8 = 1;
-pub const F_AIR: u8 = 2;
-pub const F_RELOAD: u8 = 4;
-pub const F_SHIELD: u8 = 8;
+pub const F_ALIVE: u16 = 1;
+pub const F_AIR: u16 = 2;
+pub const F_RELOAD: u16 = 4;
+pub const F_AIM: u16 = 8;
+pub const F_FALL: u16 = 16;
+pub const F_CHUTE: u16 = 32;
+pub const F_HEAL: u16 = 64;
+pub const F_SPRINT: u16 = 128;
+pub const F_SWIM: u16 = 256;
+pub const F_VAULT: u16 = 512;
 
-pub fn pack_pos(p: Vec3) -> [i16; 3] {
-    (p * 100.0).round().to_array().map(|v| v as i16)
+pub fn pack_stance(crouch: f32, prone: f32) -> u8 {
+    if prone > 0.0 { 100 + (prone * 100.0) as u8 } else { (crouch * 100.0) as u8 }
 }
-pub fn unpack_pos(p: [i16; 3]) -> Vec3 {
+pub fn unpack_stance(s: u8) -> (f32, f32) {
+    if s > 100 { (1.0, (s - 100) as f32 / 100.0) } else { (s as f32 / 100.0, 0.0) }
+}
+
+pub fn pack_pos(p: Vec3) -> [i32; 3] {
+    (p * 100.0).round().to_array().map(|v| v as i32)
+}
+pub fn unpack_pos(p: [i32; 3]) -> Vec3 {
     Vec3::from(p.map(|v| v as f32 / 100.0))
 }
 pub fn pack_angle(a: f32) -> i8 {
@@ -62,17 +125,49 @@ pub fn unpack_angle(a: i8) -> f32 {
 pub struct PlayerInfo {
     pub id: PlayerId,
     pub name: String,
-    pub team: Team,
+    pub squad: u8,
+    pub look: u8,
     pub bot: bool,
+    pub alive: bool,
     pub kills: u16,
-    pub deaths: u16,
     pub ping: u16,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub enum Phase {
+    /// Naghihintay ng players; walang tama ang putok.
+    Lobby,
+    /// Nasa eroplano o tumatalon pa.
+    Drop,
     Playing,
-    Ended(Option<Team>),
+    Ended(Option<u8>),
+}
+
+/// Lumiliit na ligtas na lugar. Ang laki ngayon ay kinukuwenta mula sa oras.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Zone {
+    pub from: (Vec2, f32),
+    pub to: (Vec2, f32),
+    /// Server tick kung kailan magsisimula at matatapos ang pagliit.
+    pub start: u32,
+    pub end: u32,
+    pub stage: u8,
+    pub dps: f32,
+}
+impl Zone {
+    pub fn now(&self, tick: f32) -> (Vec2, f32) {
+        let k = ((tick - self.start as f32) / (self.end as f32 - self.start as f32).max(1.0)).clamp(0.0, 1.0);
+        (self.from.0.lerp(self.to.0, k), self.from.1 + (self.to.1 - self.from.1) * k)
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub enum Cause {
+    Gun(WeaponId),
+    Zone,
+    Fall,
+    /// Nasagasaan o sumabog ang sasakyan.
+    Car(Ride),
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -81,16 +176,31 @@ pub enum ServerMsg {
     Welcome { id: PlayerId, server: String },
     Roster(Vec<PlayerInfo>),
     Left(PlayerId),
-    Match { score: [u16; 2], goal: u16, seconds_left: u16, phase: Phase },
+    Match { phase: Phase, alive: u8, squads: u8, seconds: u16 },
+    /// Eroplano: simula, direksyon at tick nang pumasok.
+    Plane { from: Vec3, dir: Vec3, tick: u32 },
+    Zone(Zone),
+    /// Mga gamit sa paligid: idagdag at alisin.
+    Loot { add: Vec<Loot>, del: Vec<u16> },
     Spawned { id: PlayerId },
-    Kill { killer: Option<PlayerId>, victim: PlayerId, weapon: WeaponId, head: bool },
+    Kill { killer: Option<PlayerId>, victim: PlayerId, cause: Cause, head: bool },
     /// Para sa bumaril: hit marker.
-    Hit { part: Part, killed: bool },
+    Hit { part: Part, killed: bool, damage: u8 },
     /// Para sa tinamaan: direksyon ng pinanggalingan.
-    Hurt { from: Vec3, damage: u8 },
+    Hurt { from: Option<Vec3>, damage: u8 },
     Shot { id: PlayerId, weapon: WeaponId, origin: Vec3, end: Vec3, flesh: bool },
     Boom { pos: Vec3 },
-    Chat { from: String, team: Team, text: String },
+    Smoke { pos: Vec3 },
+    Horn { car: u8 },
+    /// Bomba ng makina ng jeep.
+    Rev { car: u8 },
+    /// Boses ng malapit na player.
+    Voice { id: PlayerId, seq: u16, data: Vec<u8> },
+    /// May napulot nang kusa.
+    Got { item: Item, n: u16 },
+    /// Ikaw ay natapos: pwesto, ilan lahat, kills.
+    Result { place: u8, of: u8, kills: u16 },
+    Chat { from: String, squad: u8, text: String },
 }
 
 pub fn encode<T: Serialize>(m: &T) -> Vec<u8> {

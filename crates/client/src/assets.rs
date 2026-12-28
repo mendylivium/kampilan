@@ -1,20 +1,20 @@
-//! Materials, textures at mapa.
-use crate::settings::{Quality, Settings};
+//! Materials at textures.
 use crate::bc::Kind;
+use crate::isla::{HanginExt, HanginMat};
+use crate::settings::{Quality, Settings};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::gltf::GltfMaterialName;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
-use bevy::light::NotShadowCaster;
-use bevy::pbr::Lightmap;
+use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, NotShadowCaster};
 use bevy::prelude::*;
 use bevy::render::render_resource::WgpuFeatures;
 use bevy::render::renderer::RenderDevice;
-use shared::WeaponId;
+use shared::{LOOKS, WeaponId};
 use std::collections::HashMap;
 
-/// Papunta sa araw. Kapareho dapat ng SUN sa tools/blender/map.py.
-pub const SUN_DIR: Vec3 = Vec3::new(-0.62, 0.47, 0.55);
+/// Papunta sa araw.
+pub const SUN_DIR: Vec3 = Vec3::new(-0.590, 0.614, 0.524);
 
 struct Pending {
     file: String,
@@ -28,18 +28,22 @@ struct Pending {
 pub struct Library {
     pub materials: HashMap<String, Handle<StandardMaterial>>,
     pub guns: HashMap<WeaponId, Handle<WorldAsset>>,
-    pub soldiers: [Handle<WorldAsset>; 2],
-    pub hands: Handle<WorldAsset>,
+    pub people: Vec<Handle<WorldAsset>>,
+    pub arms: Vec<Handle<WorldAsset>>,
+    pub leaves: Handle<HanginMat>,
     pub display: Handle<Font>,
     pub body: Handle<Font>,
     pub flash: Handle<StandardMaterial>,
     pub smoke: Handle<Image>,
+    /// Makapal at maitim: tambutso at sunog.
+    pub usok: Handle<Image>,
     pub hole: Handle<StandardMaterial>,
     pub blob: Handle<StandardMaterial>,
-    pub minimap: Handle<Image>,
+    pub map: Handle<Image>,
     pub vignette: Handle<Image>,
-    raw_light: [Handle<Image>; 2],
-    pub light: Option<[Handle<Image>; 2]>,
+    pub grass: Handle<Image>,
+    pub zone: Handle<Image>,
+    pub wave: Handle<Image>,
     need_mips: Vec<Pending>,
     total: usize,
 }
@@ -54,23 +58,36 @@ impl Library {
         (self.total - self.need_mips.len(), self.total)
     }
     pub fn loading(&self) -> bool {
-        self.light.is_none() || !self.need_mips.is_empty()
+        !self.need_mips.is_empty()
+    }
+    /// Material ayon sa pangalan galing sa Blender; may ibang kulay ang pintura, bubong at container bawat gusali.
+    pub fn tinted(&self, name: &str, tint: u8) -> Handle<StandardMaterial> {
+        let k = match name {
+            "paint" => format!("paint{}", tint % 6),
+            "roof" => format!("roof{}", tint % 4),
+            "container" => format!("container{}", tint % 4),
+            _ => name.to_string(),
+        };
+        self.materials.get(&k).or_else(|| self.materials.get(name)).cloned().unwrap_or_else(|| {
+            warn!("walang material na {name}");
+            self.materials["dark"].clone()
+        })
     }
 }
 
-pub fn gun_file(w: WeaponId) -> &'static str {
-    match w {
-        WeaponId::Ar4 => "ar4",
-        WeaponId::Rk7 => "rk7",
-        WeaponId::Sm9 => "sm9",
-        WeaponId::Lr7 => "lr7",
-        WeaponId::P12 => "p12",
-        WeaponId::Bolo => "bolo",
-        WeaponId::Frag => "frag",
+impl Library {
+    pub fn car(&self, k: shared::Ride, paint: u8, burnt: bool) -> Handle<StandardMaterial> {
+        let f = k.stats().file;
+        self.materials[&if burnt { format!("{f}_sunog") } else if paint == 0 { f.to_string() } else { format!("{f}{}", paint % shared::PAINTS) }].clone()
     }
 }
 
-pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<Assets<StandardMaterial>>, images: Res<Assets<Image>>) {
+/// Larawan na datos (hindi kulay): walang sRGB.
+pub fn linear_image(server: &AssetServer, f: &str) -> Handle<Image> {
+    server.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(f.to_string())
+}
+
+pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<Assets<StandardMaterial>>, mut windy: ResMut<Assets<HanginMat>>, images: Res<Assets<Image>>) {
     let mut need_mips = vec![];
     // reserved muna ang handle; ilan-ilan lang ang aktwal na nilo-load para hindi lumobo ang memory
     let mut img = |file: String, srgb: bool| -> Handle<Image> {
@@ -80,13 +97,21 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
         h
     };
     let mut materials = HashMap::new();
-    let names = [
-        "asphalt", "floor", "concrete", "brick", "plaster", "container0", "container1", "container2", "container3", "barrel", "metal", "steel", "sheet", "bark", "rail", "dirt", "wood", "gunwood",
-        "camo_alpha", "camo_bravo", "nylon", "nylon_dark", "burlap", "gunmetal", "polymer", "leather",
-    ];
+    let names: Vec<String> = [
+        "asphalt", "floor", "concrete", "container0", "container1", "container2", "container3", "metal", "steel", "bark", "rail", "wood", "burlap", "paint", "wallin", "hollow", "bamboo", "roof", "yero", "tiles", "planks", "pawid", "bato1", "bato2",
+        "k30_acc", "trapal", "graba", "jeep", "jeep1", "jeep2", "jeep3", "jeep4", "trike", "trike1", "trike2", "trike3", "trike4",
+    ]
+    .into_iter()
+    .chain(WeaponId::ALL.iter().map(|w| w.stats().file))
+    .chain(LOOKS.iter().map(|l| l.0))
+    // mga props na na-scan; galing sa mga modelo ng gusali
+    .chain(include_str!("../../../assets/textures/props.txt").lines().filter(|l| !l.is_empty()))
+    .map(String::from)
+    .collect();
     let mut maps: HashMap<&str, (Handle<Image>, Handle<Image>)> = HashMap::new();
-    for n in names {
-        let shared = n.trim_end_matches(char::is_numeric);
+    let lm = crate::knob("LM", 330.0);
+    for n in &names {
+        let shared = ["container", "jeep", "trike"].into_iter().find(|k| n.starts_with(k)).unwrap_or(n);
         let (orm, normal) = maps.entry(shared).or_insert_with(|| (img(format!("{shared}_orm.jpg"), false), img(format!("{shared}_n.jpg"), false))).clone();
         let m = StandardMaterial {
             base_color_texture: Some(img(format!("{n}_c.jpg"), true)),
@@ -96,90 +121,93 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
             perceptual_roughness: 1.0,
             metallic: 1.0,
             reflectance: 0.4,
-            lightmap_exposure: crate::knob("LM", 1300.0),
+            lightmap_exposure: lm,
             ..default()
         };
+        // balat na kayumanggi: mas malalim kaysa sa orihinal na litrato
+        let m = if LOOKS.iter().any(|l| l.0 == n.as_str()) { StandardMaterial { base_color: Color::linear_rgb(0.80, 0.735, 0.70), reflectance: 0.32, ..m } } else { m };
+        if n == "jeep" || n == "trike" {
+            // sunog na sasakyan
+            let t = StandardMaterial { base_color: Color::linear_rgb(0.07, 0.06, 0.055), metallic: 0.3, reflectance: 0.15, ..m.clone() };
+            materials.insert(format!("{n}_sunog"), mats.add(t));
+        }
+        let mut tint = |i: usize, c: [f32; 3]| {
+            let t = StandardMaterial { base_color: Color::linear_rgb(c[0], c[1], c[2]), ..m.clone() };
+            materials.insert(format!("{n}{i}"), mats.add(t));
+        };
+        if n == "wallin" {
+            // mas maaliwalas na loob ng bahay
+            let t = StandardMaterial { base_color: Color::linear_rgb(1.45, 1.42, 1.34), ..m.clone() };
+            materials.insert(n.to_string(), mats.add(t));
+            continue;
+        }
+        if n == "paint" {
+            // kupas na kulay ng mga bahay sa probinsya
+            for (i, c) in [[0.80, 0.78, 0.70], [0.42, 0.66, 0.60], [0.82, 0.62, 0.36], [0.46, 0.60, 0.76], [0.80, 0.50, 0.42], [0.62, 0.72, 0.44]].into_iter().enumerate() {
+                tint(i, c);
+            }
+        } else if n == "roof" {
+            for (i, c) in [[0.62, 0.62, 0.62], [0.50, 0.16, 0.11], [0.18, 0.34, 0.24], [0.62, 0.40, 0.28]].into_iter().enumerate() {
+                tint(i, c);
+            }
+        }
         materials.insert(n.to_string(), mats.add(m));
     }
-    let plain = |r: f32, g: f32, b: f32, rough: f32, metallic: f32| StandardMaterial {
-        base_color: Color::srgb(r, g, b),
-        perceptual_roughness: rough,
-        metallic,
-        lightmap_exposure: crate::knob("LM", 1300.0),
-        ..default()
-    };
+    let plain = |r: f32, g: f32, b: f32, rough: f32, metallic: f32| StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: rough, metallic, lightmap_exposure: lm, ..default() };
     materials.insert("dark".into(), mats.add(plain(0.1, 0.1, 0.11, 0.6, 0.2)));
-    materials.insert("mountain".into(), mats.add(StandardMaterial { base_color: Color::linear_rgb(0.05, 0.09, 0.05), perceptual_roughness: 1.0, reflectance: 0.0, ..default() }));
     materials.insert("coconut".into(), mats.add(StandardMaterial { base_color: Color::linear_rgb(0.16, 0.15, 0.04), perceptual_roughness: 0.6, ..default() }));
     materials.insert("foliage_stem".into(), mats.add(StandardMaterial { base_color: Color::linear_rgb(0.12, 0.17, 0.05), perceptual_roughness: 0.7, ..default() }));
-    let overlay = |tex: Handle<Image>, rough: f32, bias: f32| StandardMaterial {
+    let leaf = |tex: Handle<Image>, cut: f32| StandardMaterial {
+        base_color: Color::linear_rgb(0.74, 0.74, 0.68),
         base_color_texture: Some(tex),
-        perceptual_roughness: rough,
-        reflectance: 0.45,
-        alpha_mode: AlphaMode::Blend,
-        depth_bias: bias,
-        lightmap_exposure: crate::knob("LM", 1300.0),
-        ..default()
-    };
-    materials.insert("decals".into(), mats.add(overlay(img("decals.png".into(), true), 0.78, 12.0)));
-    materials.insert("puddle".into(), mats.add(overlay(img("puddle.png".into(), true), 0.05, 24.0)));
-    materials.insert(
-        "foliage".into(),
-        mats.add(StandardMaterial {
-            base_color: Color::linear_rgb(0.72, 0.72, 0.66),
-            base_color_texture: Some(img("foliage.png".into(), true)),
-            perceptual_roughness: 0.62,
-            reflectance: 0.3,
-            alpha_mode: AlphaMode::Mask(0.42),
-            double_sided: true,
-            cull_mode: None,
-            diffuse_transmission: 0.35,
-            ..default()
-        }),
-    );
-    materials.insert("patch".into(), mats.add(plain(0.55, 0.12, 0.1, 0.8, 0.0)));
-    materials.insert("brass".into(), mats.add(plain(0.8, 0.62, 0.3, 0.35, 1.0)));
-    materials.insert("blade".into(), mats.add(plain(0.7, 0.71, 0.73, 0.32, 0.9)));
-    materials.insert("lens".into(), mats.add(plain(0.05, 0.1, 0.2, 0.08, 0.3)));
-    materials.insert(
-        "glass".into(),
-        mats.add(StandardMaterial { base_color: Color::srgba(0.6, 0.75, 0.9, 0.06), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.1, ..default() }),
-    );
-    materials.insert(
-        "lampglow".into(),
-        mats.add(StandardMaterial { base_color: Color::WHITE, emissive: LinearRgba::rgb(9000.0, 7000.0, 4600.0), ..default() }),
-    );
-    let sprite = |tex: Handle<Image>, mode, color: Color| StandardMaterial {
-        base_color: color,
-        base_color_texture: Some(tex),
-        unlit: true,
-        alpha_mode: mode,
+        perceptual_roughness: 0.85,
+        reflectance: 0.14,
+        alpha_mode: AlphaMode::Mask(cut),
+        double_sided: true,
         cull_mode: None,
-        fog_enabled: false,
+        diffuse_transmission: 0.35,
         ..default()
     };
+    let leaves = windy.add(HanginMat { base: leaf(img("foliage.png".into(), true), 0.42), extension: HanginExt { wind: Vec4::new(0.045, 0.0, 1.0, 0.0) } });
+    materials.insert("billboard".into(), mats.add(StandardMaterial { base_color: Color::linear_rgb(0.50, 0.52, 0.44), reflectance: 0.03, perceptual_roughness: 1.0, diffuse_transmission: 0.1, ..leaf(img("billboard.png".into(), true), 0.45) }));
+    let foliage = windy.get(&leaves).unwrap().base.clone();
+    materials.insert("foliage".into(), mats.add(foliage));
+    materials.insert("signs".into(), mats.add(StandardMaterial { base_color_texture: Some(img("signs.png".into(), true)), perceptual_roughness: 0.6, lightmap_exposure: lm, ..default() }));
+    materials.insert("chute".into(), mats.add(StandardMaterial { perceptual_roughness: 0.8, reflectance: 0.2, double_sided: true, cull_mode: None, diffuse_transmission: 0.45, ..default() }));
+    for (n, _) in LOOKS {
+        let m = StandardMaterial { base_color_texture: Some(img(format!("{n}_hair.png"), true)), perceptual_roughness: 0.62, reflectance: 0.28, alpha_mode: AlphaMode::Mask(0.38), double_sided: true, cull_mode: None, ..default() };
+        materials.insert(format!("{n}_hair"), mats.add(m));
+    }
+    materials.insert("brass".into(), mats.add(plain(0.8, 0.62, 0.3, 0.35, 1.0)));
+    materials.insert("pane".into(), mats.add(plain(0.10, 0.115, 0.125, 0.09, 0.0)));
+    materials.insert("lens".into(), mats.add(plain(0.05, 0.1, 0.2, 0.08, 0.3)));
+    materials.insert("glass".into(), mats.add(StandardMaterial { base_color: Color::srgba(0.6, 0.75, 0.9, 0.06), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.1, ..default() }));
+    materials.insert("lampglow".into(), mats.add(StandardMaterial { base_color: Color::WHITE, emissive: LinearRgba::rgb(5000.0, 4300.0, 3300.0), ..default() }));
+    let sprite = |tex: Handle<Image>, mode, color: Color| StandardMaterial { base_color: color, base_color_texture: Some(tex), unlit: true, alpha_mode: mode, cull_mode: None, fog_enabled: false, ..default() };
     let flash = mats.add(sprite(server.load("textures/flash.png"), AlphaMode::Add, Color::LinearRgba(LinearRgba::rgb(7.0, 6.2, 5.0))));
     let hole = mats.add(StandardMaterial { depth_bias: 50.0, ..sprite(server.load("textures/hole.png"), AlphaMode::Blend, Color::WHITE) });
     let blob = mats.add(StandardMaterial { depth_bias: 40.0, ..sprite(server.load("textures/blob.png"), AlphaMode::Blend, Color::WHITE) });
-    let scene = |f: &str| server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{f}.glb")));
-    let linear = |f: &'static str| server.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(f);
+    let scene = |f: String| server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{f}.glb")));
+    let (grass, wave, zone) = (img("damo.png".into(), true), img("alon.png".into(), false), img("zone.png".into(), true));
 
-    commands.spawn((MapRoot, WorldAssetRoot(scene("map")), Transform::default(), Visibility::Hidden));
     commands.insert_resource(Library {
         materials,
-        guns: WeaponId::ALL.into_iter().map(|w| (w, scene(gun_file(w)))).collect(),
-        soldiers: [scene("soldier_alpha"), scene("soldier_bravo")],
-        hands: scene("hands"),
+        guns: WeaponId::ALL.into_iter().map(|w| (w, scene(w.stats().file.into()))).collect(),
+        people: LOOKS.iter().map(|l| scene(l.0.into())).collect(),
+        arms: LOOKS.iter().map(|l| scene(format!("{}_fp", l.0))).collect(),
+        leaves,
         display: server.load("fonts/display.ttf"),
         body: server.load("fonts/body.ttf"),
         flash,
         smoke: server.load("textures/smoke.png"),
+        usok: server.load("textures/usok.png"),
         hole,
         blob,
-        minimap: server.load("textures/minimap.png"),
+        map: server.load("textures/mapa.png"),
         vignette: server.load("textures/vignette.png"),
-        raw_light: [linear("maps/bodega_full.jpg"), linear("maps/bodega_indirect.jpg")],
-        light: None,
+        grass,
+        wave,
+        zone,
         total: need_mips.len(),
         need_mips,
     });
@@ -240,97 +268,47 @@ pub fn mipmaps(mut lib: ResMut<Library>, mut images: ResMut<Assets<Image>>, serv
     }
 }
 
-/// 8-bit sqrt JPG -> shared-exponent HDR.
-pub fn lightmaps(mut lib: ResMut<Library>, mut images: ResMut<Assets<Image>>, s: Res<Settings>) {
-    if lib.light.is_some() {
-        return;
-    }
-    let half = s.quality == Quality::Low;
-    let (Some(a), Some(b)) = (images.get(&lib.raw_light[0]), images.get(&lib.raw_light[1])) else { return };
-    let (a, b) = (crate::bc::hdr(a, half), crate::bc::hdr(b, half));
-    lib.light = Some([images.add(a), images.add(b)]);
-    for h in std::mem::take(&mut lib.raw_light) {
-        images.remove(&h);
-    }
-}
-
 /// Nasa unang-tao na layer ang lahat ng nasa ilalim nito.
 #[derive(Component)]
 pub struct ViewModelRoot;
-/// Kung anong camo ang papalit sa generic na "camo".
-#[derive(Component)]
-pub struct Camo(pub &'static str);
-
-/// Ipalit ang tunay na materials ayon sa pangalan na galing sa Blender.
-pub fn dress(
-    mut commands: Commands, q: Query<(Entity, &GltfMaterialName, &Mesh3d), Added<GltfMaterialName>>, parents: Query<&ChildOf>, vm: Query<(), With<ViewModelRoot>>,
-    camo: Query<&Camo>, lib: Res<Library>, meshes: Res<Assets<Mesh>>,
-) {
-    for (e, name, mesh) in &q {
-        let mut key = name.0.as_str();
-        let mut view = false;
-        for a in parents.iter_ancestors(e) {
-            view |= vm.contains(a);
-            if key == "camo"
-                && let Ok(c) = camo.get(a)
-            {
-                key = c.0;
-            }
-        }
-        let mut ec = commands.entity(e);
-        if let Some(m) = lib.materials.get(key) {
-            ec.insert(MeshMaterial3d(m.clone()));
-        } else {
-            warn!("walang material na {key}");
-        }
-        if view {
-            ec.insert((InHand, NotShadowCaster, NoFrustumCulling));
-        } else if meshes.get(mesh).is_some_and(|m| m.contains_attribute(Mesh::ATTRIBUTE_UV_1)) {
-            ec.insert(Baked);
-        }
-        if matches!(key, "glass" | "lampglow" | "decals" | "puddle" | "mountain") {
-            ec.insert(NotShadowCaster);
-        }
-    }
-}
-
-#[derive(Component)]
-pub struct Baked;
-#[derive(Component)]
-pub struct MapRoot;
-
-/// Ipakita lang ang mapa kapag nakakabit na ang materials at lightmap ng lahat ng bahagi.
-/// Kapag naiguhit ito nang mas maaga, hindi tugma ang pipeline at nagka-crash ang renderer.
-pub fn reveal(lib: Res<Library>, waiting: Query<(), (With<Baked>, Without<Lightmap>)>, ready: Query<(), (With<Baked>, With<Lightmap>)>, mut root: Query<&mut Visibility, With<MapRoot>>, mut calm: Local<u8>) {
-    let ok = !lib.loading() && waiting.is_empty() && !ready.is_empty();
-    *calm = if ok { calm.saturating_add(1) } else { 0 };
-    if *calm > 3 {
-        for mut v in &mut root {
-            v.set_if_neq(Visibility::Inherited);
-        }
-    }
-}
 /// Bahagi ng baril o kamay sa unang-taong view.
 #[derive(Component)]
 pub struct InHand;
 #[derive(Component)]
 pub struct Sun;
 
-pub fn apply_quality(
-    mut commands: Commands, s: Res<Settings>, lib: Res<Library>, q: Query<(Entity, Option<&Lightmap>), With<Baked>>, mut sun: Query<&mut DirectionalLight, With<Sun>>,
-) {
-    let Some(l) = &lib.light else { return };
-    let low = s.quality == Quality::Low;
-    let want = &l[if low { 0 } else { 1 }];
-    for (e, have) in &q {
-        if have.is_none_or(|h| h.image != *want) {
-            commands.entity(e).insert(Lightmap { image: want.clone(), uv_rect: Rect::new(0.0, 0.0, 1.0, 1.0), bicubic_sampling: s.quality == Quality::Ultra });
+/// Ipalit ang tunay na materials ayon sa pangalan na galing sa Blender.
+pub fn dress(mut commands: Commands, q: Query<(Entity, &GltfMaterialName), Added<GltfMaterialName>>, parents: Query<&ChildOf>, vm: Query<(), With<ViewModelRoot>>, lib: Res<Library>) {
+    for (e, name) in &q {
+        // sa cars.rs pinipinturahan ang mga sasakyan
+        if name.0 == "jeep" || name.0 == "trike" {
+            continue;
+        }
+        let mut ec = commands.entity(e);
+        ec.insert(MeshMaterial3d(lib.tinted(&name.0, 0)));
+        if parents.iter_ancestors(e).any(|a| vm.contains(a)) {
+            ec.insert((InHand, NotShadowCaster, NoFrustumCulling));
+        }
+        if name.0 == "glass" {
+            ec.insert(NotShadowCaster);
         }
     }
-    for mut d in &mut sun {
-        if d.shadow_maps_enabled == low || d.affects_lightmapped_mesh_diffuse == low {
-            d.shadow_maps_enabled = !low;
-            d.affects_lightmapped_mesh_diffuse = !low;
-        }
+}
+
+/// Anino ng araw ayon sa graphics quality.
+pub fn sun_quality(s: Res<Settings>, mut sun: Query<(&mut DirectionalLight, &mut CascadeShadowConfig), With<Sun>>, mut last: Local<Option<Quality>>) {
+    if *last == Some(s.quality) {
+        return;
+    }
+    for (mut d, mut c) in &mut sun {
+        *last = Some(s.quality);
+        let (n, far, first) = match s.quality {
+            Quality::Low => (1, 38.0, 38.0),
+            Quality::Medium => (3, 90.0, 9.0),
+            Quality::High => (4, 160.0, 8.0),
+            Quality::Ultra => (4, 260.0, 9.0),
+        };
+        d.shadow_maps_enabled = true;
+        *c = CascadeShadowConfigBuilder { num_cascades: n, maximum_distance: far, first_cascade_far_bound: first, overlap_proportion: 0.2, ..default() }.build();
     }
 }

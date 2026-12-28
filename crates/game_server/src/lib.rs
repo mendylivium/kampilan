@@ -1,14 +1,16 @@
-//! Authoritative game server. Ginagamit din ng client bilang "Practice" server sa loob ng sariling proseso.
-mod bot;
+//! Authoritative game server ng Battle Royale. Ginagamit din ng client bilang "Practice" server sa loob ng sariling proseso.
+pub mod bot;
 mod master;
+pub mod nav;
 
-use bot::{Bot, Nav, Seen};
+use bot::{Bot, Scene, Seen};
+use nav::Nav;
 use rand::Rng;
 use renet::{ChannelConfig, ConnectionConfig, RenetServer, SendType, ServerEvent};
 use renet_netcode::{NetcodeServerTransport, ServerAuthentication, ServerConfig};
 use shared::net::*;
 use shared::*;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -21,8 +23,10 @@ pub struct Config {
     pub public: String,
     /// Kabuuang players na pupunan ng bots.
     pub fill: usize,
-    pub goal: u16,
-    pub minutes: u16,
+    /// Ilan bawat squad (1 = kanya-kanya).
+    pub squad: usize,
+    /// Segundo ng paghihintay bago lumipad ang eroplano.
+    pub lobby: f32,
     pub skill: f32,
     /// Kapag may master, kailangan ng join token para makapasok.
     pub master: Option<String>,
@@ -34,9 +38,9 @@ impl Default for Config {
             name: "Kampilan Server".into(),
             bind: ([0, 0, 0, 0], DEFAULT_PORT).into(),
             public: format!("127.0.0.1:{DEFAULT_PORT}"),
-            fill: 10,
-            goal: 50,
-            minutes: 8,
+            fill: 40,
+            squad: 1,
+            lobby: 30.0,
             skill: 0.5,
             master: None,
             official_key: None,
@@ -65,26 +69,55 @@ pub fn unix_now() -> Duration {
 const HISTORY: usize = 64;
 /// Pinakamatagal na babalikan ng lag compensation (400 ms).
 const MAX_REWIND: f32 = 24.0;
+/// (hintay, pagliit, radius, pinsala bawat segundo)
+const STAGES: [(f32, f32, f32, f32); 6] = [(95.0, 70.0, 600.0, 1.0), (60.0, 50.0, 320.0, 2.0), (45.0, 45.0, 165.0, 4.0), (35.0, 40.0, 75.0, 7.0), (25.0, 35.0, 28.0, 10.0), (18.0, 40.0, 0.5, 14.0)];
+/// Layo kung saan ipinapadala ang mga gamit at ibang players.
+const LOOT_R: f32 = 85.0;
+const SEE_R: f32 = 460.0;
 
 struct Player {
     name: String,
-    team: Team,
+    squad: u8,
+    look: u8,
     client: Option<u64>,
     account: Option<i64>,
     bot: Option<Bot>,
     sim: PlayerSim,
     hp: f32,
     alive: bool,
-    respawn: f32,
-    shield: f32,
-    loadout: WeaponId,
+    /// Sumali habang may laban na: manonood muna.
+    late: bool,
     queue: VecDeque<Input>,
     last_seq: u32,
     starve: u32,
     kills: u16,
-    deaths: u16,
+    place: u8,
     history: [Option<Pose>; HISTORY],
     last_chat: f32,
+    fired: f32,
+    watch: Option<u8>,
+    view: Vec3,
+    known: HashSet<u16>,
+    /// Kusang pamumulot, at mga binitawan niyang hindi muna dapat pulutin ulit.
+    auto: bool,
+    tossed: Vec<(u16, u32)>,
+    /// Tick ng huling pagkasagasa.
+    ran: u32,
+    voice: (u32, u16),
+}
+
+struct Parked {
+    car: Car,
+    paint: u8,
+    hp: f32,
+    seats: [Option<u8>; 8],
+    /// Tick kung kailan huling gumalaw o may sakay.
+    awake: u32,
+    /// Sino ang huling nanakit, at kailan sasabog kapag nasusunog na.
+    by: Option<u8>,
+    burn: Option<u32>,
+    /// Tick ng huling bangga; isang bangga lang ang bilang bawat kalahating segundo.
+    crash: u32,
 }
 
 struct Game {
@@ -92,12 +125,16 @@ struct Game {
     world: World,
     nav: Nav,
     players: [Option<Player>; MAX_PLAYERS],
-    frags: Vec<(u16, u8, Frag)>,
+    frags: Vec<(u16, u8, bool, Frag)>,
+    smokes: Vec<(Vec3, u32)>,
     next_frag: u16,
+    loot: Vec<Option<Loot>>,
+    cars: Vec<Parked>,
     tick: u32,
-    score: [u16; 2],
     left: f32,
     phase: Phase,
+    zone: Zone,
+    plane: Option<ServerMsg>,
     out: Vec<(To, bool, ServerMsg)>,
     results: Vec<api::MatchResult>,
 }
@@ -105,13 +142,22 @@ struct Game {
 enum To {
     All,
     One(u8),
-    Except(u8),
+    /// Sa loob ng layo, maliban sa isa.
+    Near(Vec3, f32, u8),
 }
 
-const BOT_NAMES: [&str; 20] = [
-    "Kidlat", "Agila", "Bagwis", "Lakan", "Sibat", "Habagat", "Amihan", "Balaraw", "Tamaraw", "Alon", "Bituin", "Dagitab", "Kulog", "Liwayway",
-    "Magiting", "Panday", "Silakbo", "Tala", "Unos", "Bantay",
+const BOT_NAMES: [&str; 60] = [
+    "Kidlat", "Agila", "Bagwis", "Sibat", "Habagat", "Balaraw", "Tamaraw", "Alon", "Kulog", "Magiting", "Silakbo", "Unos", "Bathala", "Malakas", "Maganda", "Haribon", "Buwaya", "Banoy", "Lawin", "Sagisag", "Makisig", "Bulalakaw",
+    "Himagsik", "Dalisay", "Mayumi", "Hiraya", "Sinag", "Anino", "Kalasag", "Kampupot", "Sampaguita", "Tikbalang", "Kapre", "Diwata", "Marikit", "Hamog", "Ulan", "Baha", "Bagyo", "Lindol", "Apoy", "Uling", "Bakal", "Tanso", "Ginto", "Pilak",
+    "Perlas", "Dagat", "Bundok", "Gubat", "Ilog", "Laguna", "Sultan", "Datu", "Rajah", "Maharlika", "Timawa", "Bayani", "Katipon", "Supremo",
 ];
+
+/// Pansamantalang hinto ng laro sa sariling proseso; para lang sa `--demo` ng client.
+pub static PAUSE: AtomicBool = AtomicBool::new(false);
+/// Hindi tinatablan ang totoong player; para rin sa `--demo`.
+pub static GOD: AtomicBool = AtomicBool::new(false);
+/// Pang-test: sa halip na eroplano, magsisimula ang mga tao sa tabi ng unang jeep.
+pub static NEAR_CAR: AtomicBool = AtomicBool::new(false);
 
 /// Tumakbo hanggang maging true ang `stop`. Ipinapasa sa `ready` ang totoong address.
 pub fn run(cfg: Config, stop: Arc<AtomicBool>, ready: impl FnOnce(SocketAddr)) -> std::io::Result<()> {
@@ -183,6 +229,10 @@ pub fn run(cfg: Config, stop: Arc<AtomicBool>, ready: impl FnOnce(SocketAddr)) -
                 }
             }
         }
+        if PAUSE.load(Ordering::Relaxed) {
+            transport.send_packets(&mut server);
+            continue;
+        }
         game.step();
         if game.tick % 60 == 0 {
             let pings: Vec<(u64, u16)> = server.clients_id().iter().map(|c| (*c, (server.rtt(*c) * 1000.0) as u16)).collect();
@@ -195,7 +245,7 @@ pub fn run(cfg: Config, stop: Arc<AtomicBool>, ready: impl FnOnce(SocketAddr)) -
                 let ok = match to {
                     To::All => true,
                     To::One(id) => *id as usize == i,
-                    To::Except(id) => *id as usize != i,
+                    To::Near(at, r, but) => *but as usize != i && p.as_ref().is_some_and(|p| p.view.distance(*at) < *r),
                 };
                 if ok && server.is_connected(cid) {
                     server.send_message(cid, ch, bytes.clone());
@@ -227,73 +277,104 @@ pub fn run(cfg: Config, stop: Arc<AtomicBool>, ready: impl FnOnce(SocketAddr)) -
 
 impl Game {
     fn new(cfg: Config) -> Game {
-        let world = World::bodega();
+        let world = World::isla();
         let nav = Nav::new(&world);
+        let idle = Zone { from: (Vec2::ZERO, 1400.0), to: (Vec2::ZERO, 1400.0), start: 0, end: 1, stage: 0, dps: 0.0 };
         Game {
-            left: cfg.minutes as f32 * 60.0,
-            cfg, world, nav, players: Default::default(), frags: vec![], next_frag: 0, tick: 0, score: [0; 2], phase: Phase::Playing,
-            out: vec![], results: vec![],
+            left: cfg.lobby, cfg, world, nav, players: std::array::from_fn(|_| None), frags: vec![], smokes: vec![], next_frag: 0, loot: vec![], cars: vec![], tick: 0, phase: Phase::Lobby, zone: idle, plane: None, out: vec![], results: vec![],
         }
     }
 
     fn heartbeat(&self, key: &[u8]) -> api::Heartbeat {
         let n = |f: fn(&Player) -> bool| self.players.iter().flatten().filter(|p| f(p)).count() as i32;
-        api::Heartbeat {
-            name: self.cfg.name.clone(),
-            address: self.cfg.public.clone(),
-            players: n(|p| p.client.is_some()),
-            bots: n(|p| p.bot.is_some()),
-            max_players: MAX_PLAYERS as i32,
-            key: api::to_hex(key),
-        }
+        api::Heartbeat { name: self.cfg.name.clone(), address: self.cfg.public.clone(), players: n(|p| p.client.is_some()), bots: n(|p| p.bot.is_some()), max_players: MAX_PLAYERS as i32, key: api::to_hex(key) }
     }
 
-    fn count(&self, t: Team, humans: bool) -> usize {
-        self.players.iter().flatten().filter(|p| p.team == t && (!humans || p.client.is_some())).count()
-    }
-
-    fn add(&mut self, name: String, team: Team, client: Option<u64>, account: Option<i64>, bot: Option<Bot>) -> Option<u8> {
+    fn add(&mut self, name: String, client: Option<u64>, account: Option<i64>, bot: Option<Bot>) -> Option<u8> {
         let id = self.players.iter().position(|p| p.is_none())?;
-        let loadout = if bot.is_some() {
-            *[WeaponId::Ar4, WeaponId::Ar4, WeaponId::Rk7, WeaponId::Rk7, WeaponId::Sm9, WeaponId::Sm9, WeaponId::Lr7].get(rand::rng().random_range(0..7)).unwrap()
-        } else {
-            WeaponId::Ar4
-        };
+        let look = rand::rng().random_range(0..LOOKS.len()) as u8;
         self.players[id] = Some(Player {
-            name, team, client, account, bot, sim: PlayerSim::spawn(Vec3::ZERO, team, loadout), hp: 0.0, alive: false, respawn: 0.3, shield: 0.0,
-            loadout, queue: VecDeque::new(), last_seq: 0, starve: 0, kills: 0, deaths: 0, history: [None; HISTORY], last_chat: -9.0,
+            name, squad: id as u8, look, client, account, bot, sim: PlayerSim::spawn(Vec3::ZERO, Vec3::ZERO, Mode::Walk), hp: 100.0, alive: false, late: false, queue: VecDeque::new(), last_seq: 0, starve: 0, kills: 0, place: 0,
+            history: [None; HISTORY], last_chat: -9.0, fired: -9.0, watch: None, view: Vec3::ZERO, known: HashSet::new(), auto: true, tossed: vec![], ran: 0, voice: (0, 0),
         });
+        if self.phase == Phase::Lobby {
+            self.lobby_spawn(id);
+        } else {
+            self.players[id].as_mut().unwrap().late = true;
+        }
         Some(id as u8)
     }
 
-    fn remove(&mut self, id: usize) {
-        self.players[id] = None;
-        self.out.push((To::All, true, ServerMsg::Left(id as u8)));
-    }
-
-    /// Panatilihing `fill` ang kabuuan at patas ang dalawang team.
-    fn fill_bots(&mut self) {
-        let per = (self.cfg.fill / 2).min(MAX_PLAYERS / 2);
-        for t in [Team::Alpha, Team::Bravo] {
-            while self.count(t, false) > per.max(self.count(t, true)) {
-                let Some(i) = self.players.iter().position(|p| p.as_ref().is_some_and(|p| p.team == t && p.bot.is_some())) else { break };
-                self.remove(i);
-            }
-            while self.count(t, false) < per {
-                let free: Vec<&str> =
-                    BOT_NAMES.iter().copied().filter(|n| !self.players.iter().flatten().any(|p| p.name.ends_with(n))).collect();
-                let name = format!("[BOT] {}", free[rand::rng().random_range(0..free.len())]);
-                let skill = (self.cfg.skill + rand::rng().random_range(-0.2..0.2)).clamp(0.0, 1.0);
-                if self.add(name, t, None, None, Some(Bot::new(skill))).is_none() {
-                    break;
-                }
+    /// Sa plaza ng bayan naghihintay ang lahat.
+    fn lobby_spawn(&mut self, id: usize) {
+        let mut rng = rand::rng();
+        let c = self.world.pois[0].1 + Vec3::new(-28.0, 0.0, 4.0);
+        for _ in 0..60 {
+            let p = c + Vec3::new(rng.random_range(-26.0..26.0), 0.0, rng.random_range(-9.0..11.0));
+            let p = p.with_y(self.world.height(p.x, p.z) + 0.03);
+            if !self.world.overlaps(p - Vec3::new(0.4, -0.05, 0.4), p + Vec3::new(0.4, 1.8, 0.4)) {
+                let q = self.players[id].as_mut().unwrap();
+                q.sim = PlayerSim::spawn(p, Vec3::ZERO, Mode::Walk);
+                q.sim.yaw = rng.random_range(-3.0..3.0);
+                (q.alive, q.hp, q.late, q.kills, q.place, q.watch) = (true, 100.0, false, 0, 0, None);
+                q.history = [None; HISTORY];
+                self.out.push((To::All, true, ServerMsg::Spawned { id: id as u8 }));
+                return;
             }
         }
+    }
+
+    fn remove(&mut self, id: usize) {
+        self.alight(id, true);
+        if self.players[id].as_ref().is_some_and(|p| p.alive) && matches!(self.phase, Phase::Drop | Phase::Playing) {
+            self.spill(id);
+        }
+        // Karaniwang umaalis agad ang natalo: ibigay na ang EXP niya ngayon. Walang EXP ang umaalis nang buhay.
+        if matches!(self.phase, Phase::Drop | Phase::Playing)
+            && let Some(p) = self.players[id].as_ref().filter(|p| !p.alive && !p.late)
+            && let Some(account_id) = p.account
+        {
+            let one = api::MatchPlayer { account_id, kills: p.kills as i32, deaths: 1, won: false };
+            self.results.push(api::MatchResult { address: self.cfg.public.clone(), players: vec![one] });
+        }
+        self.players[id] = None;
+        self.out.push((To::All, true, ServerMsg::Left(id as u8)));
+        self.check_end();
+    }
+
+    /// Panatilihing `fill` ang kabuuan habang nasa lobby.
+    fn fill_bots(&mut self) {
+        if self.phase != Phase::Lobby {
+            return;
+        }
+        let want = self.cfg.fill.min(MAX_PLAYERS);
+        while self.players.iter().flatten().count() > want {
+            let Some(i) = self.players.iter().position(|p| p.as_ref().is_some_and(|p| p.bot.is_some())) else { break };
+            self.remove(i);
+        }
+        while self.players.iter().flatten().count() < want {
+            let free: Vec<&str> = BOT_NAMES.iter().copied().filter(|n| !self.players.iter().flatten().any(|p| p.name == *n)).collect();
+            let name = free.get(rand::rng().random_range(0..free.len().max(1))).map_or("Bot".to_string(), |n| n.to_string());
+            let skill = (self.cfg.skill + rand::rng().random_range(-0.25..0.25)).clamp(0.0, 1.0);
+            if self.add(name, None, None, Some(Bot::new(skill))).is_none() {
+                break;
+            }
+        }
+        self.squads();
         self.roster(&[]);
     }
 
+    /// Hatiin sa squad: magkakasama muna ang mga totoong tao.
+    fn squads(&mut self) {
+        let n = self.cfg.squad.clamp(1, 4);
+        let mut ids: Vec<usize> = (0..MAX_PLAYERS).filter(|i| self.players[*i].is_some()).collect();
+        ids.sort_by_key(|i| self.players[*i].as_ref().unwrap().bot.is_some());
+        for (k, i) in ids.into_iter().enumerate() {
+            self.players[i].as_mut().unwrap().squad = (k / n) as u8;
+        }
+    }
+
     fn join(&mut self, client: u64, data: Option<[u8; 256]>) -> bool {
-        let team = if self.count(Team::Alpha, true) <= self.count(Team::Bravo, true) { Team::Alpha } else { Team::Bravo };
         // galing sa master ang user data kapag secure, kaya mapagkakatiwalaan ang account
         let (mut account, mut name) = (None, format!("Player{}", client % 1000));
         if self.cfg.master.is_some()
@@ -304,15 +385,19 @@ impl Game {
             name = String::from_utf8_lossy(&d[9..9 + n]).into_owned();
         }
         if self.players.iter().all(|p| p.is_some()) {
-            let bot = self.players.iter().position(|p| p.as_ref().is_some_and(|p| p.bot.is_some() && p.team == team));
-            let Some(b) = bot.or_else(|| self.players.iter().position(|p| p.as_ref().is_some_and(|p| p.bot.is_some()))) else { return false };
+            let Some(b) = self.players.iter().position(|p| p.as_ref().is_some_and(|p| p.bot.is_some())) else { return false };
             self.remove(b);
         }
-        let Some(id) = self.add(name.clone(), team, Some(client), account, None) else { return false };
-        log::info!("{name} pumasok bilang #{id} sa {}", team.name());
+        let Some(id) = self.add(name.clone(), Some(client), account, None) else { return false };
+        log::info!("{name} pumasok bilang #{id}");
         self.out.push((To::One(id), true, ServerMsg::Welcome { id, server: self.cfg.name.clone() }));
         self.fill_bots();
+        self.roster(&[]);
         self.match_state();
+        self.out.push((To::One(id), true, ServerMsg::Zone(self.zone)));
+        if let Some(p) = &self.plane {
+            self.out.push((To::One(id), true, p.clone()));
+        }
         true
     }
 
@@ -327,7 +412,6 @@ impl Game {
         let Some(id) = self.players.iter().position(|p| p.as_ref().is_some_and(|p| p.client == Some(client))) else { return };
         let secure = self.cfg.master.is_some();
         let now = self.tick as f32 * DT;
-        let balance = self.count(Team::Alpha, true) as i32 - self.count(Team::Bravo, true) as i32;
         let p = self.players[id].as_mut().unwrap();
         match m {
             ClientMsg::Inputs(list) => {
@@ -338,106 +422,594 @@ impl Game {
                     }
                 }
             }
-            ClientMsg::Hello { name } => {
-                if !secure {
-                    let n: String = name.chars().filter(|c| !c.is_control()).take(16).collect();
-                    if !n.trim().is_empty() {
-                        p.name = n.trim().to_string();
-                        self.roster(&[]);
-                    }
+            ClientMsg::Hello { name, look, auto } => {
+                p.auto = auto;
+                p.look = look.min(LOOKS.len() as u8 - 1);
+                let n: String = name.chars().filter(|c| !c.is_control()).take(16).collect();
+                if !secure && !n.trim().is_empty() {
+                    p.name = n.trim().to_string();
+                }
+                self.roster(&[]);
+            }
+            ClientMsg::Pick(loot) => {
+                self.pick(id, loot);
+            }
+            ClientMsg::Board(car) => self.board(id, car as usize),
+            ClientMsg::Auto(on) => p.auto = on,
+            ClientMsg::Shift(seat) => self.shift(id, seat),
+            ClientMsg::Voice { seq, data } => {
+                // hanggang 60 piraso bawat segundo, at maliliit lang
+                if p.voice.0 != self.tick / 60 {
+                    p.voice = (self.tick / 60, 0);
+                }
+                p.voice.1 += 1;
+                if p.alive && p.voice.1 <= 60 && data.len() <= 300 {
+                    let at = p.view;
+                    self.out.push((To::Near(at, VOICE_R, id as u8), false, ServerMsg::Voice { id: id as u8, seq, data }));
                 }
             }
-            ClientMsg::Loadout(w) => {
-                if WeaponId::PRIMARIES.contains(&w) {
-                    p.loadout = w;
-                    if p.alive && p.shield > 0.0 && p.sim.slots[0] != w {
-                        let old = p.sim;
-                        p.sim = PlayerSim { pos: old.pos, vel: old.vel, yaw: old.yaw, pitch: old.pitch, ..PlayerSim::spawn(old.pos, p.team, w) };
-                    }
-                }
-            }
-            ClientMsg::Team(t) => {
-                let after = balance + if t == Team::Alpha { 2 } else { -2 };
-                if t != p.team && after.abs() <= 2 {
-                    p.team = t;
-                    p.alive = false;
-                    p.respawn = 1.0;
-                    self.fill_bots();
+            ClientMsg::Drop(slot) => {
+                if p.alive && p.sim.mode == Mode::Walk && slot < 3 && let Some(w) = p.sim.slots[slot as usize].take() {
+                    let n = std::mem::take(&mut p.sim.mag[slot as usize]);
+                    p.sim.reload = 0.0;
+                    p.sim.sort_throw();
+                    let at = p.sim.pos + look_dir(p.sim.yaw, 0.0) * 0.7;
+                    let l = self.lay(at, Item::Gun(w), n);
+                    let until = self.tick + 600;
+                    self.players[id].as_mut().unwrap().tossed.extend(l.map(|l| (l, until)));
                 }
             }
             ClientMsg::Chat(text) => {
                 let text: String = text.chars().filter(|c| !c.is_control()).take(120).collect();
                 if now - p.last_chat > 0.7 && !text.trim().is_empty() {
                     p.last_chat = now;
-                    let m = ServerMsg::Chat { from: p.name.clone(), team: p.team, text };
+                    let m = ServerMsg::Chat { from: p.name.clone(), squad: p.squad, text };
                     self.out.push((To::All, true, m));
                 }
             }
         }
     }
 
-    fn roster(&mut self, pings: &[(u64, u16)]) {
-        let list = self
-            .players
-            .iter()
-            .enumerate()
-            .filter_map(|(i, p)| {
-                let p = p.as_ref()?;
-                Some(PlayerInfo {
-                    id: i as u8,
-                    name: p.name.clone(),
-                    team: p.team,
-                    bot: p.bot.is_some(),
-                    kills: p.kills,
-                    deaths: p.deaths,
-                    ping: p.client.and_then(|c| pings.iter().find(|x| x.0 == c)).map_or(0, |x| x.1),
-                })
-            })
-            .collect();
-        self.out.push((To::All, true, ServerMsg::Roster(list)));
+    // ---- gamit sa lupa ----
+
+    fn lay(&mut self, at: Vec3, item: Item, n: u16) -> Option<u16> {
+        let y = self.world.floor(at, 0.05, at.y + 0.5).max(-0.1);
+        let i = self.loot.iter().position(|l| l.is_none()).unwrap_or_else(|| {
+            self.loot.push(None);
+            self.loot.len() - 1
+        });
+        if i < u16::MAX as usize {
+            // bagong id sa bawat paglatag, para hindi maghalo sa lumang alam ng clients
+            for p in self.players.iter_mut().flatten() {
+                p.known.remove(&(i as u16));
+            }
+            self.loot[i] = Some(Loot { id: i as u16, item, n, pos: pack_pos(at.with_y(y + 0.02)) });
+            return Some(i as u16);
+        }
+        None
+    }
+    fn spill(&mut self, id: usize) {
+        let s = &self.players[id].as_ref().unwrap().sim;
+        let (at, items) = (s.pos, s.spill());
+        let n = items.len().max(1) as f32;
+        for (k, (i, c)) in items.into_iter().enumerate() {
+            let a = k as f32 / n * std::f32::consts::TAU + 0.4;
+            let d = Vec3::new(a.cos(), 0.0, a.sin());
+            let r = if self.world.line_of_sight(at + Vec3::Y * 0.6, at + Vec3::Y * 0.6 + d * 1.0) { 0.85 } else { 0.25 };
+            self.lay(at + d * r, i, c);
+        }
+    }
+    fn pick(&mut self, id: usize, loot: u16) -> bool {
+        let Some(l) = self.loot.get(loot as usize).copied().flatten() else { return false };
+        let p = self.players[id].as_mut().unwrap();
+        let at = unpack_pos(l.pos);
+        if !p.alive || p.sim.mode != Mode::Walk || at.distance(p.sim.pos + Vec3::Y * 0.6) > 3.4 || p.sim.room(l.item, l.n) == 0 {
+            return false;
+        }
+        let left = p.sim.take(l.item, l.n);
+        self.loot[loot as usize] = None;
+        for (i, n) in left {
+            let l = self.lay(at, i, n);
+            let until = self.tick + 1200;
+            self.players[id].as_mut().unwrap().tossed.extend(l.map(|l| (l, until)));
+        }
+        true
+    }
+    /// Kusang pamumulot ng bala, gamot, at mas magandang gamit sa paanan.
+    fn auto_loot(&mut self) {
+        for id in 0..MAX_PLAYERS {
+            if (id as u32 + self.tick) % 6 != 0 {
+                continue;
+            }
+            let Some(p) = self.players[id].as_mut().filter(|p| p.client.is_some() && p.auto && p.alive && p.sim.mode == Mode::Walk) else { continue };
+            let now = self.tick;
+            p.tossed.retain(|t| t.1 > now);
+            let at = p.sim.pos;
+            let best = self.loot.iter().flatten().filter(|l| {
+                let q = unpack_pos(l.pos);
+                (q.x - at.x).abs() < 1.7 && (q.z - at.z).abs() < 1.7 && (q.y - at.y).abs() < 1.3 && p.sim.wants(l.item, l.n) && !p.tossed.iter().any(|t| t.0 == l.id)
+            }).min_by(|a, b| {
+                // baril muna para malaman kung aling bala ang kukunin
+                let k = |l: &Loot| unpack_pos(l.pos).distance(at) - matches!(l.item, Item::Gun(_)) as i32 as f32 * 5.0;
+                k(a).total_cmp(&k(b))
+            }).copied();
+            let Some(l) = best else { continue };
+            let eye = p.sim.eye();
+            if !self.world.line_of_sight(eye, unpack_pos(l.pos) + Vec3::Y * 0.12) {
+                p.tossed.push((l.id, now + 60));
+                continue;
+            }
+            if self.pick(id, l.id) {
+                self.out.push((To::One(id as u8), true, ServerMsg::Got { item: l.item, n: l.n }));
+            }
+        }
     }
 
+    // ---- mga sasakyan ----
+
+    fn fill_cars(&mut self) {
+        let mut rng = rand::rng();
+        self.cars.clear();
+        for (kind, at, yaw) in self.world.cars.clone() {
+            if self.cars.len() < 60 && rng.random_bool(0.8) {
+                self.cars.push(Parked { car: Car::park(kind, at.x, at.z, yaw, &self.world), paint: rng.random_range(0..PAINTS), hp: kind.stats().hp, seats: [None; 8], awake: 0, by: None, burn: None, crash: 0 });
+            }
+        }
+    }
+    fn board(&mut self, id: usize, car: usize) {
+        let p = self.players[id].as_mut().unwrap();
+        if p.sim.mode == Mode::Ride {
+            // 255 lang ang pagbaba, para hindi bumaba agad sa dobleng pindot
+            if car == 255 {
+                self.alight(id, false);
+            }
+            return;
+        }
+        let Some(c) = self.cars.get_mut(car).filter(|c| c.hp > 0.0) else { return };
+        let near = c.car.kind.stats().hull.iter().map(|(x, z)| c.car.at(*x, 0.0, *z).distance(p.sim.pos)).fold(f32::MAX, f32::min);
+        if !p.alive || p.sim.mode != Mode::Walk || p.sim.vault.is_some() || near > 3.2 {
+            log::info!("#{id} hindi nakasakay: buhay {} {:?} layo {near:.1}", p.alive, p.sim.mode);
+            return;
+        }
+        // huwag sumakay sa sasakyan ng kalaban
+        let sq = p.squad;
+        let riders: Vec<u8> = c.seats.iter().flatten().copied().collect();
+        if riders.iter().any(|r| self.players[*r as usize].as_ref().is_some_and(|q| q.squad != sq)) {
+            return;
+        }
+        let c = &mut self.cars[car];
+        let Some(seat) = (0..c.car.kind.stats().seats.len()).find(|i| c.seats[*i].is_none()) else { return };
+        c.seats[seat] = Some(id as u8);
+        c.awake = self.tick;
+        self.sit(id, car, seat as u8);
+    }
+    fn sit(&mut self, id: usize, car: usize, seat: u8) {
+        let c = self.cars[car].car;
+        let p = self.players[id].as_mut().unwrap();
+        let s = &mut p.sim;
+        (s.mode, s.seat, s.car, s.vault, s.aim, s.reload, s.heal, s.sprint) = (Mode::Ride, Some(Seat { car: car as u8, seat }), (seat == 0).then_some(c), None, 0.0, 0.0, 0.0, 0.0);
+        s.pos = c.seat(seat);
+        s.vel = Vec3::ZERO;
+    }
+    /// Bumaba. Sapilitan kapag namatay o umalis.
+    fn alight(&mut self, id: usize, force: bool) {
+        let Some(p) = self.players[id].as_mut() else { return };
+        let Some(Seat { car, seat }) = p.sim.seat.take() else { return };
+        let c = &mut self.cars[car as usize];
+        if let Some(mine) = p.sim.car.take() {
+            c.car = mine;
+        }
+        let speed = c.car.speed.abs();
+        let spot = c.car.exit(seat, &self.world);
+        if spot.is_none() && !force {
+            // walang mababaan: manatili
+            p.sim.seat = Some(Seat { car, seat });
+            p.sim.car = (seat == 0).then_some(c.car);
+            return;
+        }
+        c.seats[seat as usize] = None;
+        c.car.brake = false;
+        c.awake = self.tick;
+        p.sim.mode = Mode::Walk;
+        p.sim.pos = spot.unwrap_or(c.car.pos + Vec3::Y * 0.3);
+        p.sim.vel = c.car.vel() * 0.6;
+        (p.sim.crouch, p.sim.grounded, p.sim.cooldown) = (1.0, false, 0.4);
+        if speed > 9.0 && !force {
+            self.damage(None, id, (speed - 9.0) * 6.0, Cause::Fall, Part::Legs, None);
+        }
+    }
+    fn shift(&mut self, id: usize, seat: u8) {
+        let Some(Seat { car, seat: old }) = self.players[id].as_ref().and_then(|p| p.sim.seat) else { return };
+        let c = &mut self.cars[car as usize];
+        if seat as usize >= c.car.kind.stats().seats.len() || c.seats[seat as usize].is_some() {
+            return;
+        }
+        if let Some(mine) = self.players[id].as_mut().unwrap().sim.car.take() {
+            c.car = mine;
+        }
+        c.seats[old as usize] = None;
+        c.seats[seat as usize] = Some(id as u8);
+        self.sit(id, car as usize, seat);
+    }
+    fn hurt_car(&mut self, k: usize, dmg: f32, by: Option<u8>) {
+        let c = &mut self.cars[k];
+        if c.hp <= 0.0 {
+            return;
+        }
+        c.hp -= dmg;
+        c.awake = self.tick;
+        c.by = by.or(c.by);
+        if c.hp <= 0.0 {
+            c.hp = 0.0;
+            c.burn = None;
+            let (at, by) = (c.car.pos + Vec3::Y * 0.9, c.by);
+            for id in self.cars[k].seats.into_iter().flatten() {
+                self.alight(id as usize, true);
+                self.damage(by.map(|b| b as usize), id as usize, 200.0, Cause::Car(self.cars[k].car.kind), Part::Body, Some(at));
+            }
+            let kind = self.cars[k].car.kind;
+            self.blast(by.map(|b| b as usize), at, Cause::Car(kind));
+        } else if c.hp < c.car.kind.stats().hp * 0.12 && c.burn.is_none() {
+            // nasusunog na: ilang segundo na lang
+            c.burn = Some(self.tick + 60 * 5);
+        }
+    }
+    fn step_cars(&mut self) {
+        let live = matches!(self.phase, Phase::Playing | Phase::Drop);
+        for k in 0..self.cars.len() {
+            let driver = self.cars[k].seats[0].and_then(|d| self.players[d as usize].as_ref()).and_then(|p| p.sim.car);
+            let c = &mut self.cars[k];
+            match driver {
+                Some(d) => c.car = d,
+                None if c.car.speed != 0.0 || c.car.vy != 0.0 || self.tick < c.awake + 60 => {
+                    c.car.step(0.0, 0.0, false, &self.world);
+                }
+                None => {}
+            }
+            if c.car.speed.abs() > 0.05 || driver.is_some() {
+                c.awake = self.tick;
+            }
+            if c.burn.is_some_and(|t| self.tick >= t) {
+                self.hurt_car(k, 1e6, None);
+            }
+        }
+        // banggaan ng dalawang sasakyan
+        for a in 0..self.cars.len() {
+            if self.cars[a].car.speed.abs() < 0.3 {
+                continue;
+            }
+            for b in 0..self.cars.len() {
+                if a == b || self.cars[a].car.pos.distance_squared(self.cars[b].car.pos) > 60.0 {
+                    continue;
+                }
+                let (ca, cb) = (self.cars[a].car, self.cars[b].car);
+                let (sa, sb) = (ca.kind.stats(), cb.kind.stats());
+                let mut push = Vec3::ZERO;
+                for p in sa.hull {
+                    for q in sb.hull {
+                        let d = (ca.at(p.0, 0.0, p.1) - cb.at(q.0, 0.0, q.1)).with_y(0.0);
+                        let gap = sa.radius + sb.radius - d.length();
+                        if gap > push.length() {
+                            push = d.normalize_or(Vec3::X) * gap;
+                        }
+                    }
+                }
+                if push == Vec3::ZERO {
+                    continue;
+                }
+                let n = push.normalize();
+                let rel = -(ca.vel() - cb.vel()).dot(n);
+                let heavy = sa.hp / (sa.hp + sb.hp);
+                let f = |c: &Car| look_dir(c.yaw, 0.0);
+                self.cars[a].car.pos += push * (1.0 - heavy);
+                self.cars[b].car.pos -= push * heavy;
+                if rel > 0.0 {
+                    self.cars[a].car.speed += (n * rel * 1.2 * (1.0 - heavy)).dot(f(&ca));
+                    self.cars[b].car.speed -= (n * rel * 1.2 * heavy).dot(f(&cb));
+                    if rel > 5.0 {
+                        let by = self.cars[a].seats[0];
+                        self.hurt_car(a, rel * 9.0, None);
+                        self.hurt_car(b, rel * 12.0, by);
+                    }
+                }
+                for k in [a, b] {
+                    self.cars[k].awake = self.tick;
+                    let car = self.cars[k].car;
+                    if let Some(p) = self.cars[k].seats[0].and_then(|d| self.players[d as usize].as_mut()) {
+                        p.sim.car = Some(car);
+                    }
+                }
+            }
+        }
+        // mga pasahero, at mga naglalakad na nasasagi
+        for id in 0..MAX_PLAYERS {
+            let Some(p) = self.players[id].as_mut().filter(|p| p.alive) else { continue };
+            if let Some(s) = p.sim.seat {
+                p.sim.pos = self.cars[s.car as usize].car.seat(s.seat);
+                p.sim.vel = self.cars[s.car as usize].car.vel();
+                continue;
+            }
+            if p.sim.mode != Mode::Walk {
+                continue;
+            }
+            bump(&mut p.sim, self.cars.iter().map(|c| &c.car), &self.world);
+            if !live || self.tick < p.ran + 40 {
+                continue;
+            }
+            let (pos, h, sq) = (p.sim.pos, p.sim.height(), p.squad);
+            let hit = self.cars.iter().enumerate().find_map(|(k, c)| {
+                let push = c.car.speed.abs() > 4.0 && c.car.kind.stats().hull.iter().any(|(x, z)| {
+                    let q = c.car.at(*x, 0.0, *z);
+                    (pos - q).with_y(0.0).length() < c.car.kind.stats().radius + RADIUS + 0.12 && pos.y < q.y + 1.9 && pos.y + h > q.y
+                });
+                let toward = (pos - c.car.pos).dot(c.car.vel()) > 0.0;
+                (push && toward).then_some((k, c.car.speed.abs(), c.car.vel(), c.car.kind, c.seats[0]))
+            });
+            if let Some((k, v, vel, kind, driver)) = hit {
+                let mate = driver.and_then(|d| self.players[d as usize].as_ref()).is_some_and(|d| d.squad == sq);
+                let p = self.players[id].as_mut().unwrap();
+                p.ran = self.tick;
+                p.sim.vel = vel * 0.8 + Vec3::Y * 3.5;
+                p.sim.grounded = false;
+                if !mate {
+                    self.damage(driver.map(|d| d as usize), id, (v - 3.0).powi(2) * 1.1, Cause::Car(kind), Part::Body, None);
+                    self.hurt_car(k, 8.0, None);
+                }
+            }
+        }
+    }
+
+    fn fill_loot(&mut self) {
+        let mut rng = rand::rng();
+        self.loot.clear();
+        for p in self.players.iter_mut().flatten() {
+            p.known.clear();
+        }
+        let hot: Vec<Vec3> = self.world.pois.iter().filter(|p| ["Kampo", "Tore", "Minahan"].contains(&p.0.as_str())).map(|p| p.1).collect();
+        for at in self.world.loot.clone() {
+            if rng.random_bool(0.16) {
+                continue;
+            }
+            let rich = hot.iter().any(|h| h.distance(at) < 110.0);
+            let k: f32 = rng.random();
+            let side = |rng: &mut rand::rngs::ThreadRng| {
+                let a = rng.random_range(0.0..std::f32::consts::TAU);
+                Vec3::new(a.cos(), 0.0, a.sin()) * rng.random_range(0.28..0.42)
+            };
+            if k < 0.44 {
+                use WeaponId::*;
+                let table: [(WeaponId, f32); 11] = [(Sm9, 17.0), (Ar4, 14.0), (Rk7, 14.0), (Au5, 9.0), (Vk12, 13.0), (P12, 9.0), (S38, 8.0), (K30, 7.0), (Dm14, if rich { 11.0 } else { 3.5 }), (Mg5, if rich { 8.0 } else { 2.5 }), (Lr7, if rich { 8.0 } else { 1.6 })];
+                let mut r = rng.random_range(0.0..table.iter().map(|t| t.1).sum::<f32>());
+                let w = table.iter().find(|t| { r -= t.1; r <= 0.0 }).map_or(Ar4, |t| t.0);
+                self.lay(at, Item::Gun(w), w.stats().mag);
+                let a = w.stats().ammo.unwrap();
+                for _ in 0..rng.random_range(1..=2) {
+                    let o = side(&mut rng);
+                    self.lay(at + o, Item::Ammo(a), a.pack());
+                }
+            } else {
+                let lv = |rng: &mut rand::rngs::ThreadRng| { let r: f32 = rng.random(); if r < if rich { 0.22 } else { 0.07 } { 3 } else if r < 0.45 { 2 } else { 1 } };
+                let (i, n) = match ((k - 0.44) / 0.56 * 100.0) as u32 {
+                    0..=17 => { let l = lv(&mut rng); (Item::Vest(l), VEST[l as usize].1) }
+                    18..=35 => { let l = lv(&mut rng); (Item::Helmet(l), HELMET[l as usize].1) }
+                    36..=59 => (Item::Bandage, rng.random_range(2..=4)),
+                    60..=70 => (Item::Medkit, 1),
+                    71..=80 => (Item::Frag, 1),
+                    81..=88 => (Item::Smoke, 1),
+                    _ => { let a = Ammo::ALL[rng.random_range(0..4)]; (Item::Ammo(a), a.pack() * 2) }
+                };
+                self.lay(at, i, n);
+            }
+        }
+    }
+    /// Sabihin sa bawat client ang mga gamit na malapit sa kanya.
+    fn share_loot(&mut self) {
+        for id in 0..MAX_PLAYERS {
+            if (id as u32 + self.tick) % 12 != 0 {
+                continue;
+            }
+            let Some(p) = self.players[id].as_mut().filter(|p| p.client.is_some()) else { continue };
+            let (mut add, mut del) = (vec![], vec![]);
+            let v = p.view;
+            let sees = v.y < 140.0;
+            for i in p.known.iter().copied().collect::<Vec<_>>() {
+                let keep = self.loot.get(i as usize).copied().flatten().is_some_and(|l| sees && unpack_pos(l.pos).distance(v) < LOOT_R + 15.0);
+                if !keep {
+                    p.known.remove(&i);
+                    del.push(i);
+                }
+            }
+            if sees {
+                for l in self.loot.iter().flatten() {
+                    if add.len() < 70 && !p.known.contains(&l.id) && unpack_pos(l.pos).distance(v) < LOOT_R {
+                        p.known.insert(l.id);
+                        add.push(*l);
+                    }
+                }
+            }
+            if !add.is_empty() || !del.is_empty() {
+                self.out.push((To::One(id as u8), true, ServerMsg::Loot { add, del }));
+            }
+        }
+    }
+
+    // ---- estado ng laban ----
+
+    fn roster(&mut self, pings: &[(u64, u16)]) {
+        let list = self.players.iter().enumerate().filter_map(|(i, p)| {
+            let p = p.as_ref()?;
+            Some(PlayerInfo { id: i as u8, name: p.name.clone(), squad: p.squad, look: p.look, bot: p.bot.is_some(), alive: p.alive, kills: p.kills, ping: p.client.and_then(|c| pings.iter().find(|x| x.0 == c)).map_or(0, |x| x.1) })
+        }).collect();
+        self.out.push((To::All, true, ServerMsg::Roster(list)));
+    }
+    fn living(&self) -> (u8, u8) {
+        let s: HashSet<u8> = self.players.iter().flatten().filter(|p| p.alive).map(|p| p.squad).collect();
+        (self.players.iter().flatten().filter(|p| p.alive).count() as u8, s.len() as u8)
+    }
     fn match_state(&mut self) {
-        let m = ServerMsg::Match { score: self.score, goal: self.cfg.goal, seconds_left: self.left.max(0.0).ceil() as u16, phase: self.phase };
+        let (alive, squads) = self.living();
+        self.out.push((To::All, true, ServerMsg::Match { phase: self.phase, alive, squads, seconds: self.left.max(0.0).ceil() as u16 }));
+    }
+
+    fn launch(&mut self) {
+        let mut rng = rand::rng();
+        self.squads();
+        self.fill_loot();
+        self.fill_cars();
+        self.frags.clear();
+        self.smokes.clear();
+        let a = rng.random_range(0.0..std::f32::consts::TAU);
+        let dir = Vec3::new(a.cos(), 0.0, a.sin());
+        let from = Vec3::new(-dir.z, 0.0, dir.x) * rng.random_range(-260.0..260.0) - dir * MAP * 0.46 + Vec3::Y * PLANE_Y;
+        for id in 0..MAX_PLAYERS {
+            let Some(p) = &mut self.players[id] else { continue };
+            p.sim = PlayerSim::spawn(from, dir * PLANE_V, Mode::Plane);
+            if p.client.is_some() && NEAR_CAR.load(Ordering::Relaxed) && let Some(c) = self.cars.iter().find(|c| c.car.kind == Ride::Jeep) {
+                if let Some(at) = c.car.exit(id as u8 % 2, &self.world) {
+                    p.sim = PlayerSim::spawn(at, Vec3::ZERO, Mode::Walk);
+                }
+            }
+            (p.hp, p.alive, p.late, p.kills, p.place, p.watch) = (100.0, true, false, 0, 0, None);
+            p.history = [None; HISTORY];
+            if let Some(b) = &mut p.bot {
+                b.reset(&self.world, &mut rng);
+            }
+            self.out.push((To::All, true, ServerMsg::Spawned { id: id as u8 }));
+        }
+        // magkakasama ang babagsakan ng isang squad ng bots
+        self.phase = Phase::Drop;
+        self.left = 0.0;
+        let m = ServerMsg::Plane { from, dir, tick: self.tick };
+        self.plane = Some(m.clone());
         self.out.push((To::All, true, m));
+        let wide = (Vec2::ZERO, 1250.0);
+        self.zone = Zone { from: wide, to: wide, start: self.tick, end: self.tick + 1, stage: 0, dps: 0.0 };
+        self.next_zone(30.0);
+        self.roster(&[]);
+        self.match_state();
+    }
+    fn next_zone(&mut self, extra: f32) {
+        let k = self.zone.stage as usize;
+        if k >= STAGES.len() {
+            return;
+        }
+        let (wait, shrink, r, dps) = STAGES[k];
+        let (c, big) = self.zone.to;
+        let mut rng = rand::rng();
+        let mut at = c;
+        for _ in 0..40 {
+            let p = c + Vec2::from_angle(rng.random_range(0.0..std::f32::consts::TAU)) * (big.min(760.0) - r).max(0.0) * rng.random_range(0.0f32..1.0).sqrt();
+            if self.world.height(p.x, p.y) > 1.5 {
+                at = p;
+                break;
+            }
+        }
+        let start = self.tick + ((wait + extra) * TICK_HZ as f32) as u32;
+        self.zone = Zone { from: self.zone.to, to: (at, r), start, end: start + (shrink * TICK_HZ as f32) as u32, stage: k as u8 + 1, dps };
+        self.out.push((To::All, true, ServerMsg::Zone(self.zone)));
+    }
+
+    fn check_end(&mut self) {
+        if !matches!(self.phase, Phase::Playing | Phase::Drop) {
+            return;
+        }
+        let (alive, squads) = self.living();
+        if squads > 1 || (alive > 0 && self.players.iter().flatten().count() < 2) {
+            return;
+        }
+        let win = self.players.iter().flatten().find(|p| p.alive).map(|p| p.squad);
+        self.phase = Phase::Ended(win);
+        self.left = 16.0;
+        let total = self.players.iter().flatten().filter(|p| !p.late).count() as u8;
+        for (i, p) in self.players.iter_mut().enumerate().filter_map(|(i, p)| p.as_mut().map(|p| (i, p))) {
+            if p.alive || (Some(p.squad) == win && !p.late) {
+                p.place = 1;
+                self.out.push((To::One(i as u8), true, ServerMsg::Result { place: 1, of: total, kills: p.kills }));
+            }
+        }
+        let players: Vec<_> = self.players.iter().flatten().filter(|p| !p.late).filter_map(|p| Some(api::MatchPlayer { account_id: p.account?, kills: p.kills as i32, deaths: !p.alive as i32, won: Some(p.squad) == win })).collect();
+        if !players.is_empty() {
+            self.results.push(api::MatchResult { address: self.cfg.public.clone(), players });
+        }
+        self.match_state();
+        self.roster(&[]);
+    }
+
+    fn to_lobby(&mut self) {
+        self.phase = Phase::Lobby;
+        self.left = self.cfg.lobby;
+        self.plane = None;
+        self.loot.clear();
+        self.cars.clear();
+        self.zone = Zone { from: (Vec2::ZERO, 1400.0), to: (Vec2::ZERO, 1400.0), start: self.tick, end: self.tick + 1, stage: 0, dps: 0.0 };
+        self.out.push((To::All, true, ServerMsg::Zone(self.zone)));
+        for i in 0..MAX_PLAYERS {
+            if self.players[i].is_some() {
+                self.lobby_spawn(i);
+            }
+        }
+        self.fill_bots();
+        self.match_state();
     }
 
     fn step(&mut self) {
         self.tick += 1;
         let mut rng = rand::rng();
         self.left -= DT;
-        if self.left <= 0.0 {
-            match self.phase {
-                Phase::Playing => self.end_match(),
-                Phase::Ended(_) => self.restart(),
+        match self.phase {
+            Phase::Lobby => {
+                // walang tao: huwag munang magsimula
+                if self.cfg.master.is_some() && self.players.iter().flatten().all(|p| p.client.is_none()) {
+                    self.left = self.cfg.lobby;
+                }
+                if self.left <= 0.0 {
+                    self.launch();
+                }
+            }
+            Phase::Drop => {
+                if self.players.iter().flatten().all(|p| !p.alive || p.sim.mode != Mode::Plane) {
+                    self.phase = Phase::Playing;
+                    self.match_state();
+                }
+            }
+            Phase::Playing => {}
+            Phase::Ended(_) => {
+                if self.left <= 0.0 {
+                    self.to_lobby();
+                }
             }
         }
         if self.tick % 60 == 0 {
             self.match_state();
         }
-        self.respawns(&mut rng);
+        let live = matches!(self.phase, Phase::Playing | Phase::Drop);
+        if live && self.tick >= self.zone.end {
+            self.next_zone(0.0);
+        }
 
-        let seen: Vec<Seen> = self
-            .players
-            .iter()
-            .enumerate()
-            .filter_map(|(i, p)| p.as_ref().map(|p| (i, p)))
-            .filter(|(_, p)| p.alive)
-            .map(|(i, p)| Seen {
-                id: i as u8,
-                team: p.team,
-                pos: p.sim.pos,
-                chest: p.sim.pos + Vec3::Y * p.sim.height() * 0.68,
-                shield: p.shield > 0.0,
-            })
-            .collect();
-        let frozen = self.phase != Phase::Playing;
+        let seen: Vec<Seen> = self.players.iter().enumerate().filter_map(|(i, p)| p.as_ref().map(|p| (i, p))).filter(|(_, p)| p.alive).map(|(i, p)| Seen {
+            id: i as u8, squad: p.squad, pos: p.sim.pos, chest: p.sim.pos + Vec3::Y * p.sim.height() * 0.70, walk: p.sim.mode == Mode::Walk,
+        }).collect();
+        let smokes: Vec<Vec3> = self.smokes.iter().filter(|s| s.1 > self.tick).map(|s| s.0).collect();
+        let scene = Scene { others: if live { &seen } else { &[] }, world: &self.world, smokes: &smokes, zone: self.zone, tick: self.tick as f32 };
         let mut events: Vec<(usize, f32, SimEvent)> = vec![];
+        let mut picks = vec![];
+        let calm = !live;
         for (id, slot) in self.players.iter_mut().enumerate() {
             let Some(p) = slot else { continue };
-            p.shield = (p.shield - DT).max(0.0);
             if let (Some(bot), true) = (&mut p.bot, p.alive) {
-                let i = bot.think(&p.sim, p.team, &seen, &self.world, &self.nav, &mut rng);
+                if live && (id as u32 + self.tick) % 30 == 0 {
+                    let at = p.sim.pos;
+                    bot.shop(&p.sim, self.loot.iter().flatten().filter(|l| { let q = unpack_pos(l.pos); (q.x - at.x).abs() < 38.0 && (q.z - at.z).abs() < 38.0 }));
+                }
+                let i = if self.phase == Phase::Lobby {
+                    Input { slot: 255, yaw: p.sim.yaw + (self.tick as f32 * 0.01 + id as f32).sin() * 0.004, ..Default::default() }
+                } else {
+                    bot.think(&p.sim, id as u8, p.squad, p.hp, &scene, &mut self.nav, &mut rng)
+                };
+                if let Some(l) = bot.pick.take() {
+                    picks.push((id, l));
+                }
                 p.queue.clear();
                 p.queue.push_back(i);
             }
@@ -458,8 +1030,8 @@ impl Game {
                 if !p.alive {
                     continue;
                 }
-                if frozen {
-                    i.buttons = 0;
+                if calm {
+                    i.buttons &= !btn::FIRE;
                 }
                 let mut ev = vec![];
                 p.sim.step(&i, &self.world, &mut ev);
@@ -467,61 +1039,103 @@ impl Game {
                 let view = if p.bot.is_some() || !i.view_tick.is_finite() { now } else { i.view_tick.clamp(now - MAX_REWIND, now) };
                 events.extend(ev.into_iter().map(|e| (id, view, e)));
             }
+            p.view = if p.alive { p.sim.pos } else { p.view };
+        }
+        for (id, l) in picks {
+            self.pick(id, l);
         }
         for (id, view, e) in events {
             match e {
-                SimEvent::Fire { weapon, origin, dir } => self.shoot(id, view, weapon, origin, dir),
-                SimEvent::Throw { origin, vel } => {
+                SimEvent::Fire { weapon, origin, dir, pellet } => self.shoot(id, view, weapon, origin, dir, pellet),
+                SimEvent::Throw { weapon, origin, vel } => {
                     self.next_frag = self.next_frag.wrapping_add(1);
-                    self.frags.push((self.next_frag, id as u8, Frag { pos: origin, vel, fuse: FRAG_FUSE }));
+                    self.frags.push((self.next_frag, id as u8, weapon == WeaponId::Smoke, Frag { pos: origin, vel, fuse: if weapon == WeaponId::Smoke { 1.8 } else { FRAG_FUSE } }));
+                }
+                SimEvent::Horn => {
+                    if let Some(s) = self.players[id].as_ref().and_then(|p| p.sim.seat) {
+                        let at = self.players[id].as_ref().unwrap().sim.pos;
+                        self.out.push((To::Near(at, 260.0, 255), true, ServerMsg::Horn { car: s.car }));
+                    }
+                }
+                SimEvent::Rev => {
+                    if let Some(p) = self.players[id].as_ref() && let Some(s) = p.sim.seat {
+                        self.out.push((To::Near(p.sim.pos, 260.0, 255), true, ServerMsg::Rev { car: s.car }));
+                    }
+                }
+                SimEvent::Crash(v) => {
+                    if let Some(s) = self.players[id].as_ref().and_then(|p| p.sim.seat) {
+                        let c = &mut self.cars[s.car as usize];
+                        if v > 5.0 && self.tick >= c.crash + 30 {
+                            c.crash = self.tick;
+                            self.hurt_car(s.car as usize, (v - 4.0) * 14.0, None);
+                        }
+                        if v > 9.0 && self.cars[s.car as usize].crash == self.tick {
+                            for r in self.cars[s.car as usize].seats.into_iter().flatten() {
+                                self.damage(None, r as usize, (v - 8.0) * 5.0, Cause::Fall, Part::Body, None);
+                            }
+                        }
+                    }
+                }
+                SimEvent::Healed(k) => {
+                    let (_, top, plus) = HEALS[k as usize];
+                    let p = self.players[id].as_mut().unwrap();
+                    p.hp = (p.hp + plus as f32).min((top as f32).max(p.hp));
+                }
+                SimEvent::Land(v) if v > 13.0 => {
+                    self.damage(None, id, (v - 13.0) * 9.0, Cause::Fall, Part::Legs, None);
                 }
                 _ => {}
             }
         }
+        self.step_cars();
+        self.auto_loot();
         let mut booms = vec![];
-        for (_, owner, f) in &mut self.frags {
+        for (_, owner, smoke, f) in &mut self.frags {
             f.step(&self.world);
             if f.fuse <= 0.0 {
-                booms.push((*owner, f.pos));
+                booms.push((*owner, *smoke, f.pos));
             }
         }
-        self.frags.retain(|f| f.2.fuse > 0.0);
-        for (owner, pos) in booms {
-            self.explode(owner as usize, pos + Vec3::Y * 0.15);
+        self.frags.retain(|f| f.3.fuse > 0.0);
+        for (owner, smoke, pos) in booms {
+            if smoke {
+                self.smokes.push((pos, self.tick + (SMOKE_TIME * TICK_HZ as f32) as u32));
+                self.out.push((To::Near(pos, 700.0, 255), true, ServerMsg::Smoke { pos }));
+            } else {
+                self.explode(owner as usize, pos + Vec3::Y * 0.15);
+            }
+        }
+        self.smokes.retain(|s| s.1 > self.tick);
+        // sakit sa labas ng zone, bawat segundo
+        if live && self.tick % 60 == 30 {
+            let (c, r) = self.zone.now(self.tick as f32);
+            let dps = if self.tick < self.zone.start && self.zone.stage > 0 { STAGES[(self.zone.stage as usize - 1).saturating_sub(1)].3 } else { self.zone.dps };
+            for id in 0..MAX_PLAYERS {
+                let Some(p) = &self.players[id] else { continue };
+                if p.alive && p.sim.mode != Mode::Plane && Vec2::new(p.sim.pos.x, p.sim.pos.z).distance(c) > r {
+                    self.damage(None, id, dps, Cause::Zone, Part::Legs, None);
+                }
+            }
         }
         let k = self.tick as usize % HISTORY;
         for p in self.players.iter_mut().flatten() {
-            p.history[k] = p.alive.then_some(Pose { pos: p.sim.pos, yaw: p.sim.yaw, crouch: p.sim.crouch });
+            let tail = if p.sim.prone > 0.5 && p.alive { lying_tail(&self.world, p.sim.pos, p.sim.yaw) } else { 0.0 };
+            p.history[k] = p.alive.then_some(Pose { pos: p.sim.pos, yaw: p.sim.yaw, crouch: p.sim.crouch, prone: p.sim.prone, tail });
         }
-    }
-
-    fn respawns(&mut self, rng: &mut impl Rng) {
+        self.share_loot();
+        // panonood
         for id in 0..MAX_PLAYERS {
-            let Some(p) = &mut self.players[id] else { continue };
-            if p.alive {
+            let Some(p) = &self.players[id] else { continue };
+            if p.alive || p.client.is_none() {
                 continue;
             }
-            p.respawn -= DT;
-            if p.respawn > 0.0 || matches!(self.phase, Phase::Ended(_)) {
-                continue;
-            }
-            let team = p.team;
-            let spots = &self.world.spawns[team.index()];
-            let clear = |s: &Vec3| !self.players.iter().flatten().any(|o| o.alive && o.sim.pos.distance(*s) < 1.0);
-            let free: Vec<Vec3> = spots.iter().copied().filter(clear).collect();
-            let list = if free.is_empty() { spots } else { &free };
-            let at = list[rng.random_range(0..list.len())];
+            let ok = |i: u8| self.players[i as usize].as_ref().is_some_and(|q| q.alive);
+            let sq = p.squad;
+            let w = p.watch.filter(|w| ok(*w)).or_else(|| self.players.iter().position(|q| q.as_ref().is_some_and(|q| q.alive && q.squad == sq)).map(|i| i as u8)).or_else(|| (0..MAX_PLAYERS as u8).find(|i| ok(*i)));
+            let v = w.map(|w| self.players[w as usize].as_ref().unwrap().sim.pos);
             let p = self.players[id].as_mut().unwrap();
-            p.sim = PlayerSim::spawn(at, team, p.loadout);
-            p.hp = 100.0;
-            p.alive = true;
-            p.shield = 2.5;
-            p.history = [None; HISTORY];
-            let yaw = p.sim.yaw;
-            if let Some(b) = &mut p.bot {
-                b.respawned(yaw);
-            }
-            self.out.push((To::All, true, ServerMsg::Spawned { id: id as u8 }));
+            p.watch = w;
+            p.view = v.unwrap_or(p.view);
         }
     }
 
@@ -530,40 +1144,63 @@ impl Game {
         let get = |t: f32| p.history[t as usize % HISTORY];
         let pa = get(a)?;
         let pb = if f > 0.0 { get(a + 1.0).unwrap_or(pa) } else { pa };
-        Some(Pose { pos: pa.pos.lerp(pb.pos, f), yaw: pb.yaw, crouch: pa.crouch + (pb.crouch - pa.crouch) * f })
+        Some(Pose { pos: pa.pos.lerp(pb.pos, f), yaw: pb.yaw, crouch: pa.crouch + (pb.crouch - pa.crouch) * f, prone: pa.prone + (pb.prone - pa.prone) * f, tail: pb.tail })
     }
 
-    fn shoot(&mut self, id: usize, view: f32, weapon: WeaponId, origin: Vec3, dir: Vec3) {
+    fn shoot(&mut self, id: usize, view: f32, weapon: WeaponId, mut origin: Vec3, dir: Vec3, pellet: u8) {
         let range = weapon.stats().range;
         let me = self.players[id].as_mut().unwrap();
-        me.shield = 0.0;
-        let team = me.team;
-        let wall = self.world.raycast(origin, dir, range, true).map_or(range, |h| h.t);
+        me.fired = self.tick as f32;
+        let squad = me.squad;
+        let here = me.sim.pos;
+        let rider = me.sim.seat.is_some();
         // kasalukuyang tick - 1 ang pinakabagong nasa history habang tumatakbo ang step
         let view = view.min(self.tick as f32 - 1.0).max(0.0);
+        // nakasakay: mula sa kung nasaan ang sasakyan sa screen niya noong bumaril siya
+        if rider && self.tick as f32 - view < 60.0 && let Some(p) = self.players[id].as_ref().and_then(|p| Self::pose_at(p, view)) {
+            origin += p.pos - here;
+        }
         let mut best: Option<(f32, usize, Part)> = None;
         for (j, p) in self.players.iter().enumerate() {
             let Some(p) = p else { continue };
-            if j == id || p.team == team || !p.alive {
+            if j == id || p.squad == squad || !p.alive {
                 continue;
             }
             let Some(pose) = Self::pose_at(p, view) else { continue };
+            // mabilis na pagsala bago ang tumpak na kuwenta
+            let c = pose.pos + Vec3::Y - origin;
+            let along = c.dot(dir);
+            if along < -1.5 || along > range + 2.0 || (c - dir * along).length_squared() > 2.6 {
+                continue;
+            }
             let hit = hit_player(origin, dir, &pose).or_else(|| {
                 // mas maluwag ang bolo: sapat na ang nakaharap at malapit
-                let d = pose.pos + Vec3::Y - origin;
-                (weapon == WeaponId::Bolo && d.length() < range && d.normalize().dot(dir) > 0.75).then_some((d.length(), Part::Body))
+                (weapon == WeaponId::Bolo && c.length() < range && c.normalize().dot(dir) > 0.75).then_some((c.length(), Part::Body))
             });
             if let Some((t, part)) = hit
-                && t < wall
                 && best.is_none_or(|b| t < b.0)
             {
                 best = Some((t, j, part));
             }
         }
-        let end = origin + dir * best.map_or(wall, |b| b.0);
-        self.out.push((To::Except(id as u8), false, ServerMsg::Shot { id: id as u8, weapon, origin, end, flesh: best.is_some() }));
-        if weapon != WeaponId::Bolo {
-            self.alert(team, origin);
+        let wall = self.world.raycast(origin, dir, best.map_or(range, |b| b.0), true).map(|h| h.t);
+        // bakal ng mga sasakyan; hindi tinatamaan ng nakasakay ang sarili niyang sasakyan
+        let mine = self.players[id].as_ref().and_then(|p| p.sim.seat).map(|s| s.car as usize);
+        let limit = wall.or(best.map(|b| b.0)).unwrap_or(range);
+        let steel = if weapon == WeaponId::Bolo { None } else { self.cars.iter().enumerate().filter(|c| Some(c.0) != mine).filter_map(|(k, c)| Some((c.car.ray(origin, dir, limit)?, k))).min_by(|a, b| a.0.total_cmp(&b.0)) };
+        if let Some((t, k)) = steel {
+            self.hurt_car(k, weapon.damage_at(t) * 1.1, Some(id as u8));
+        }
+        let wall = steel.map(|s| s.0).or(wall);
+        if wall.is_some() {
+            best = None;
+        }
+        let end = origin + dir * wall.or(best.map(|b| b.0)).unwrap_or(range);
+        if pellet < 4 || best.is_some() {
+            self.out.push((To::Near(origin, 750.0, id as u8), false, ServerMsg::Shot { id: id as u8, weapon, origin, end, flesh: best.is_some() }));
+        }
+        if weapon != WeaponId::Bolo && pellet == 0 {
+            self.alert(squad, origin);
         }
         if let Some((t, j, part)) = best {
             let mult = match part {
@@ -571,146 +1208,165 @@ impl Game {
                 Part::Body => 1.0,
                 Part::Legs => 0.75,
             };
-            let killed = self.damage(Some(id), j, weapon.damage_at(t) * mult, weapon, part, origin);
-            self.out.push((To::One(id as u8), true, ServerMsg::Hit { part, killed }));
+            self.hurt(id, j, weapon.damage_at(t) * mult, weapon, part, origin);
         }
     }
 
     /// Naririnig ng kalabang bots ang putok.
-    fn alert(&mut self, team: Team, at: Vec3) {
+    fn alert(&mut self, squad: u8, at: Vec3) {
+        let mut rng = rand::rng();
         for p in self.players.iter_mut().flatten() {
-            if p.team != team
-                && let Some(b) = &mut p.bot
-                && p.sim.pos.distance(at) < 22.0
-            {
-                b.alert = Some(at);
+            if p.squad != squad && p.alive && let Some(b) = &mut p.bot {
+                let d = p.sim.pos.distance(at);
+                if d < 26.0 || (d < 130.0 && rng.random_bool(0.004)) {
+                    b.alert = Some(at);
+                }
+            }
+        }
+    }
+
+    /// Pagsabog ng sasakyan.
+    fn blast(&mut self, by: Option<usize>, pos: Vec3, cause: Cause) {
+        self.out.push((To::Near(pos, 900.0, 255), true, ServerMsg::Boom { pos }));
+        for j in 0..MAX_PLAYERS {
+            let Some(p) = self.players[j].as_ref().filter(|p| p.alive) else { continue };
+            let c = p.sim.pos + Vec3::Y * p.sim.height() * 0.6;
+            let d = c.distance(pos);
+            if d < 7.5 && self.world.line_of_sight(pos + Vec3::Y * 0.8, c) {
+                self.damage(by, j, 120.0 * (1.0 - d / 7.5).powf(0.8), cause, Part::Body, Some(pos));
             }
         }
     }
 
     fn explode(&mut self, owner: usize, pos: Vec3) {
-        self.out.push((To::All, true, ServerMsg::Boom { pos }));
-        let team = self.players[owner].as_ref().map(|p| p.team);
+        for k in 0..self.cars.len() {
+            let d = self.cars[k].car.pos.distance(pos);
+            if d < FRAG_RADIUS + 1.0 {
+                self.hurt_car(k, 620.0 * (1.0 - d / (FRAG_RADIUS + 1.0)), Some(owner as u8));
+            }
+        }
+        self.out.push((To::Near(pos, 900.0, 255), true, ServerMsg::Boom { pos }));
+        if !matches!(self.phase, Phase::Playing | Phase::Drop) {
+            return;
+        }
+        let squad = self.players[owner].as_ref().map(|p| p.squad);
         for j in 0..MAX_PLAYERS {
             let Some(p) = &self.players[j] else { continue };
-            if !p.alive || (Some(p.team) == team && j != owner) {
+            if !p.alive || (Some(p.squad) == squad && j != owner) {
                 continue;
             }
             let c = p.sim.pos + Vec3::Y * p.sim.height() * 0.6;
             let d = c.distance(pos);
             if d < FRAG_RADIUS && self.world.line_of_sight(pos, c) {
                 let dmg = WeaponId::Frag.stats().damage * (1.0 - d / FRAG_RADIUS).powf(0.8);
-                let killed = self.damage(Some(owner), j, dmg, WeaponId::Frag, Part::Body, pos);
-                if j != owner {
-                    self.out.push((To::One(owner as u8), true, ServerMsg::Hit { part: Part::Body, killed }));
-                }
+                self.hurt(owner, j, dmg, WeaponId::Frag, Part::Body, pos);
             }
         }
     }
 
-    fn damage(&mut self, by: Option<usize>, to: usize, dmg: f32, weapon: WeaponId, part: Part, from: Vec3) -> bool {
-        if self.phase != Phase::Playing {
-            return false;
+    /// Tama ng armas: dumadaan muna sa helmet o vest.
+    fn hurt(&mut self, by: usize, to: usize, dmg: f32, weapon: WeaponId, part: Part, from: Vec3) {
+        if !matches!(self.phase, Phase::Playing | Phase::Drop) {
+            return;
         }
         let v = self.players[to].as_mut().unwrap();
-        if v.shield > 0.0 {
+        let gear = match part {
+            Part::Head => Some((&mut v.sim.helmet, &HELMET)),
+            Part::Body => Some((&mut v.sim.vest, &VEST)),
+            Part::Legs => None,
+        };
+        let mut dmg = dmg;
+        if let Some((g, table)) = gear.filter(|g| g.0.0 > 0) {
+            let less = dmg * table[g.0 as usize].0;
+            dmg -= less;
+            g.1 = g.1.saturating_sub((less * 1.3).ceil() as u16);
+            if g.1 == 0 {
+                *g = (0, 0);
+            }
+        }
+        let killed = self.damage(Some(by), to, dmg, Cause::Gun(weapon), part, Some(from));
+        if by != to {
+            self.out.push((To::One(by as u8), true, ServerMsg::Hit { part, killed, damage: dmg.min(255.0) as u8 }));
+        }
+    }
+
+    fn damage(&mut self, by: Option<usize>, to: usize, dmg: f32, cause: Cause, part: Part, from: Option<Vec3>) -> bool {
+        if !matches!(self.phase, Phase::Playing | Phase::Drop) {
+            return false;
+        }
+        let place = self.living().1;
+        let total = self.players.iter().flatten().filter(|p| !p.late).count() as u8;
+        let v = self.players[to].as_mut().unwrap();
+        if !v.alive || (v.client.is_some() && GOD.load(Ordering::Relaxed)) {
             return false;
         }
         v.hp -= dmg;
-        self.out.push((To::One(to as u8), true, ServerMsg::Hurt { from, damage: dmg.min(255.0) as u8 }));
-        if let Some(b) = &mut v.bot {
-            b.alert = Some(from);
+        self.out.push((To::One(to as u8), true, ServerMsg::Hurt { from, damage: dmg.min(255.0).ceil() as u8 }));
+        if let (Some(b), Some(f)) = (&mut v.bot, from) {
+            b.alert = Some(f);
         }
         if v.hp > 0.0 {
             return false;
         }
         v.alive = false;
         v.hp = 0.0;
-        v.deaths += 1;
-        v.respawn = 4.0;
-        let vteam = v.team;
+        v.watch = by.filter(|k| *k != to).map(|k| k as u8);
+        let squad = v.squad;
+        let kills = v.kills;
+        self.alight(to, true);
+        self.spill(to);
         if let Some(k) = by.filter(|k| *k != to)
             && let Some(p) = &mut self.players[k]
         {
             p.kills += 1;
         }
-        if by != Some(to) {
-            self.score[vteam.other().index()] += 1;
+        self.out.push((To::All, true, ServerMsg::Kill { killer: by.map(|b| b as u8), victim: to as u8, cause, head: part == Part::Head }));
+        // tapos na ang squad: ibigay ang pwesto
+        if !self.players.iter().flatten().any(|p| p.alive && p.squad == squad) {
+            for (i, p) in self.players.iter_mut().enumerate().filter_map(|(i, p)| p.as_mut().map(|p| (i, p))) {
+                if p.squad == squad && !p.late {
+                    p.place = place;
+                    let k = if i == to { kills } else { p.kills };
+                    self.out.push((To::One(i as u8), true, ServerMsg::Result { place, of: if self.cfg.squad > 1 { total.div_ceil(self.cfg.squad as u8) } else { total }, kills: k }));
+                }
+            }
         }
-        self.out.push((To::All, true, ServerMsg::Kill { killer: by.map(|b| b as u8), victim: to as u8, weapon, head: part == Part::Head }));
         self.roster(&[]);
         self.match_state();
-        if self.score.iter().any(|s| *s >= self.cfg.goal) {
-            self.end_match();
-        }
+        self.check_end();
         true
     }
 
-    fn end_match(&mut self) {
-        let [a, b] = self.score;
-        let win = match a.cmp(&b) {
-            std::cmp::Ordering::Greater => Some(Team::Alpha),
-            std::cmp::Ordering::Less => Some(Team::Bravo),
-            _ => None,
-        };
-        self.phase = Phase::Ended(win);
-        self.left = 10.0;
-        self.match_state();
-        let players: Vec<_> = self
-            .players
-            .iter()
-            .flatten()
-            .filter_map(|p| Some(api::MatchPlayer { account_id: p.account?, kills: p.kills as i32, deaths: p.deaths as i32, won: Some(p.team) == win }))
-            .collect();
-        if !players.is_empty() {
-            self.results.push(api::MatchResult { address: self.cfg.public.clone(), players });
-        }
-    }
-
-    fn restart(&mut self) {
-        self.phase = Phase::Playing;
-        self.left = self.cfg.minutes as f32 * 60.0;
-        self.score = [0; 2];
-        self.frags.clear();
-        for p in self.players.iter_mut().flatten() {
-            (p.kills, p.deaths, p.alive, p.respawn) = (0, 0, false, 0.1);
-        }
-        self.roster(&[]);
-        self.match_state();
-    }
-
     fn snapshots(&self) -> Vec<(u8, Snapshot)> {
-        let all: Vec<NetPlayer> = self
-            .players
-            .iter()
-            .enumerate()
-            .filter_map(|(i, p)| {
-                let p = p.as_ref()?;
-                let f = |c: bool, b: u8| if c { b } else { 0 };
-                Some(NetPlayer {
-                    id: i as u8,
-                    pos: pack_pos(p.sim.pos),
-                    yaw: pack_angle(p.sim.yaw),
-                    pitch: pack_angle(p.sim.pitch),
-                    crouch: (p.sim.crouch * 255.0) as u8,
-                    weapon: p.sim.weapon(),
-                    flags: f(p.alive, F_ALIVE) | f(!p.sim.grounded, F_AIR) | f(p.sim.reload > 0.0, F_RELOAD) | f(p.shield > 0.0, F_SHIELD),
-                })
-            })
-            .collect();
-        let frags: Vec<_> = self.frags.iter().map(|f| (f.0, pack_pos(f.2.pos))).collect();
+        let all: Vec<(NetPlayer, Vec3, u8)> = self.players.iter().enumerate().filter_map(|(i, p)| {
+            let p = p.as_ref()?;
+            let s = &p.sim;
+            let f = |c: bool, b: u16| if c { b } else { 0 };
+            Some((NetPlayer {
+                id: i as u8, pos: pack_pos(s.pos), yaw: pack_angle(s.yaw), pitch: pack_angle(s.pitch), crouch: pack_stance(s.crouch, s.prone), seat: s.seat, weapon: s.weapon(), gear: s.vest.0 | s.helmet.0 << 2,
+                flags: f(p.alive, F_ALIVE) | f(!s.grounded, F_AIR) | f(s.reload > 0.0, F_RELOAD) | f(s.aim > 0.5 || self.tick as f32 - p.fired < 50.0, F_AIM) | f(matches!(s.mode, Mode::Fall), F_FALL) | f(s.mode == Mode::Chute, F_CHUTE)
+                    | f(s.heal > 0.0, F_HEAL) | f(s.sprint > 0.6, F_SPRINT) | f(s.swimming(), F_SWIM) | f(s.vault.is_some(), F_VAULT),
+            }, s.pos, p.squad))
+        }).collect();
         let mut out = vec![];
         for (i, p) in self.players.iter().enumerate() {
             let Some(p) = p.as_ref().filter(|p| p.client.is_some()) else { continue };
-            let s = Snapshot {
-                tick: self.tick,
-                acked: p.last_seq,
-                hp: p.hp.ceil() as u8,
-                me: p.alive.then_some(p.sim),
-                players: all.iter().filter(|n| n.id as usize != i).copied().collect(),
-                frags: frags.clone(),
+            let sees = |n: &(NetPlayer, Vec3, u8)| {
+                let q = self.players[n.0.id as usize].as_ref().unwrap();
+                if n.0.id as usize == i || q.sim.mode == Mode::Plane {
+                    return false;
+                }
+                let d = n.1.distance(p.view);
+                n.2 == p.squad || Some(n.0.id) == p.watch || d < 180.0 || (d < SEE_R && (self.tick / 2 + n.0.id as u32) % 2 == 0)
             };
-            out.push((i as u8, s));
+            out.push((i as u8, Snapshot {
+                tick: self.tick, acked: p.last_seq, hp: p.hp.ceil() as u8, me: p.alive.then_some(p.sim), watch: p.watch.filter(|_| !p.alive),
+                players: all.iter().filter(|n| sees(n)).map(|n| n.0).collect(),
+                frags: self.frags.iter().filter(|f| f.3.pos.distance(p.view) < 200.0).map(|f| (f.0, f.2, pack_pos(f.3.pos))).collect(),
+                // mga gumagalaw: palagi; mga nakaparada: paminsan-minsan
+                cars: self.cars.iter().enumerate().filter(|(k, c)| c.car.pos.distance(p.view) < SEE_R + 100.0 && (self.tick < c.awake + 90 || (self.tick / 2 + *k as u32) % 24 == 0))
+                    .map(|(k, c)| NetCar::new(k as u8, c.paint, (c.hp / c.car.kind.stats().hp * 100.0).ceil() as u8, &c.car)).collect(),
+            }));
         }
         out
     }
@@ -721,42 +1377,260 @@ mod tests {
     use super::*;
     #[test]
     fn bots_play_a_full_match() {
-        let mut g = Game::new(Config { fill: 16, ..Default::default() });
-        g.fill_bots();
-        let mut kills = 0;
-        let mut ended = false;
-        let mut dist = 0.0;
-        let mut last: Vec<Vec3> = vec![Vec3::ZERO; MAX_PLAYERS];
-        for _ in 0..60 * 60 * 9 {
-            g.step();
-            for (i, p) in g.players.iter().enumerate() {
-                let p = p.as_ref().unwrap();
-                let d = p.sim.pos.distance(last[i]);
-                if d < 1.0 { dist += d }
-                last[i] = p.sim.pos;
-                assert!(p.sim.pos.y > -0.2 && p.sim.pos.x.abs() < 32.5, "nakalabas sa mapa: {}", p.sim.pos);
+        for squad in [1, 4] {
+            let mut g = Game::new(Config { fill: 40, squad, lobby: 1.0, ..Default::default() });
+            g.fill_bots();
+            let (mut kills, mut zone, mut armed, mut healed) = (0, 0, 0, 0);
+            let mut win = None;
+            let t0 = std::time::Instant::now();
+            let mut worst = 0.0f32;
+            for t in 0..60 * 60 * 13 {
+                let s = std::time::Instant::now();
+                g.step();
+                worst = worst.max(s.elapsed().as_secs_f32() * 1000.0);
+                for p in g.players.iter().flatten().filter(|p| p.alive) {
+                    let h = g.world.height(p.sim.pos.x, p.sim.pos.z).max(SWIM);
+                    assert!(p.sim.pos.y > h - 0.05, "lumubog: {}", p.sim.pos);
+                    healed = healed.max(p.sim.heal as i32);
+                }
+                if t % 3600 == 0 {
+                    let n = g.players.iter().flatten().filter(|p| p.alive && p.sim.slots[0].is_some()).count();
+                    armed = armed.max(n);
+                    println!("{} min: buhay {}, may baril {n}, zone {} r {:.0}", t / 3600, g.living().0, g.zone.stage, g.zone.now(g.tick as f32).1);
+                }
+                for (_, _, m) in g.out.drain(..) {
+                    match m {
+                        ServerMsg::Kill { cause, .. } => { kills += 1; zone += (cause == Cause::Zone) as i32 }
+                        ServerMsg::Match { phase: Phase::Ended(w), .. } => win = Some((w, t / 60)),
+                        _ => {}
+                    }
+                }
+                if win.is_some() {
+                    break;
+                }
             }
-            for (_, _, m) in g.out.drain(..) {
-                match m {
-                    ServerMsg::Kill { .. } => kills += 1,
-                    ServerMsg::Match { phase: Phase::Ended(_), .. } => ended = true,
-                    _ => {}
+            let secs = t0.elapsed().as_secs_f32();
+            println!("squad {squad}: kills {kills} (zone {zone}), panalo {win:?}, {secs:.1}s totoong oras, pinakamabagal na tick {worst:.1} ms");
+            assert!(win.is_some() && kills > 25 && armed > 8, "armed {armed}");
+        }
+    }
+    fn two_people() -> (Game, usize, usize) {
+        let mut g = Game::new(Config { fill: 0, lobby: 1.0, squad: 2, ..Default::default() });
+        NEAR_CAR.store(true, Ordering::Relaxed);
+        g.join(1, None);
+        g.join(2, None);
+        g.join(3, None);
+        for _ in 0..70 {
+            g.step();
+        }
+        g.phase = Phase::Playing;
+        NEAR_CAR.store(false, Ordering::Relaxed);
+        g.cars.sort_by_key(|c| c.car.kind != Ride::Jeep);
+        let car = g.cars[0].car;
+        for id in 0..3 {
+            let p = g.players[id].as_mut().unwrap();
+            // ang ikatlo ay malayong kalaban para hindi matapos ang laban
+            (p.alive, p.hp, p.squad, p.auto) = (true, 100.0, if id < 2 { 1 } else { 7 }, false);
+            p.sim = PlayerSim::spawn(car.exit(id as u8 % 2, &g.world).unwrap() + Vec3::X * if id < 2 { 0.0 } else { 300.0 }, Vec3::ZERO, Mode::Walk);
+        }
+        g.out.clear();
+        (g, 0, 1)
+    }
+    fn hold(g: &mut Game, id: usize, b: u16, ticks: usize) {
+        for _ in 0..ticks {
+            let p = g.players[id].as_mut().unwrap();
+            let seq = p.queue.back().map_or(p.last_seq, |i| i.seq) + 1;
+            p.queue.push_back(Input { seq, buttons: b, slot: 255, yaw: p.sim.yaw, pitch: 0.0, view_tick: g.tick as f32 });
+            g.step();
+        }
+    }
+    #[test]
+    fn jeep_carries_people() {
+        let (mut g, a, b) = two_people();
+        let start = g.cars[0].car.pos;
+        g.message(1, ClientMsg::Board(0));
+        g.message(2, ClientMsg::Board(0));
+        assert_eq!(g.players[a].as_ref().unwrap().sim.seat, Some(Seat { car: 0, seat: 0 }));
+        assert_eq!(g.players[b].as_ref().unwrap().sim.seat, Some(Seat { car: 0, seat: 1 }));
+        hold(&mut g, a, btn::FWD, 180);
+        let c = g.cars[0].car;
+        assert!(c.pos.distance(start) > 4.0, "{} -> {}", start, c.pos);
+        let pb = g.players[b].as_ref().unwrap().sim.pos;
+        assert!(pb.distance(c.seat(1)) < 0.6, "naiwan ang pasahero");
+        // bomba at busina
+        g.out.clear();
+        hold(&mut g, a, btn::AIM, 100);
+        hold(&mut g, a, btn::FIRE, 3);
+        assert_eq!(g.out.iter().filter(|m| matches!(m.2, ServerMsg::Rev { .. })).count(), 2);
+        assert_eq!(g.out.iter().filter(|m| matches!(m.2, ServerMsg::Horn { .. })).count(), 1);
+        // lipat upuan, preno, baba
+        g.message(2, ClientMsg::Shift(4));
+        assert_eq!(g.cars[0].seats[4], Some(b as u8));
+        hold(&mut g, a, btn::JUMP, 240);
+        assert!(g.cars[0].car.speed == 0.0 && g.cars[0].car.brake);
+        g.message(1, ClientMsg::Board(255));
+        let p = g.players[a].as_ref().unwrap();
+        assert!(p.sim.mode == Mode::Walk && p.sim.seat.is_none() && g.cars[0].seats[0].is_none());
+        // sumabog: damay ang nasa loob
+        let hp = g.players[b].as_ref().unwrap().hp;
+        g.hurt_car(0, 1e6, None);
+        let p = g.players[b].as_ref().unwrap();
+        assert!(!p.alive || p.hp < hp);
+        assert_eq!(g.cars[0].hp, 0.0);
+        g.message(1, ClientMsg::Board(0));
+        assert!(g.players[a].as_ref().unwrap().sim.seat.is_none(), "sumakay sa sunog");
+    }
+    #[test]
+    fn jeep_runs_over_enemies() {
+        let (mut g, a, b) = two_people();
+        g.message(1, ClientMsg::Board(0));
+        hold(&mut g, a, btn::FWD, 30);
+        let c = &mut g.players[a].as_mut().unwrap().sim.car.as_mut().unwrap();
+        c.speed = 14.0;
+        let at = c.at(0.0, 0.1, 4.5);
+        let p = g.players[b].as_mut().unwrap();
+        p.squad = 9;
+        p.sim = PlayerSim::spawn(at, Vec3::ZERO, Mode::Walk);
+        hold(&mut g, a, btn::FWD, 40);
+        let p = g.players[b].as_ref().unwrap();
+        assert!(p.hp < 60.0 || !p.alive, "hp {}", p.hp);
+    }
+    #[test]
+    fn auto_loot_takes_ammo_but_never_swaps() {
+        let (mut g, a, _) = two_people();
+        let at = g.players[a].as_ref().unwrap().sim.pos;
+        g.loot.iter_mut().for_each(|l| *l = None);
+        let p = g.players[a].as_mut().unwrap();
+        p.auto = true;
+        (p.sim.slots[0], p.sim.slots[1], p.sim.slot) = (Some(WeaponId::Rk7), Some(WeaponId::Vk12), 0);
+        let rk = WeaponId::Rk7.stats().ammo.unwrap();
+        let ar = WeaponId::Ar4.stats().ammo.unwrap();
+        g.lay(at + Vec3::X * 0.6, Item::Ammo(rk), 30);
+        g.lay(at + Vec3::X * 0.8, Item::Ammo(ar), 30);
+        g.lay(at + Vec3::Z * 0.6, Item::Gun(WeaponId::Ar4), 30);
+        g.lay(at - Vec3::X * 0.6, Item::Bandage, 5);
+        hold(&mut g, a, 0, 60);
+        let left: Vec<Item> = g.loot.iter().flatten().map(|l| l.item).collect();
+        let p = g.players[a].as_ref().unwrap();
+        assert_eq!((p.sim.slots[0], p.sim.slots[1], p.sim.slot), (Some(WeaponId::Rk7), Some(WeaponId::Vk12), 0));
+        assert!(p.sim.heals[0] == 5, "{left:?}");
+        assert!(left.contains(&Item::Gun(WeaponId::Ar4)) && (rk == ar || left.contains(&Item::Ammo(ar)) && !left.contains(&Item::Ammo(rk))), "{left:?}");
+        // ang binitawan ay hindi agad pinupulot ulit
+        g.message(1, ClientMsg::Drop(0));
+        hold(&mut g, a, 0, 60);
+        assert!(g.players[a].as_ref().unwrap().sim.slots[0] != Some(WeaponId::Rk7));
+    }
+    #[test]
+    fn voice_only_reaches_the_living_nearby() {
+        let (mut g, ..) = two_people();
+        g.message(1, ClientMsg::Voice { seq: 1, data: vec![1; 60] });
+        assert!(g.out.iter().any(|m| matches!((&m.0, &m.2), (To::Near(_, r, 0), ServerMsg::Voice { id: 0, .. }) if *r == VOICE_R)));
+        g.out.clear();
+        for n in 0..200 {
+            g.message(1, ClientMsg::Voice { seq: n, data: vec![1; if n % 2 == 0 { 60 } else { 900 }] });
+        }
+        assert!(g.out.len() <= 30, "{}", g.out.len());
+        g.out.clear();
+        g.players[0].as_mut().unwrap().alive = false;
+        g.tick += 120;
+        g.message(1, ClientMsg::Voice { seq: 999, data: vec![1; 60] });
+        assert!(g.out.is_empty());
+    }
+    /// Gaano karaming gamit sa ibabang palapag ang maaabot ng bots, bawat uri ng gusali.
+    #[test]
+    fn loot_is_reachable() {
+        let w = World::isla();
+        let mut nav = Nav::new(&w);
+        let mut stat = std::collections::BTreeMap::<String, (u32, u32, u32)>::new();
+        let mut bad = std::collections::BTreeMap::<String, Vec3>::new();
+        for l in &w.loot {
+            let o = w.objects.iter().min_by(|a, b| a.pos.distance(*l).total_cmp(&b.pos.distance(*l))).unwrap();
+            let s = stat.entry(o.prefab.clone()).or_default();
+            if l.y > w.height(l.x, l.z) + 1.6 {
+                s.2 += 1;
+                continue;
+            }
+            s.1 += 1;
+            let mut open = None;
+            for k in 0..400 {
+                let q = Vec2::new(l.x, l.z) + Vec2::from_angle(k as f32 * 2.4) * (6.0 + k as f32 * 0.05);
+                let p = Vec3::new(q.x, w.height(q.x, q.y), q.y);
+                if p.y > 0.3 && !w.overlaps(p + Vec3::new(-1.6, 0.6, -1.6), p + Vec3::new(1.6, 14.0, 1.6)) {
+                    open = Some(p);
+                    break;
+                }
+            }
+            let ok = open.is_some_and(|p| nav.local(&w, p, *l).first().is_some_and(|e| e.distance(*l) < 1.7 || e.distance(*l - Vec3::Y * 0.6) < 2.4 && w.line_of_sight(*e + Vec3::Y * 1.6, *l + Vec3::Y * 0.1)));
+            s.0 += ok as u32;
+            if !ok {
+                bad.insert(o.prefab.clone(), *l);
+            }
+        }
+        let (ok, all) = stat.values().fold((0, 0), |a, s| (a.0 + s.0, a.1 + s.1));
+        println!("{stat:?}\n{bad:?}\nabot {ok}/{all}");
+        assert!(ok * 100 > all * 85);
+    }
+    #[test]
+    #[ignore]
+    fn speed() {
+        let mut g = Game::new(Config { fill: 40, lobby: 1.0, ..Default::default() });
+        g.fill_bots();
+        for _ in 0..60 * 60 { g.step(); g.out.clear(); }
+        let t = std::time::Instant::now();
+        g.nav.spent = [0.0; 4];
+        for _ in 0..60 * 60 { g.step(); g.out.clear(); }
+        println!("60 s laro = {:.2} s; route {:.2} s x{} local {:.2} s x{}", t.elapsed().as_secs_f32(), g.nav.spent[0], g.nav.spent[1], g.nav.spent[2], g.nav.spent[3]);
+    }
+    #[test]
+    #[ignore]
+    fn kubo() {
+        let w = World::isla();
+        let mut nav = Nav::new(&w);
+        let o = w.objects.iter().find(|o| o.prefab == "kubo").unwrap();
+        println!("{o:?} {}", w.height(o.pos.x, o.pos.z));
+        for z in -9..10 {
+            println!("{}", (-9..10).map(|x| {
+                let c = nav.cell(&w, (o.pos.x * 2.0) as i32 + x, (o.pos.z * 2.0) as i32 + z);
+                if c.0 == i16::MAX { "  ## ".to_string() } else { format!("{:4.2}{}", c.0 as f32 / 50.0 - o.pos.y, c.1) }
+            }).collect::<Vec<_>>().join(" "));
+        }
+    }
+    #[test]
+    #[ignore]
+    fn trace() {
+        let mut g = Game::new(Config { fill: 40, lobby: 1.0, ..Default::default() });
+        g.fill_bots();
+        let mut far = vec![(Vec3::ZERO, 0.0f32); MAX_PLAYERS];
+        for t in 0..60 * 150 {
+            g.step();
+            g.out.clear();
+            for (i, p) in g.players.iter().enumerate() {
+                let Some(p) = p else { continue };
+                if p.sim.mode == Mode::Walk && far[i].0 != Vec3::ZERO { far[i].1 += p.sim.pos.distance(far[i].0) }
+                far[i].0 = p.sim.pos;
+            }
+            if t % (60 * 30) == 60 * 29 {
+                println!("--- {} s", t / 60);
+                for (i, p) in g.players.iter().enumerate().take(14) {
+                    let Some(p) = p.as_ref().filter(|p| p.alive) else { continue };
+                    let b = p.bot.as_ref().unwrap();
+                    let n = g.loot.iter().flatten().filter(|l| unpack_pos(l.pos).distance(p.sim.pos) < 30.0).count();
+                    let up = p.sim.pos.y - g.world.height(p.sim.pos.x, p.sim.pos.z);
+                    println!("{i} {:?} up {up:.1} guns {:?} lakad {:.0} m malapit {n} skip {} {}", p.sim.mode, p.sim.slots[0], far[i].1, b.skip.len(), b.debug());
                 }
             }
         }
-        println!("kills {kills}, average speed {:.2} m/s", dist / 16.0 / 540.0);
-        assert!(kills > 40 && ended);
     }
     #[test]
-    fn snapshot_fits_in_a_packet() {
-        let mut g = Game::new(Config { fill: 16, ..Default::default() });
+    fn snapshot_fits() {
+        let mut g = Game::new(Config { fill: 60, lobby: 1.0, ..Default::default() });
         g.fill_bots();
         g.join(1, None);
-        for _ in 0..60 {
+        for _ in 0..120 {
             g.step();
         }
         let n = encode(&ServerMsg::Snapshot(g.snapshots().remove(0).1)).len();
         println!("snapshot {n} bytes");
-        assert!(n < 1000);
+        assert!(n < 2000);
     }
 }

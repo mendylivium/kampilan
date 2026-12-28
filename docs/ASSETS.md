@@ -2,44 +2,87 @@
 
 The finished assets are already in the repo. You only need this if you want to change them.
 
+## Setup
+
 ```sh
 pip install bpy numpy scipy opencv-python oidn cairocffi zstandard
+export KMP_SRC=~/kampilan-src
+tools/photo/fetch.sh        # downloads the CC0 sources (needs git and npm)
 ```
 
-Run everything from the root of the repo:
+Run everything from the root of the repo.
+
+## Textures and sounds
 
 ```sh
-python3 tools/map_bodega.py              # map layout (collision)
-python3 tools/texgen/texgen.py           # 2K materials
-python3 tools/texgen/decals.py           # signs, stains, puddles, plants
-python3 tools/texgen/misc.py             # minimap, effects
+python3 tools/photo/textures.py          # photo materials for weapons and metal
+python3 tools/photo/isla.py              # ground layers, house materials, signs
+python3 tools/photo/foliage.py           # leaves rendered from scans
+python3 tools/photo/fx.py                # grass, zone wall, water waves
+python3 tools/texgen/misc.py             # muzzle flash, smoke, bullet hole
+python3 tools/texgen/usok.py             # thick exhaust and fire smoke
 python3 tools/audio/sounds.py            # sounds
-python3 tools/blender/guns.py            # weapons
-python3 tools/blender/soldier.py         # characters and hands
 ```
+
+## Characters
+
+```sh
+python3 tools/blender/people.py 4096             # all eight, or only some: people.py tala lakan 4096
+python3 tools/blender/grips.py                   # hands on every weapon, writes assets/grips.json
+python3 tools/mocap/gait.py $KMP_SRC/cmu-mocap   # walk and run cycles, writes crates/client/src/gait.rs
+```
+
+- `people.py` builds a MakeHuman body and face, fits the clothes, shoes and hair, then bakes everything into one texture set per character, with three levels of detail. Characters are listed in `WHO` at the top of the file. If you add one, also add it to the list in `crates/shared/src/lib.rs`.
+- `grips.py` closes each finger until the skin touches the weapon model. Run it again if you change a weapon's shape.
+- The game poses the 59 bones in code, in `crates/client/src/rig.rs`. There are no animation files.
+
+A 4096 bake needs about 5 GB of free memory. Run one bake at a time.
+
+## Weapons and gear
+
+```sh
+python3 tools/blender/guns.py            # or only some: guns.py ar4 rk7
+python3 tools/blender/lowguns.py         # light versions for other players and loot
+python3 tools/blender/gamit.py           # plane, parachute, vests, helmets, pickups
+```
+
+## Vehicles
+
+```sh
+python3 tools/sasakyan/pinta.py          # paint and lettering, five colors each (needs the fonts in docs/CREDITS.md)
+python3 tools/sasakyan/hugis.py          # jeepney and tricycle models
+python3 tools/isla/trapal.py             # road project sign and gravel
+python3 tools/audio/sasakyan.py          # tricycle engine and horns
+python3 tools/audio/muffler.py           # jeepney engine and brake alarm, from recordings
+```
+
+- The lettering is in the constants at the top of `pinta.py`.
+- `muffler.py` cuts, cleans and loops two recordings. They are not in the repo. Put your own at `tools/audio/tala/muffler.mp3` and `tools/audio/tala/preno.mp3`, then adjust the times in the script.
+- Seats, wheels, speed and collision are in `crates/shared/src/ride.rs`. Keep them in step with `hugis.py`.
 
 ## Sky
 
 ```sh
-gcc -O3 -march=native -ffast-math -fopenmp tools/sky/sky.c -o /tmp/sky -lm
-/tmp/sky 4096 -.62 .47 .55 > /tmp/sky4k.f32
+python3 tools/sky/hdri.py                # prints SUN_DIR
 python3 tools/sky/cubes.py langit /tmp/sky4k.f32
 ```
 
-## Map and lighting
+If `SUN_DIR` changes, copy it into `assets.rs`. The baked light in the buildings comes only from the sky, so it does not need to be redone.
+
+## Island
 
 ```sh
-python3 tools/blender/map.py export
-python3 tools/blender/map.py bake 4096 40    # slow
-python3 tools/blender/finish_lightmap.py
-python3 tools/blender/map.py probes
-python3 tools/sky/cubes.py probe NAME /tmp/probe_NAME.exr    # once per probe
+python3 tools/isla/terrain.py            # 1. hills, rivers, roads
+python3 tools/isla/plants.py             # 2. trees, bushes and rocks
+python3 tools/isla/prefabs.py            # 3. buildings, with baked light (slow)
+python3 tools/isla/layout.py             # 4. places everything, writes the map and the minimap
 ```
 
-- Map decorations are in `tools/blender/dressing.py`.
-- If you change the layout or decorations, run export, bake and probes again.
-- The sun direction is set in three places: `SUN` in `map.py`, `SUN_DIR` in `assets.rs`, and the sky command above.
+- Steps 1 and 3 leave files in `/tmp/isla` that step 4 needs.
+- To redo one building, run `prefabs.py bahay1`. Add `--dry` to update only its collision and loot spots.
+- Every box in a building is both what you see and what you collide with, so the two always match.
+- After any change here, run `cargo test --release -p shared -p game_server`. It checks that players can land everywhere and that bots can finish a match. Then rebuild the client and the server, because the map is compiled into both.
 
 ## Using your own CAD model for a weapon
 
-Export it as GLB with the same filename in `assets/models`. It needs objects named `body` and `mag`, and the material names listed in `crates/client/src/assets.rs`.
+Export it as GLB with the same filename in `assets/models`. It needs objects named `body` and `mag`, and one material named after the weapon (for example `ar4`), with matching `ar4_c.jpg`, `ar4_n.jpg` and `ar4_orm.jpg` in `assets/textures`.

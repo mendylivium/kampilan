@@ -1,3 +1,4 @@
+//! Ang isla: heightmap, mga gusali at puno. Ang datos ay gawa ng tools/isla/*.py.
 use glam::Vec3;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -16,40 +17,68 @@ pub enum Surface {
     Metal,
     Wood,
     Dirt,
+    Water,
 }
 
 #[derive(Deserialize)]
-struct RawBlock {
-    min: [f32; 3],
-    max: [f32; 3],
-    mat: String,
-    shoot_through: bool,
-    decor: bool,
+struct RawPrefab {
+    /// min xyz, max xyz, klase ng ibabaw (letra), tagos ba ang bala
+    boxes: Vec<(f32, f32, f32, f32, f32, f32, char, bool)>,
+    loot: Vec<[f32; 3]>,
 }
-
 #[derive(Deserialize)]
-struct RawProp {
-    kind: String,
-    pos: [f32; 3],
-    rot: u8,
-}
-
-#[derive(Deserialize)]
-struct RawMap {
+struct RawIsla {
     name: String,
-    sizes: HashMap<String, [f32; 3]>,
-    blocks: Vec<RawBlock>,
-    props: Vec<RawProp>,
-    spawns: [Vec<[f32; 3]>; 2],
-    bounds: [f32; 4],
+    prefabs: HashMap<String, RawPrefab>,
+    /// prefab, x, y, z, ikot (0..3), kulay
+    objects: Vec<(String, f32, f32, f32, u8, u8)>,
+    pois: Vec<(String, f32, f32, f32)>,
+    /// Kable ng kuryente: dalawang bagay sa `objects`, at uri (0 poste-poste, 1 poste-bahay)
+    kable: Vec<(u32, u32, u8)>,
+    /// Paradahan: uri, x, z, yaw
+    cars: Vec<(u8, f32, f32, f32)>,
 }
+
+#[derive(Clone, Debug)]
+pub struct Object {
+    pub prefab: String,
+    pub pos: Vec3,
+    pub rot: u8,
+    pub tint: u8,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Plant {
+    pub kind: u8,
+    pub pos: Vec3,
+    pub scale: f32,
+    pub yaw: f32,
+}
+/// Radius ng puno at taas ng bangga bawat uri (0 = walang bangga). Kapareho ng tools/isla/plants.py.
+pub const PLANTS: [(&str, f32, f32); 8] =
+    [("niyog", 0.17, 7.0), ("mangga", 0.36, 5.0), ("akasya", 0.42, 5.0), ("saging", 0.14, 2.2), ("bato1", 0.0, 0.0), ("bato2", 0.0, 0.0), ("palumpong", 0.0, 0.0), ("kawayan", 0.45, 5.0)];
+
+/// Gilid ng mapa sa metro; ang gitna ay (0, 0).
+pub const MAP: f32 = 2048.0;
+pub const HM: usize = 1024;
+pub const HCELL: f32 = 2.0;
+const GCELL: f32 = 8.0;
+const GN: usize = 256;
+/// Hanggang dito lang lumulubog ang lumalangoy.
+pub const SWIM: f32 = -1.25;
 
 pub struct World {
     pub name: String,
     pub boxes: Vec<Aabb>,
-    pub spawns: [Vec<Vec3>; 2],
-    /// min x, max x, min z, max z
-    pub bounds: [f32; 4],
+    pub objects: Vec<Object>,
+    pub plants: Vec<Plant>,
+    pub pois: Vec<(String, Vec3)>,
+    pub loot: Vec<Vec3>,
+    pub wires: Vec<(u32, u32, u8)>,
+    pub cars: Vec<(crate::Ride, Vec3, f32)>,
+    pub h: Vec<f32>,
+    /// Sakop ng bawat uri ng gusali (min, max) na wala pang ikot.
+    pub extents: HashMap<String, (Vec3, Vec3)>,
+    grid: Vec<Vec<u32>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -59,86 +88,277 @@ pub struct RayHit {
     pub surface: Surface,
 }
 
-const BODEGA: &str = include_str!("../../../assets/maps/bodega.json");
+const JSON: &str = include_str!("../../../assets/maps/isla.json");
+const HEIGHT: &[u8] = include_bytes!("../../../assets/maps/isla_h.z");
+const TREES: &[u8] = include_bytes!("../../../assets/maps/isla_t.z");
+
+pub fn turn_box(a: Vec3, b: Vec3, rot: u8) -> (Vec3, Vec3) {
+    let r = |v: Vec3| turn_point(v, rot);
+    let (p, q) = (r(a), r(b));
+    (p.min(q), p.max(q))
+}
+/// Ikot na 90 degrees sa palibot ng Y (kapareho ng Quat::from_rotation_y(rot * PI/2)).
+pub fn turn_point(v: Vec3, rot: u8) -> Vec3 {
+    match rot & 3 {
+        0 => v,
+        1 => Vec3::new(v.z, v.y, -v.x),
+        2 => Vec3::new(-v.x, v.y, -v.z),
+        _ => Vec3::new(-v.z, v.y, v.x),
+    }
+}
 
 impl World {
-    pub fn bodega() -> World {
-        Self::from_json(BODEGA).expect("bodega.json")
-    }
-
-    pub fn from_json(s: &str) -> Result<World, serde_json::Error> {
-        let raw: RawMap = serde_json::from_str(s)?;
-        let mut boxes: Vec<Aabb> = raw
-            .blocks
-            .iter()
-            .filter(|b| !b.decor)
-            .map(|b| Aabb {
-                min: b.min.into(),
-                max: b.max.into(),
-                shoot_through: b.shoot_through,
-                surface: match b.mat.as_str() {
-                    "metal" | "corrugated" | "rail" => Surface::Metal,
-                    "dirt" => Surface::Dirt,
-                    _ => Surface::Concrete,
-                },
-            })
-            .collect();
-        for p in &raw.props {
-            let s = raw.sizes[&p.kind];
-            let (sx, sz) = if p.rot % 2 == 1 { (s[2], s[0]) } else { (s[0], s[2]) };
-            let c = Vec3::from(p.pos);
-            boxes.push(Aabb {
-                min: c - Vec3::new(sx / 2.0, 0.0, sz / 2.0),
-                max: c + Vec3::new(sx / 2.0, s[1], sz / 2.0),
-                shoot_through: false,
-                surface: match p.kind.as_str() {
-                    "container" | "barrel" | "lamp" => Surface::Metal,
-                    "crate" | "crate_big" | "pallets" => Surface::Wood,
-                    "sandbags" => Surface::Dirt,
-                    _ => Surface::Concrete,
-                },
-            });
+    pub fn isla() -> World {
+        let raw: RawIsla = serde_json::from_str(JSON).expect("isla.json");
+        let bytes = miniz_oxide::inflate::decompress_to_vec_zlib(HEIGHT).expect("isla_h.z");
+        // u16 na may delta coding bawat hilera; 1/100 m, offset na 60 m
+        let mut h = Vec::with_capacity(HM * HM);
+        for row in bytes.chunks_exact(HM * 2) {
+            let mut v = 0u16;
+            for c in row.chunks_exact(2) {
+                v = v.wrapping_add(u16::from_le_bytes([c[0], c[1]]));
+                h.push(v as f32 / 100.0 - 60.0);
+            }
         }
-        Ok(World {
-            name: raw.name,
-            boxes,
-            spawns: raw.spawns.map(|v| v.into_iter().map(Vec3::from).collect()),
-            bounds: raw.bounds,
-        })
+        assert_eq!(h.len(), HM * HM);
+        let mut w = World { name: raw.name, boxes: vec![], objects: vec![], plants: vec![], pois: vec![], loot: vec![], wires: raw.kable, cars: vec![], h, extents: HashMap::new(), grid: vec![vec![]; GN * GN] };
+        for (n, d) in &raw.prefabs {
+            let e = d.boxes.iter().fold((Vec3::MAX, Vec3::MIN), |a, b| (a.0.min(Vec3::new(b.0, b.1, b.2)), a.1.max(Vec3::new(b.3, b.4, b.5))));
+            w.extents.insert(n.clone(), e);
+        }
+        for (p, x, y, z, rot, tint) in raw.objects {
+            let at = Vec3::new(x, y, z);
+            let d = &raw.prefabs[&p];
+            for b in &d.boxes {
+                let (min, max) = turn_box(Vec3::new(b.0, b.1, b.2), Vec3::new(b.3, b.4, b.5), rot);
+                let surface = match b.6 {
+                    'm' => Surface::Metal,
+                    'w' => Surface::Wood,
+                    'd' => Surface::Dirt,
+                    _ => Surface::Concrete,
+                };
+                w.boxes.push(Aabb { min: min + at, max: max + at, shoot_through: b.7, surface });
+            }
+            w.loot.extend(d.loot.iter().map(|l| turn_point(Vec3::from(*l), rot) + at));
+            w.objects.push(Object { prefab: p, pos: at, rot, tint });
+        }
+        let t = miniz_oxide::inflate::decompress_to_vec_zlib(TREES).expect("isla_t.z");
+        for c in t.chunks_exact(8) {
+            let u = |i: usize| u16::from_le_bytes([c[i], c[i + 1]]) as f32 / 65535.0 * MAP - MAP / 2.0;
+            let (x, z) = (u(1), u(3));
+            let kind = c[0];
+            let scale = 0.6 + c[5] as f32 / 255.0 * 0.9;
+            let pos = Vec3::new(x, w.height(x, z), z);
+            let (_, r, tall) = PLANTS[kind as usize];
+            if r > 0.0 {
+                let r = r * scale;
+                w.boxes.push(Aabb { min: pos - Vec3::new(r, 0.5, r), max: pos + Vec3::new(r, tall * scale, r), shoot_through: false, surface: Surface::Wood });
+            } else if kind == 4 || kind == 5 {
+                // mga bato: dalawang magkapatong na kahon
+                for (r, y) in [(0.78, 0.55), (0.52, 0.95)] {
+                    let r = r * scale * if kind == 4 { 1.9 } else { 1.2 };
+                    w.boxes.push(Aabb { min: pos - Vec3::new(r, 0.5, r), max: pos + Vec3::new(r, y * scale * if kind == 4 { 1.5 } else { 0.9 }, r), shoot_through: false, surface: Surface::Concrete });
+                }
+            }
+            w.plants.push(Plant { kind, pos, scale, yaw: c[6] as f32 / 255.0 * std::f32::consts::TAU });
+        }
+        w.pois = raw.pois.into_iter().map(|(n, x, y, z)| (n, Vec3::new(x, y, z))).collect();
+        w.cars = raw.cars.into_iter().map(|(k, x, z, yaw)| (if k == 0 { crate::Ride::Jeep } else { crate::Ride::Trike }, Vec3::new(x, w.height(x, z), z), yaw)).collect();
+        for (i, b) in w.boxes.iter().enumerate() {
+            let (a, c) = (gi(b.min.x), gi(b.max.x));
+            for gz in gi(b.min.z)..=gi(b.max.z) {
+                for gx in a..=c {
+                    w.grid[gz * GN + gx].push(i as u32);
+                }
+            }
+        }
+        w
     }
 
+    /// Pinakamalaking kalahating sukat ng isang uri ng gusali.
+    pub fn boxes_of(&self, prefab: &str) -> f32 {
+        self.extents.get(prefab).map_or(1.0, |e| ((e.1 - e.0) * 0.5).max_element())
+    }
+    /// Loob ng mga saradong gusali: gitna at buong sukat.
+    pub fn rooms(&self) -> Vec<(Vec3, Vec3)> {
+        self.objects.iter().filter(|o| ["bahay1", "bahay2", "kubo", "tindahan", "bodega", "simbahan", "eskwela", "gusali3", "kwartel"].contains(&o.prefab.as_str())).filter_map(|o| {
+            let e = self.extents.get(&o.prefab)?;
+            let (a, b) = turn_box(e.0 + Vec3::new(0.5, 0.0, 0.5), e.1 - Vec3::new(0.5, 0.4, 0.5), o.rot);
+            Some(((a + b) * 0.5 + o.pos, b - a))
+        }).collect()
+    }
+
+    /// Taas ng lupa; tatsulok ang interpolation para kapareho ng iginuguhit.
+    pub fn height(&self, x: f32, z: f32) -> f32 {
+        let (fx, fz) = ((x + MAP / 2.0) / HCELL, (z + MAP / 2.0) / HCELL);
+        let max = (HM - 1) as f32 - 0.001;
+        let (fx, fz) = (fx.clamp(0.0, max), fz.clamp(0.0, max));
+        let (i, j) = (fx as usize, fz as usize);
+        let (u, v) = (fx - i as f32, fz - j as f32);
+        let g = |a: usize, b: usize| self.h[b * HM + a];
+        let (h00, h11) = (g(i, j), g(i + 1, j + 1));
+        if u > v {
+            let h10 = g(i + 1, j);
+            h00 + (h10 - h00) * u + (h11 - h10) * v
+        } else {
+            let h01 = g(i, j + 1);
+            h00 + (h01 - h00) * v + (h11 - h01) * u
+        }
+    }
+    pub fn normal(&self, x: f32, z: f32) -> Vec3 {
+        let e = 1.0;
+        Vec3::new(self.height(x - e, z) - self.height(x + e, z), 2.0 * e, self.height(x, z - e) - self.height(x, z + e)).normalize()
+    }
+
+    /// Tawagin ang `f` sa bawat kahon na maaaring sumagi sa lugar na ito. Maaaring maulit ang isa.
+    fn near(&self, min: Vec3, max: Vec3, mut f: impl FnMut(&Aabb)) {
+        for gz in gi(min.z)..=gi(max.z) {
+            for gx in gi(min.x)..=gi(max.x) {
+                for i in &self.grid[gz * GN + gx] {
+                    f(&self.boxes[*i as usize]);
+                }
+            }
+        }
+    }
     pub fn overlaps(&self, min: Vec3, max: Vec3) -> bool {
-        self.boxes.iter().any(|b| overlap(b, min, max))
+        let mut hit = false;
+        self.near(min, max, |b| hit |= overlap(b, min, max));
+        hit
+    }
+    /// Gaano kalayo dapat itulak (x, z) ang isang patayong bilog para makaalis sa mga kahon.
+    pub fn push(&self, c: Vec3, r: f32, y0: f32, y1: f32) -> glam::Vec2 {
+        let mut best = glam::Vec2::ZERO;
+        self.near(c - Vec3::new(r, 0.0, r), c + Vec3::new(r, 0.0, r), |b| {
+            if b.min.y >= y1 || b.max.y <= y0 {
+                return;
+            }
+            let q = glam::Vec2::new(c.x.clamp(b.min.x, b.max.x), c.z.clamp(b.min.z, b.max.z));
+            let d = glam::Vec2::new(c.x, c.z) - q;
+            let l = d.length();
+            let p = if l > 1e-5 {
+                if l >= r { return }
+                d / l * (r - l)
+            } else {
+                // nasa loob ang gitna: lumabas sa pinakamalapit na gilid
+                let e = [c.x - b.min.x, b.max.x - c.x, c.z - b.min.z, b.max.z - c.z];
+                let k = (0..4).min_by(|a, b| e[*a].total_cmp(&e[*b])).unwrap();
+                let m = e[k] + r;
+                [glam::Vec2::new(-m, 0.0), glam::Vec2::new(m, 0.0), glam::Vec2::new(0.0, -m), glam::Vec2::new(0.0, m)][k]
+            };
+            if p.length_squared() > best.length_squared() {
+                best = p;
+            }
+        });
+        best
+    }
+    /// Pinakamataas na matutuntungan na hindi lalampas sa `top`.
+    pub fn floor(&self, p: Vec3, r: f32, top: f32) -> f32 {
+        let mut y = self.height(p.x, p.z);
+        let (a, b) = (p - Vec3::new(r, 0.0, r), p + Vec3::new(r, 0.0, r));
+        self.near(a, b, |k| {
+            if k.min.x < b.x && k.max.x > a.x && k.min.z < b.z && k.max.z > a.z && k.max.y <= top && k.max.y > y {
+                y = k.max.y;
+            }
+        });
+        y
+    }
+
+    /// Ibabaw na tinatapakan, para sa tunog ng yapak.
+    pub fn surface_under(&self, p: Vec3) -> Surface {
+        let mut s = Surface::Dirt;
+        let g = self.height(p.x, p.z);
+        let mut y = g;
+        self.near(p - Vec3::splat(0.1), p + Vec3::splat(0.1), |k| {
+            if k.min.x < p.x && k.max.x > p.x && k.min.z < p.z && k.max.z > p.z && k.max.y <= p.y + 0.15 && k.max.y > y - 0.02 {
+                (y, s) = (k.max.y, k.surface);
+            }
+        });
+        if y < p.y - 0.6 { Surface::Dirt } else { s }
     }
 
     pub fn raycast(&self, o: Vec3, d: Vec3, max_t: f32, bullets: bool) -> Option<RayHit> {
+        let mut best = self.ray_ground(o, d, max_t);
+        let mut limit = best.map_or(max_t, |b| b.t);
         let inv = d.recip();
-        let mut best: Option<RayHit> = None;
-        let mut limit = max_t;
-        for b in &self.boxes {
-            if bullets && b.shoot_through {
-                continue;
+        // lakad sa mga cell ng grid (DDA)
+        let (mut gx, mut gz) = (gi(o.x) as i32, gi(o.z) as i32);
+        let (sx, sz) = (if d.x > 0.0 { 1 } else { -1 }, if d.z > 0.0 { 1 } else { -1 });
+        let edge = |g: i32, s: i32| (g + (s > 0) as i32) as f32 * GCELL - MAP / 2.0;
+        let mut tx = if d.x.abs() < 1e-7 { f32::MAX } else { (edge(gx, sx) - o.x) * inv.x };
+        let mut tz = if d.z.abs() < 1e-7 { f32::MAX } else { (edge(gz, sz) - o.z) * inv.z };
+        let (dx, dz) = ((GCELL * inv.x).abs(), (GCELL * inv.z).abs());
+        loop {
+            for i in &self.grid[gz as usize * GN + gx as usize] {
+                let b = &self.boxes[*i as usize];
+                if bullets && b.shoot_through {
+                    continue;
+                }
+                let t0 = (b.min - o) * inv;
+                let t1 = (b.max - o) * inv;
+                let near = t0.min(t1);
+                let far = t0.max(t1);
+                let tn = near.max_element();
+                let tf = far.min_element();
+                if tn > tf || tn < 0.0 || tn >= limit {
+                    continue;
+                }
+                let normal = if tn == near.x {
+                    Vec3::new(-d.x.signum(), 0.0, 0.0)
+                } else if tn == near.y {
+                    Vec3::new(0.0, -d.y.signum(), 0.0)
+                } else {
+                    Vec3::new(0.0, 0.0, -d.z.signum())
+                };
+                limit = tn;
+                best = Some(RayHit { t: tn, normal, surface: b.surface });
             }
-            let t0 = (b.min - o) * inv;
-            let t1 = (b.max - o) * inv;
-            let near = t0.min(t1);
-            let far = t0.max(t1);
-            let tn = near.max_element();
-            let tf = far.min_element();
-            if tn > tf || tn < 0.0 || tn >= limit {
-                continue;
+            let t = tx.min(tz);
+            if t > limit {
+                break;
             }
-            let normal = if tn == near.x {
-                Vec3::new(-d.x.signum(), 0.0, 0.0)
-            } else if tn == near.y {
-                Vec3::new(0.0, -d.y.signum(), 0.0)
+            if tx < tz {
+                gx += sx;
+                tx += dx;
             } else {
-                Vec3::new(0.0, 0.0, -d.z.signum())
-            };
-            limit = tn;
-            best = Some(RayHit { t: tn, normal, surface: b.surface });
+                gz += sz;
+                tz += dz;
+            }
+            if gx < 0 || gz < 0 || gx >= GN as i32 || gz >= GN as i32 {
+                break;
+            }
         }
         best
+    }
+
+    fn ray_ground(&self, o: Vec3, d: Vec3, max_t: f32) -> Option<RayHit> {
+        let below = |t: f32| {
+            let p = o + d * t;
+            p.y - self.height(p.x, p.z).max(-0.02)
+        };
+        if below(0.0) < 0.0 {
+            return None;
+        }
+        let mut t = 0.0;
+        loop {
+            // malayo sa lupa: mas malaking hakbang
+            let gap = below(t);
+            let step = (gap * 0.55).clamp(0.6, 40.0);
+            let n = t + step;
+            if below(n.min(max_t)) < 0.0 {
+                let (mut a, mut b) = (t, n.min(max_t));
+                for _ in 0..12 {
+                    let m = (a + b) * 0.5;
+                    if below(m) < 0.0 { b = m } else { a = m }
+                }
+                let p = o + d * b;
+                let water = self.height(p.x, p.z) < -0.05;
+                return Some(RayHit { t: a, normal: if water { Vec3::Y } else { self.normal(p.x, p.z) }, surface: if water { Surface::Water } else { Surface::Dirt } });
+            }
+            if n >= max_t || (d.y > 0.0 && (o.y + d.y * n) > 260.0) {
+                return None;
+            }
+            t = n;
+        }
     }
 
     pub fn line_of_sight(&self, a: Vec3, b: Vec3) -> bool {
@@ -146,6 +366,10 @@ impl World {
         let len = d.length();
         len < 1e-3 || self.raycast(a, d / len, len - 0.01, true).is_none()
     }
+}
+
+fn gi(v: f32) -> usize {
+    (((v + MAP / 2.0) / GCELL) as i32).clamp(0, GN as i32 - 1) as usize
 }
 
 fn overlap(b: &Aabb, min: Vec3, max: Vec3) -> bool {
@@ -161,24 +385,28 @@ pub fn move_axis(w: &World, min: &mut Vec3, max: &mut Vec3, axis: usize, delta: 
     let mut d = delta;
     let mut hit = false;
     let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
-    for bx in &w.boxes {
-        if bx.min[a] >= max[a] || bx.max[a] <= min[a] || bx.min[b] >= max[b] || bx.max[b] <= min[b] {
-            continue;
+    let mut reach = Vec3::ZERO;
+    reach[axis] = delta;
+    let (lo, hi) = (min.min(*min + reach) - Vec3::splat(0.01), max.max(*max + reach) + Vec3::splat(0.01));
+    let (m, x) = (*min, *max);
+    w.near(lo, hi, |bx| {
+        if bx.min[a] >= x[a] || bx.max[a] <= m[a] || bx.min[b] >= x[b] || bx.max[b] <= m[b] {
+            return;
         }
         if delta > 0.0 {
-            let gap = bx.min[axis] - max[axis];
+            let gap = bx.min[axis] - x[axis];
             if gap >= -SKIN && gap - SKIN < d {
                 d = (gap - SKIN).max(0.0);
                 hit = true;
             }
         } else {
-            let gap = bx.max[axis] - min[axis];
+            let gap = bx.max[axis] - m[axis];
             if gap <= SKIN && gap + SKIN > d {
                 d = (gap + SKIN).min(0.0);
                 hit = true;
             }
         }
-    }
+    });
     min[axis] += d;
     max[axis] += d;
     hit

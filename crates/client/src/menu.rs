@@ -1,13 +1,14 @@
 use crate::assets::Library;
-use crate::hud::{ALPHA, DIM, INK, PAPER, RED, abs};
+use crate::hud::{DIM, GOLD, INK, PAPER, RED, abs};
+use crate::isla::{Isla, Kits};
 use crate::session::{Join, Notice, Session, connect};
-use crate::settings::{Quality, Settings};
+use crate::settings::{Quality, Settings, Voice};
 use crate::{Screen, Typing};
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
-use shared::net::api;
+use shared::{LOOKS, net::api};
 use std::sync::{Mutex, mpsc};
 
 #[derive(Message)]
@@ -19,7 +20,7 @@ pub fn on_activate(a: On<Activate>, mut w: MessageWriter<Click>) {
 pub struct MenuRoot;
 #[derive(Component, Clone, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Practice(f32), Direct, Login, Register, Logout, Refresh, JoinServer(i64), Sens(f32), Vol(f32), Fov(f32), Qual, Full, Resume, SwapTeam, Leave, Quit,
+    Go(Page), Practice(f32), Direct, Login, Register, Logout, Refresh, JoinServer(i64), Sens(f32), Vol(f32), Fov(f32), Qual, Full, Loot, Voice, VoiceVol(f32), Render(f32), Fps, Resume, Look(i8), Squad(i8), Leave, Quit,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Page {
@@ -101,7 +102,7 @@ impl Menu {
     }
 }
 
-pub fn replies(mut m: ResMut<Menu>, mut notice: ResMut<Notice>, s: Res<Settings>, mut commands: Commands, mut next: ResMut<NextState<Screen>>) {
+pub fn replies(mut m: ResMut<Menu>, mut notice: ResMut<Notice>, s: Res<Settings>, mut commands: Commands, mut next: ResMut<NextState<Screen>>, isla: Res<Isla>) {
     let Ok(r) = m.rx.get_mut().unwrap().try_recv() else { return };
     m.busy = false;
     m.dirty = true;
@@ -113,13 +114,13 @@ pub fn replies(mut m: ResMut<Menu>, mut notice: ResMut<Notice>, s: Res<Settings>
             m.refresh(&s);
         }
         Ok(Got::Servers(l)) => m.servers = l,
-        Ok(Got::Ticket(t)) => enter(Join::Ticket(t), &mut commands, &mut next, &mut notice),
+        Ok(Got::Ticket(t)) => enter(Join::Ticket(t), &mut commands, &mut next, &mut notice, &isla),
         Err(e) => notice.0 = e,
     }
 }
 
-pub fn enter(j: Join, commands: &mut Commands, next: &mut NextState<Screen>, notice: &mut Notice) {
-    match connect(j) {
+pub fn enter(j: Join, commands: &mut Commands, next: &mut NextState<Screen>, notice: &mut Notice, isla: &Isla) {
+    match connect(j, isla.0.clone()) {
         Ok(s) => {
             commands.insert_resource(s);
             notice.0.clear();
@@ -155,7 +156,7 @@ pub fn keyboard(mut keys: MessageReader<KeyboardInput>, mut m: ResMut<Menu>, mut
 #[allow(clippy::too_many_arguments)]
 pub fn clicks(
     mut msgs: MessageReader<Click>, q: Query<(Option<&Act>, Option<&Field>)>, mut m: ResMut<Menu>, mut s: ResMut<Settings>, mut commands: Commands,
-    mut next: ResMut<NextState<Screen>>, mut notice: ResMut<Notice>, mut typing: ResMut<Typing>, session: Option<ResMut<Session>>, mut exit: MessageWriter<AppExit>, mut sfx: crate::fx::Sfx,
+    mut next: ResMut<NextState<Screen>>, mut notice: ResMut<Notice>, mut typing: ResMut<Typing>, isla: Res<Isla>, mut exit: MessageWriter<AppExit>, mut sfx: crate::fx::Sfx,
 ) {
     let Some((act, field)) = msgs.read().last().and_then(|c| q.get(c.0).ok()) else { return };
     sfx.play("ui", 0.8, None);
@@ -171,8 +172,8 @@ pub fn clicks(
                 m.refresh(&s);
             }
         }
-        Act::Practice(skill) => enter(Join::Practice { bots: 10, skill }, &mut commands, &mut next, &mut notice),
-        Act::Direct => enter(Join::Direct(s.address.clone()), &mut commands, &mut next, &mut notice),
+        Act::Practice(skill) => enter(Join::Practice { bots: 40, skill, squad: s.squad.clamp(1, 4) as usize, lobby: 14.0 }, &mut commands, &mut next, &mut notice, &isla),
+        Act::Direct => enter(Join::Direct(s.address.clone()), &mut commands, &mut next, &mut notice, &isla),
         Act::Login | Act::Register => {
             if !m.busy {
                 let path = if act == Act::Login { "login" } else { "register" };
@@ -194,14 +195,14 @@ pub fn clicks(
         Act::Fov(d) => s.fov = (s.fov + d).clamp(70.0, 110.0),
         Act::Qual => s.quality = match s.quality { Quality::Low => Quality::Medium, Quality::Medium => Quality::High, Quality::High => Quality::Ultra, Quality::Ultra => Quality::Low },
         Act::Full => s.fullscreen = !s.fullscreen,
+        Act::Loot => s.autoloot = !s.autoloot,
+        Act::Voice => s.voice = match s.voice { Voice::Off => Voice::Push, Voice::Push => Voice::Open, Voice::Open => Voice::Off },
+        Act::VoiceVol(d) => s.voice_vol = ((s.voice_vol + d) * 10.0).round().clamp(0.0, 20.0) / 10.0,
+        Act::Render(d) => s.render = ((s.render + d) * 20.0).round().clamp(10.0, 20.0) / 20.0,
+        Act::Fps => s.fps = match s.fps { 0 => 30, 30 => 60, 60 => 90, 90 => 144, _ => 0 },
         Act::Resume => typing.paused = false,
-        Act::SwapTeam => {
-            if let Some(mut x) = session {
-                let t = x.team().other();
-                x.send(shared::net::ClientMsg::Team(t));
-            }
-            typing.paused = false;
-        }
+        Act::Look(d) => s.look = (s.look as i8 + d).rem_euclid(LOOKS.len() as i8) as u8,
+        Act::Squad(d) => s.squad = (s.squad as i8 + d).clamp(1, 4) as u8,
         Act::Leave => {
             commands.remove_resource::<Session>();
             typing.paused = false;
@@ -213,7 +214,7 @@ pub fn clicks(
 
 pub fn hover(mut q: Query<(&Hovered, &mut BackgroundColor), (Changed<Hovered>, With<Act>)>) {
     for (i, mut b) in &mut q {
-        b.0 = if !i.get() { BTN } else { Color::srgba(0.36, 0.46, 0.3, 0.95) };
+        b.0 = if !i.get() { BTN } else { Color::srgba(0.46, 0.36, 0.14, 0.95) };
     }
 }
 const BTN: Color = Color::srgba(0.13, 0.15, 0.14, 0.92);
@@ -221,21 +222,20 @@ const BTN: Color = Color::srgba(0.13, 0.15, 0.14, 0.92);
 pub fn pause(keys: Res<ButtonInput<KeyCode>>, mut t: ResMut<Typing>, screen: Res<State<Screen>>, mut m: ResMut<Menu>) {
     if *screen.get() == Screen::Playing && keys.just_pressed(KeyCode::Escape) && !t.chat && m.focus.is_none() {
         t.paused = !t.paused;
-        t.loadout = false;
         m.page = Page::Main;
         m.dirty = true;
     }
 }
 
-pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notice: Res<Notice>, screen: Res<State<Screen>>, typing: Res<Typing>, lib: Res<Library>, old: Query<Entity, With<MenuRoot>>, demo: Option<Res<crate::demo::Demo>>) {
+pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notice: Res<Notice>, screen: Res<State<Screen>>, typing: Res<Typing>, lib: Res<Library>, kits: Res<Kits>, old: Query<Entity, With<MenuRoot>>, demo: Option<Res<crate::demo::Demo>>) {
     let playing = *screen.get() == Screen::Playing;
     let show = (!playing || typing.paused) && demo.is_none_or(|d| d.menu);
-    if !(m.dirty || notice.is_changed() || screen.is_changed() || typing.paused != m.was_paused || lib.loading() != m.was_loading) {
+    if !(m.dirty || notice.is_changed() || screen.is_changed() || typing.paused != m.was_paused || (lib.loading() || !kits.ready()) != m.was_loading) {
         return;
     }
     m.dirty = false;
     m.was_paused = typing.paused;
-    m.was_loading = lib.loading();
+    m.was_loading = lib.loading() || !kits.ready();
     for e in &old {
         commands.entity(e).despawn();
     }
@@ -243,7 +243,7 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
         return;
     }
     let button = |p: &mut ChildSpawnerCommands, t: &str, a: Act, w: f32| {
-        p.spawn((Button, Hovered::default(), a, Node { min_width: px(w), padding: UiRect::axes(px(16), px(9)), border: UiRect::left(px(3)), ..default() }, BackgroundColor(BTN), BorderColor::all(ALPHA))).with_children(|p| { p.spawn((Text::new(t), lib.text(18.0), TextColor(PAPER))); });
+        p.spawn((Button, Hovered::default(), a, Node { min_width: px(w), padding: UiRect::axes(px(16), px(9)), border: UiRect::left(px(3)), ..default() }, BackgroundColor(BTN), BorderColor::all(GOLD))).with_children(|p| { p.spawn((Text::new(t), lib.text(18.0), TextColor(PAPER))); });
     };
     let text = |p: &mut ChildSpawnerCommands, t: String, size: f32, c: Color| { p.spawn((Text::new(t), lib.text(size), TextColor(c))); };
     let input = |p: &mut ChildSpawnerCommands, name: &str, f: Field| {
@@ -251,30 +251,32 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
         let v = match f { Field::Name => s.name.clone(), Field::Address => s.address.clone(), Field::Master => s.master.clone(), Field::User => s.username.clone(), Field::Pass => "*".repeat(m.pass.chars().count()) };
         p.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(3), ..default() }).with_children(|p| {
             text(p, name.into(), 13.0, DIM);
-            p.spawn((Button, Hovered::default(), f, Node { width: px(300), min_height: px(38), padding: UiRect::axes(px(10), px(7)), border: UiRect::all(px(1)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), BorderColor::all(if on { ALPHA } else { DIM.with_alpha(0.4) }))).with_children(|p| text(p, if on { format!("{v}|") } else { v }, 17.0, PAPER));
+            p.spawn((Button, Hovered::default(), f, Node { width: px(300), min_height: px(38), padding: UiRect::axes(px(10), px(7)), border: UiRect::all(px(1)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), BorderColor::all(if on { GOLD } else { DIM.with_alpha(0.4) }))).with_children(|p| text(p, if on { format!("{v}|") } else { v }, 17.0, PAPER));
         });
     };
     let step = |p: &mut ChildSpawnerCommands, name: &str, v: String, a: Act, b: Act| {
         p.spawn(Node { align_items: AlignItems::Center, column_gap: px(8), ..default() }).with_children(|p| {
-            p.spawn(Node { width: px(150), ..default() }).with_children(|p| text(p, name.into(), 16.0, DIM));
+            p.spawn(Node { width: px(118), ..default() }).with_children(|p| text(p, name.into(), 16.0, DIM));
             button(p, "-", a, 0.0);
-            p.spawn(Node { width: px(64), justify_content: JustifyContent::Center, ..default() }).with_children(|p| text(p, v, 18.0, PAPER));
+            p.spawn(Node { width: px(92), justify_content: JustifyContent::Center, ..default() }).with_children(|p| text(p, v, 18.0, PAPER));
             button(p, "+", b, 0.0);
         });
     };
     commands.spawn((MenuRoot, GlobalZIndex(10), Node { width: percent(100), height: percent(100), ..abs() }, BackgroundColor(if playing { Color::srgba(0.0, 0.0, 0.0, 0.5) } else { Color::NONE }))).with_children(|r| {
-        r.spawn((Node { height: percent(100), width: px(if m.page == Page::Online { 640 } else { 400 }), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::axes(px(48), px(30)), row_gap: px(9), ..default() }, BackgroundColor(INK))).with_children(|p| {
-            p.spawn((Text::new("KAMPILAN"), lib.title(66.0), TextColor(PAPER)));
-            p.spawn(Node { margin: UiRect::bottom(px(14)), ..default() }).with_children(|p| text(p, if lib.loading() { "Naglo-load ng mapa...".into() } else { "Team Deathmatch   /   Bodega".into() }, 15.0, DIM));
+        r.spawn((Node { height: percent(100), width: px(if m.page == Page::Online { 640 } else { 400 }), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::axes(px(48), px(30)), row_gap: px(if m.page == Page::Settings { 6 } else { 9 }), ..default() }, BackgroundColor(INK))).with_children(|p| {
+            p.spawn((Text::new("KAMPILAN"), lib.title(if m.page == Page::Settings { 38.0 } else { 66.0 }), TextColor(PAPER)));
+            p.spawn(Node { margin: UiRect::bottom(px(if m.page == Page::Settings { 0 } else { 14 })), ..default() }).with_children(|p| text(p, if m.was_loading { "Naglo-load ng isla...".into() } else { "Battle Royale   /   Isla Kampilan".into() }, 15.0, DIM));
             match m.page {
                 Page::Main if playing => {
                     button(p, "Ituloy", Act::Resume, 280.0);
-                    button(p, "Lumipat ng team", Act::SwapTeam, 280.0);
                     button(p, "Settings", Act::Go(Page::Settings), 280.0);
                     button(p, "Umalis sa laban", Act::Leave, 280.0);
                 }
                 Page::Main => {
                     input(p, "Pangalan mo", Field::Name);
+                    let (n, f) = LOOKS[(s.look as usize).min(LOOKS.len() - 1)];
+                    step(p, "Tauhan", format!("{}{}", n[..1].to_uppercase(), &n[1..]), Act::Look(-1), Act::Look(1));
+                    text(p, if f { "Babae" } else { "Lalaki" }.into(), 13.0, DIM);
                     button(p, "Practice kasama ang bots", Act::Go(Page::Practice), 300.0);
                     button(p, "Online servers", Act::Go(Page::Online), 300.0);
                     button(p, "Direct connect (LAN)", Act::Go(Page::Direct), 300.0);
@@ -282,6 +284,8 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
                     button(p, "Quit", Act::Quit, 300.0);
                 }
                 Page::Practice => {
+                    text(p, "40 players sa isla, bots ang kalaban.".into(), 15.0, DIM);
+                    step(p, "Laki ng squad", if s.squad <= 1 { "Solo".into() } else { s.squad.to_string() }, Act::Squad(-1), Act::Squad(1));
                     text(p, "Gaano kagaling ang bots?".into(), 17.0, PAPER);
                     button(p, "Madali", Act::Practice(0.2), 300.0);
                     button(p, "Katamtaman", Act::Practice(0.5), 300.0);
@@ -296,7 +300,7 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
                 Page::Online => {
                     input(p, "Master server", Field::Master);
                     if let Some(a) = &m.account {
-                        text(p, format!("{}   {}   {} EXP", a.username, a.rank, a.exp), 18.0, ALPHA);
+                        text(p, format!("{}   {}   {} EXP", a.username, a.rank, a.exp), 18.0, GOLD);
                     } else {
                         p.spawn(Node { column_gap: px(10), ..default() }).with_children(|p| { input(p, "Username", Field::User); });
                         input(p, "Password", Field::Pass);
@@ -325,6 +329,11 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
                     step(p, "FOV", format!("{:.0}", s.fov), Act::Fov(-5.0), Act::Fov(5.0));
                     button(p, &format!("Graphics: {:?}", s.quality), Act::Qual, 300.0);
                     text(p, "Magbabago ang linaw ng textures sa susunod na bukas.".into(), 13.0, DIM);
+                    step(p, "Render scale", format!("{:.0}%", s.render * 100.0), Act::Render(-0.05), Act::Render(0.05));
+                    button(p, &if s.fps == 0 { "FPS: walang hangganan".into() } else { format!("FPS: hanggang {}", s.fps) }, Act::Fps, 300.0);
+                    button(p, match s.voice { Voice::Off => "Boses: OFF", Voice::Push => "Boses: pindutin ang V", Voice::Open => "Boses: laging bukas ang mic" }, Act::Voice, 300.0);
+                    step(p, "Lakas boses", format!("{:.0}%", s.voice_vol * 100.0), Act::VoiceVol(-0.1), Act::VoiceVol(0.1));
+                    button(p, if s.autoloot { "Auto pulot: ON" } else { "Auto pulot: OFF" }, Act::Loot, 300.0);
                     button(p, if s.fullscreen { "Fullscreen: ON" } else { "Fullscreen: OFF" }, Act::Full, 300.0);
                     button(p, "Bumalik", Act::Go(Page::Main), 300.0);
                 }
@@ -339,11 +348,11 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
 #[derive(Component)]
 pub struct Cover;
 /// Takip habang naglo-load ang mapa at kino-compile ng GPU ang mga shader.
-pub fn cover(mut commands: Commands, lib: Res<Library>, q: Query<(Entity, &Children), With<Cover>>, mut texts: Query<&mut Text>, mut left: Local<Option<f32>>, time: Res<Time<Real>>, demo: Option<Res<crate::demo::Demo>>, photo: Option<Res<crate::demo::Photo>>) {
+pub fn cover(mut commands: Commands, lib: Res<Library>, kits: Res<Kits>, q: Query<(Entity, &Children), With<Cover>>, mut texts: Query<&mut Text>, mut left: Local<Option<f32>>, time: Res<Time<Real>>, demo: Option<Res<crate::demo::Demo>>, photo: Option<Res<crate::demo::Photo>>) {
     if demo.is_some() || photo.is_some() || left.is_some_and(|t| t <= 0.0) {
         return;
     }
-    let t = left.get_or_insert(2.5);
+    let t = left.get_or_insert(3.0);
     if q.is_empty() {
         commands.spawn((Cover, GlobalZIndex(50), Node { width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, row_gap: px(10), ..abs() }, BackgroundColor(Color::srgb(0.035, 0.04, 0.038)))).with_children(|p| {
             p.spawn((Text::new("KAMPILAN"), lib.title(84.0), TextColor(PAPER)));
@@ -351,14 +360,15 @@ pub fn cover(mut commands: Commands, lib: Res<Library>, q: Query<(Entity, &Child
         });
         return;
     }
-    let (done, all) = lib.progress();
-    if done == all && !lib.loading() {
+    let ((a, b), (l, n)) = (lib.progress(), kits.left());
+    let (done, all) = (a + n - l, b + n);
+    if done == all && !lib.loading() && kits.ready() {
         *t -= time.delta_secs().min(0.1);
     }
     let Ok((e, kids)) = q.single() else { return };
     if *t <= 0.0 {
         commands.entity(e).despawn();
     } else if let Some(mut x) = kids.get(1).and_then(|k| texts.get_mut(*k).ok()) {
-        x.0 = if done < all { format!("Naglo-load  {}%", done * 100 / all.max(1)) } else { "Inihahanda ang ilaw...".into() };
+        x.0 = if done < all { format!("Naglo-load  {}%", done * 100 / all.max(1)) } else { "Inihahanda ang isla...".into() };
     }
 }

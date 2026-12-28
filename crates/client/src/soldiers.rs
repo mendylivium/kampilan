@@ -1,31 +1,24 @@
-//! Ibang players: procedural na animation sa ibabaw ng skeleton (takbo, yuko, tutok, tumba).
-use crate::assets::{Library, gun_file};
+//! Ibang players: hitsura, galaw, baril, vest, helmet, parachute, at mga gamit sa lupa.
+use crate::assets::Library;
 use crate::fx::{Fx, Sfx};
-use crate::session::{GameMsg, Session};
-use crate::view::{Feel, MainCam, left_hand, marks};
+use crate::isla::{Isla, Kits, spawn_parts};
+use crate::rig::{self, Act, Bones, Grips, PoseIn, marks, smooth, solve, stride};
+use crate::session::{GameMsg, Session, Wish};
+use crate::view::{Feel, MainCam};
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 use shared::net::*;
-use shared::{RUN, Team, WeaponId};
+use shared::*;
 use std::collections::HashMap;
-
-const BONES: [&str; 16] = [
-    "pelvis", "spine", "chest", "head", "arm_r", "fore_r", "hand_r", "arm_l", "fore_l", "hand_l", "thigh_r", "shin_r", "foot_r", "thigh_l", "shin_l", "foot_l",
-];
-const PARENT: [usize; 16] = [99, 0, 1, 2, 2, 4, 5, 2, 7, 8, 0, 10, 11, 0, 13, 14];
-
-struct Rig {
-    e: [Entity; 16],
-    /// Posisyon at ikot ng bawat buto sa model space habang nakatayo lang.
-    rest: [(Vec3, Quat); 16],
-    base: Transform,
-}
 
 #[derive(Component)]
 pub struct Soldier {
     pub id: u8,
-    pub team: Team,
-    rig: Option<Rig>,
+    pub look: u8,
+    bones: Option<Bones>,
     phase: f32,
     vel: Vec3,
     last: Vec3,
@@ -33,24 +26,38 @@ pub struct Soldier {
     kick: f32,
     alive: bool,
     crouch: f32,
-    gun: Option<(WeaponId, Entity)>,
-    stride: f32,
+    prone: f32,
+    vault: f32,
+    aim: f32,
+    sprint: f32,
+    reload: f32,
+    chute: f32,
+    step: f32,
+    gun: Option<(WeaponId, Entity, Vec<Entity>)>,
+    gear: [(u8, Option<Entity>); 2],
+    canopy: Option<Entity>,
+    hair: Vec<Entity>,
     pub head: Vec3,
     pub muzzle: Vec3,
 }
-
-pub fn spawn_soldier(commands: &mut Commands, lib: &Library, id: u8, team: Team, at: Vec3) -> Entity {
-    commands
-        .spawn((
-            Soldier { id, team, rig: None, phase: id as f32, vel: Vec3::ZERO, last: at, dead: 0.0, kick: 0.0, alive: false, crouch: 0.0, gun: None, stride: 0.0, head: at, muzzle: at },
-            WorldAssetRoot(lib.soldiers[team.index()].clone()),
-            Transform::from_translation(at),
-            Visibility::Hidden,
-        ))
-        .id()
+impl Soldier {
+    fn new(id: u8, look: u8, at: Vec3) -> Soldier {
+        Soldier {
+            id, look, bones: None, phase: id as f32, vel: Vec3::ZERO, last: at, dead: 0.0, kick: 0.0, alive: false, crouch: 0.0, prone: 0.0, vault: 0.0, aim: 0.0, sprint: 0.0, reload: 0.0, chute: 0.0, step: 0.0, gun: None, gear: [(0, None); 2], canopy: None, hair: vec![],
+            head: at, muzzle: at,
+        }
+    }
+    fn female(&self) -> bool {
+        LOOKS[self.look as usize].1
+    }
 }
 
-pub fn sync(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Library>, q: Query<(Entity, &Soldier)>) {
+pub fn spawn_soldier(commands: &mut Commands, lib: &Library, id: u8, look: u8, at: Vec3) -> Entity {
+    let look = look.min(LOOKS.len() as u8 - 1);
+    commands.spawn((Soldier::new(id, look, at), WorldAssetRoot(lib.people[look as usize].clone()), Transform::from_translation(at), Visibility::Hidden)).id()
+}
+
+pub fn sync(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Library>, q: Query<(Entity, &Soldier), Without<Dummy>>) {
     let Some(s) = session else {
         for (e, _) in &q {
             commands.entity(e).despawn();
@@ -59,188 +66,124 @@ pub fn sync(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Libr
     };
     let mut have = HashMap::new();
     for (e, c) in &q {
-        if Some(c.id) != s.id && s.roster.get(&c.id).is_some_and(|p| p.team == c.team) {
+        if s.roster.get(&c.id).is_some_and(|p| p.look == c.look) {
             have.insert(c.id, e);
         } else {
             commands.entity(e).despawn();
         }
     }
+    // ilan lang bawat frame, at ang mga malapit lang, para walang hinto
+    let mut n = 0;
     for p in s.roster.values() {
-        if Some(p.id) != s.id && !have.contains_key(&p.id) {
-            spawn_soldier(&mut commands, &lib, p.id, p.team, Vec3::new(0.0, -50.0, 0.0));
+        if !have.contains_key(&p.id) && s.remotes.get(&p.id).is_some_and(|r| r.now.is_some()) && n < 2 {
+            n += 1;
+            spawn_soldier(&mut commands, &lib, p.id, p.look, Vec3::new(0.0, -50.0, 0.0));
         }
     }
 }
 
-pub fn index(mut q: Query<(Entity, &mut Soldier)>, kids: Query<&Children>, data: Query<(&Name, &Transform, &ChildOf)>, mut commands: Commands, skins: Query<(), With<bevy::mesh::skinning::SkinnedMesh>>) {
+pub fn index(mut q: Query<(Entity, &mut Soldier)>, kids: Query<&Children>, data: Query<(&Name, &Transform, &ChildOf)>, names: Query<&Name>, up: Query<&ChildOf>, mut commands: Commands, skins: Query<(), With<SkinnedMesh>>) {
     for (root, mut s) in &mut q {
-        if s.rig.is_some() {
+        if s.bones.is_some() {
             continue;
         }
-        let mut e = [Entity::PLACEHOLDER; 16];
+        let Some(b) = Bones::find(root, &kids, &data) else { continue };
         for d in kids.iter_descendants(root) {
-            if let Ok((n, _, _)) = data.get(d)
-                && let Some(i) = BONES.iter().position(|b| *b == n.as_str())
-            {
-                e[i] = d;
+            if !skins.contains(d) {
+                continue;
             }
-            if skins.contains(d) {
-                // gumagalaw ang mga buto kaya mali ang nakatakdang bounding box
-                commands.entity(d).insert(bevy::camera::visibility::NoFrustumCulling);
+            let part = std::iter::once(d).chain(up.iter_ancestors(d)).filter_map(|e| names.get(e).ok()).map(|n| n.as_str().to_string()).find(|n| n.starts_with("lod") || n.starts_with("hair")).unwrap_or_default();
+            // "lod1", "lod1.lakan", "hair2" ...
+            let k = part.chars().find_map(|c| c.to_digit(10)).unwrap_or(0).min(2) as usize;
+            let far = [0.0, 13.0, 42.0, 900.0];
+            commands.entity(d).insert((Aabb::from_min_max(Vec3::new(-1.3, -0.3, -1.3), Vec3::new(1.3, 2.3, 1.3)), VisibilityRange { start_margin: far[k]..far[k], end_margin: far[k + 1]..far[k + 1], use_aabb: false }));
+            if part.starts_with("hair") {
+                s.hair.push(d);
             }
         }
-        if e.contains(&Entity::PLACEHOLDER) {
-            continue;
-        }
-        let mut base = Transform::IDENTITY;
-        let mut p = data.get(e[0]).map(|d| d.2.parent()).ok();
-        while let Some(x) = p.filter(|x| *x != root) {
-            let Ok((_, t, up)) = data.get(x) else { break };
-            base = *t * base;
-            p = Some(up.parent());
-        }
-        let mut g = [Transform::IDENTITY; 16];
-        for i in 0..16 {
-            let l = *data.get(e[i]).unwrap().1;
-            g[i] = if PARENT[i] == 99 { base * l } else { g[PARENT[i]] * l };
-        }
-        s.rig = Some(Rig { e, rest: g.map(|t| (t.translation, t.rotation)), base });
+        s.bones = Some(b);
     }
 }
 
-/// Two-bone IK: posisyon ng siko/tuhod.
-fn elbow(a: Vec3, t: Vec3, l1: f32, l2: f32, pole: Vec3) -> (Vec3, Vec3) {
-    let d = t - a;
-    let len = d.length().clamp((l1 - l2).abs() + 0.01, l1 + l2 - 0.002);
-    let n = d.normalize_or(Vec3::NEG_Y);
-    let x = (l1 * l1 - l2 * l2 + len * len) / (2.0 * len);
-    let h = (l1 * l1 - x * x).max(0.0).sqrt();
-    let side = (pole - n * pole.dot(n)).normalize_or(Vec3::Z);
-    (a + n * x + side * h, a + n * len)
-}
-
-pub struct PoseIn {
-    pub fwd: f32,
-    pub side: f32,
-    pub phase: f32,
-    pub crouch: f32,
-    pub pitch: f32,
-    pub air: bool,
-    pub dead: f32,
-    pub kick: f32,
-    pub reload: bool,
-    pub weapon: WeaponId,
-}
-
-/// Ibinabalik ang posisyon ng bawat buto at ang transform ng baril, sa model space.
-fn solve(r: &Rig, i: &PoseIn) -> ([(Vec3, Quat); 16], Transform) {
-    let rest = |b: usize| r.rest[b].0;
-    let mut q = [Quat::IDENTITY; 16];
-    let mut p = [Vec3::ZERO; 16];
-    let speed = (i.fwd * i.fwd + i.side * i.side).sqrt();
-    let run = (speed / RUN).min(1.2);
-    let live = 1.0 - i.dead;
-    let d = i.dead * i.dead * (3.0 - 2.0 * i.dead);
-
-    let bounce = (i.phase * 2.0).cos() * 0.03 * run;
-    let fall = Quat::from_rotation_x(1.5 * d);
-    let hip_y = rest(0).y - 0.02 - 0.36 * i.crouch * live + bounce;
-    q[0] = fall * Quat::from_euler(EulerRot::YXZ, i.phase.sin() * 0.1 * run * live, -0.06 * run - 0.18 * i.crouch * live, 0.0);
-    p[0] = fall * Vec3::new(0.0, hip_y, 0.0) + Vec3::new(0.0, 0.13 * d, 0.3 * d);
-    let bent = 0.34 * i.crouch * live;
-    q[1] = q[0] * Quat::from_rotation_x((i.pitch * 0.25) * live - bent * 0.3 - 0.05 * run);
-    q[2] = q[0] * Quat::from_euler(EulerRot::YXZ, (-0.18 - i.phase.sin() * 0.13 * run) * live, i.pitch * 0.55 * live - bent * 0.4 - 0.07 * run + 0.05 * i.kick, 0.0);
-    q[3] = if i.dead > 0.0 { q[2] * Quat::from_rotation_y(0.5 * d) } else { Quat::from_rotation_x(i.pitch * 0.85) };
-    let place = |p: &mut [Vec3; 16], q: &[Quat; 16], b: usize| {
-        let a = PARENT[b];
-        p[b] = p[a] + q[a] * (rest(b) - rest(a));
-    };
-    for b in [1, 2, 3, 4, 7, 10, 13] {
-        place(&mut p, &q, b);
+/// Ikabit o palitan ang baril, vest, helmet at parachute.
+fn equip(commands: &mut Commands, lib: &Library, kits: &Kits, root: Entity, c: &mut Soldier, w: WeaponId, gear: u8, chute: bool) {
+    if c.gun.as_ref().is_none_or(|g| g.0 != w) {
+        if let Some((_, e, _)) = c.gun.take() {
+            commands.entity(e).try_despawn();
+        }
+        let e = commands.spawn((Transform::from_xyz(0.0, 1.0, 0.0), Visibility::Inherited, ChildOf(root))).id();
+        spawn_parts(commands, lib, kits, &format!("{}_lo", w.stats().file), e, 0);
+        c.gun = Some((w, e, vec![]));
     }
-
-    // binti
-    for (hip, s, off) in [(10usize, 1.0f32, 0.0f32), (13, -1.0, std::f32::consts::PI)] {
-        let ph = i.phase + off;
-        let (l1, l2) = (rest(hip).distance(rest(hip + 1)), rest(hip + 1).distance(rest(hip + 2)));
-        let mut foot = rest(hip + 2);
-        if i.dead > 0.0 {
-            foot = p[hip] + fall * Vec3::new(0.09 * s * d, -(l1 + l2) * (1.0 - 0.05 * d), -0.05 * s);
-        } else {
-            let stance = (1.0 - run.min(1.0)) * 0.13 + 0.12 * i.crouch;
-            foot.z += -s * stance * -1.0;
-            foot.x += s * 0.035;
-            let amp = 0.36 * run * (1.0 - 0.35 * i.crouch);
-            let dir = if speed > 0.1 { Vec3::new(i.side, 0.0, -i.fwd) / speed } else { Vec3::ZERO };
-            foot += dir * ph.sin() * amp;
-            foot.y += (ph.cos().max(0.0) * 0.22 + 0.0) * run.min(1.0);
-            if i.air {
-                foot = rest(hip + 2) + Vec3::new(0.0, 0.2, -0.16 * s + 0.06);
+    let sex = if c.female() { "f" } else { "m" };
+    for (k, (name, lv)) in [("vest", gear & 3), ("helmet", gear >> 2 & 3)].into_iter().enumerate() {
+        if c.gear[k].0 != lv {
+            if let Some(e) = c.gear[k].1.take() {
+                commands.entity(e).try_despawn();
+            }
+            if lv > 0 {
+                let e = commands.spawn((Transform::from_xyz(0.0, -9.0, 0.0), Visibility::Inherited, ChildOf(root))).id();
+                spawn_parts(commands, lib, kits, &format!("{name}{lv}_{sex}"), e, 0);
+                c.gear[k].1 = Some(e);
+            }
+            c.gear[k].0 = lv;
+            if k == 1 {
+                // ang maikling buhok ay itinatago sa ilalim ng helmet
+                let v = if lv > 0 && !c.female() { Visibility::Hidden } else { Visibility::Inherited };
+                for h in &c.hair {
+                    commands.entity(*h).insert(v);
+                }
             }
         }
-        let pole = q[0] * Vec3::new(0.12 * s, 0.0, -1.0);
-        let (knee, end) = elbow(p[hip], foot, l1, l2, pole);
-        q[hip] = Quat::from_rotation_arc((rest(hip + 1) - rest(hip)).normalize(), (knee - p[hip]).normalize());
-        q[hip + 1] = Quat::from_rotation_arc((rest(hip + 2) - rest(hip + 1)).normalize(), (end - knee).normalize());
-        (p[hip + 1], p[hip + 2]) = (knee, end);
-        let toe = if i.dead > 0.0 { fall * Quat::from_rotation_x(-0.4 * d) } else { Quat::from_rotation_x((-ph.sin() * i.fwd.signum()).max(0.0) * -0.5 * run) };
-        q[hip + 2] = toe;
     }
+    if chute && c.canopy.is_none() {
+        let e = commands.spawn((Transform::from_scale(Vec3::splat(0.05)), Visibility::Inherited, ChildOf(root))).id();
+        spawn_parts(commands, lib, kits, "parasyut", e, 0);
+        c.canopy = Some(e);
+        c.chute = 0.0;
+    } else if !chute && let Some(e) = c.canopy.take() {
+        commands.entity(e).try_despawn();
+    }
+}
 
-    // baril at braso
-    let aim = Quat::from_rotation_x(i.pitch * 0.95);
-    let hold = match i.weapon {
-        WeaponId::P12 => Vec3::new(0.02, 0.27, -0.5),
-        WeaponId::Bolo => Vec3::new(0.24, 0.06, -0.34),
-        WeaponId::Frag => Vec3::new(0.22, 0.2, -0.24),
-        WeaponId::Lr7 => Vec3::new(0.095, 0.22, -0.28),
-        _ => Vec3::new(0.1, 0.215, -0.3),
-    };
-    let base = p[2] + Vec3::Y * 0.05;
-    let mut gun = Transform { translation: base + aim * (hold - Vec3::Y * 0.1 + Vec3::Z * 0.05 * i.kick) , rotation: aim, scale: Vec3::ONE };
-    if i.reload {
-        gun.rotation = aim * Quat::from_euler(EulerRot::YXZ, 0.25, 0.3, -0.5);
+fn put(c: &Soldier, pose: &rig::Joints, gun: Transform, nodes: &mut Query<&mut Transform, Without<Soldier>>) {
+    let Some(b) = &c.bones else { return };
+    b.apply(pose, nodes);
+    if let Some(g) = &c.gun && let Ok(mut n) = nodes.get_mut(g.1) {
+        *n = gun;
     }
-    if i.weapon == WeaponId::Bolo {
-        gun.rotation = aim * Quat::from_rotation_x(1.0 - 1.4 * i.kick);
-    }
-    if i.dead > 0.0 {
-        gun.translation = Vec3::new(0.34 * d, base.y * (1.0 - d) + 0.05, gun.translation.z * (1.0 - d) + 0.55 * d);
-        gun.rotation = Quat::from_euler(EulerRot::YXZ, 0.9 * d, 0.0, 1.5 * d);
-    }
-    let k = marks(i.weapon);
-    let right = gun.transform_point(k.grip_r + Vec3::new(0.02, -0.03, 0.085));
-    let left = match left_hand(i.weapon) {
-        Some(_) if i.reload => gun.transform_point(Vec3::new(-0.02, -0.2, -0.02)),
-        Some(_) => gun.transform_point(k.grip_l + Vec3::new(-0.045, -0.05, 0.075)),
-        None => p[7] + aim * Vec3::new(-0.05, -0.3, -0.26),
-    };
-    for (sh, s, mut t) in [(4usize, 1.0f32, right), (7, -1.0, left)] {
-        let (l1, l2) = (rest(sh).distance(rest(sh + 1)), rest(sh + 1).distance(rest(sh + 2)));
-        if i.dead > 0.0 {
-            t = t.lerp(p[sh] + fall * Vec3::new(0.42 * s, 0.05 - 0.2 * s, 0.02), d);
+    for (k, bone) in [rig::CHEST, rig::HEAD].into_iter().enumerate() {
+        if let Some(e) = c.gear[k].1 && let Ok(mut n) = nodes.get_mut(e) {
+            // mas malapad nang kaunti ang helmet ng may makapal na buhok
+            let scale = if k == 1 && c.female() { Vec3::new(1.09, 1.05, 1.08) } else { Vec3::ONE };
+            *n = Transform { translation: pose[bone].0, rotation: pose[bone].1 * b.rest.0[bone].1.inverse(), scale };
         }
-        let (el, end) = elbow(p[sh], t, l1, l2, Vec3::new(0.55 * s, -1.0, 0.15));
-        q[sh] = Quat::from_rotation_arc((rest(sh + 1) - rest(sh)).normalize(), (el - p[sh]).normalize());
-        q[sh + 1] = Quat::from_rotation_arc((rest(sh + 2) - rest(sh + 1)).normalize(), (end - el).normalize());
-        q[sh + 2] = q[sh + 1];
-        (p[sh + 1], p[sh + 2]) = (el, end);
     }
-    let mut out = [(Vec3::ZERO, Quat::IDENTITY); 16];
-    for b in 0..16 {
-        out[b] = (p[b], q[b] * r.rest[b].1);
+    if let Some(e) = c.canopy && let Ok(mut n) = nodes.get_mut(e) {
+        let k = smooth(c.chute);
+        *n = Transform { translation: Vec3::new(0.0, 0.05, 0.0), rotation: Quat::IDENTITY, scale: Vec3::new(0.15 + 0.85 * k, 0.4 + 0.6 * k, 0.15 + 0.85 * k) };
     }
-    (out, gun)
 }
 
 pub fn animate(
-    mut commands: Commands, session: Option<Res<Session>>, time: Res<Time>, lib: Res<Library>, mut q: Query<(Entity, &mut Soldier, &mut Transform, &mut Visibility)>,
-    mut nodes: Query<&mut Transform, Without<Soldier>>, mut sfx: Sfx,
+    mut commands: Commands, session: Option<Res<Session>>, time: Res<Time>, lib: Res<Library>, kits: Res<Kits>, grips: Res<Grips>, isla: Res<Isla>, mut q: Query<(Entity, &mut Soldier, &mut Transform, &mut Visibility), Without<Dummy>>,
+    mut nodes: Query<&mut Transform, Without<Soldier>>, mut sfx: Sfx, cam: Query<&GlobalTransform, With<MainCam>>, frame: Res<bevy::diagnostic::FrameCount>,
 ) {
     let Some(s) = session else { return };
     let dt = time.delta_secs().max(1e-4);
+    let eye = cam.single().map_or(Vec3::ZERO, |c| c.translation());
+    let w = &isla.0;
     for (root, mut c, mut t, mut vis) in &mut q {
-        let Some(v) = s.remotes.get(&c.id).and_then(|r| r.now) else { continue };
+        let c = &mut *c;
+        let now = s.remotes.get(&c.id).and_then(|r| r.now);
+        // nakasakay: idikit sa sasakyang iginuguhit sa frame na ito
+        let car = now.and_then(|v| v.seat).and_then(|x| Some((s.cars.get(&x.car)?.now, x.seat)));
+        let now = now.map(|v| crate::session::View { pos: car.map_or(v.pos, |c| c.0.seat(c.1)), ..v });
+        let Some(v) = now.filter(|_| c.bones.is_some() && kits.ready()) else {
+            vis.set_if_neq(Visibility::Hidden);
+            c.last = Vec3::ZERO;
+            continue;
+        };
         let alive = v.flags & F_ALIVE != 0;
         if alive && !c.alive {
             (c.last, c.vel, c.dead) = (v.pos, Vec3::ZERO, 0.0);
@@ -249,72 +192,94 @@ pub fn animate(
         if !alive {
             c.dead += dt;
         }
-        let show = c.rig.is_some() && (alive || (c.dead > 0.0 && c.dead < 3.9 && c.last != Vec3::ZERO));
-        vis.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
-        if !show {
-            continue;
+        if c.last == Vec3::ZERO {
+            c.last = v.pos;
         }
-        let vel = (v.pos - c.last) / dt;
+        vis.set_if_neq(Visibility::Inherited);
+        let far = v.pos.distance(eye);
+        let mut turn = 0.0;
+        let act = if v.flags & F_FALL != 0 { Act::Fall } else if v.flags & F_CHUTE != 0 { Act::Chute } else if v.flags & F_SWIM != 0 { Act::Swim } else { Act::Walk };
         if alive {
-            let k = 1.0 - (-12.0 * dt).exp();
-            c.vel = c.vel + (vel.clamp_length_max(8.0) - c.vel) * k;
+            let vel = (v.pos - c.last) / dt;
+            c.vel += (vel.clamp_length_max(70.0) - c.vel) * (1.0 - (-12.0 * dt).exp());
             c.last = v.pos;
             t.translation = v.pos;
             t.rotation = Quat::from_rotation_y(v.yaw);
+            if let Some((n, k)) = car {
+                // pasahero: hanggang 80 degrees lang ang lingon mula sa upuan
+                let face = n.facing(k);
+                let d = v.yaw - face;
+                let d = d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU;
+                turn = if k == 0 { 0.0 } else { d.clamp(-1.4, 1.4) };
+                t.rotation = n.rot() * Quat::from_rotation_y(face - n.yaw + turn);
+            }
+        } else {
+            // sumunod sa hilig ng lupa ang nakahandusay
+            let n = if v.pos.y < w.height(v.pos.x, v.pos.z) + 0.3 { w.normal(v.pos.x, v.pos.z) } else { Vec3::Y };
+            let k = smooth(c.dead / 0.8);
+            t.translation = Vec3::new(v.pos.x, v.pos.y.min(w.floor(v.pos, 0.1, v.pos.y + 0.3) + (v.pos.y - w.floor(v.pos, 0.1, v.pos.y + 0.3)) * (1.0 - k)), v.pos.z);
+            t.rotation = Quat::IDENTITY.slerp(Quat::from_rotation_arc(Vec3::Y, n), k) * Quat::from_rotation_y(v.yaw);
         }
         let flat = Vec3::new(c.vel.x, 0.0, c.vel.z);
-        let speed = flat.length();
-        c.phase += dt * (speed * 2.05).min(12.5);
-        c.crouch += (v.crouch - c.crouch) * (1.0 - (-16.0 * dt).exp());
+        let speed = flat.length().min(8.0);
+        let ease = |a: f32, b: f32, r: f32| a + (b - a) * (1.0 - (-r * dt).exp());
+        let on = |f: u16| (v.flags & f != 0) as i32 as f32;
+        c.phase += dt * speed.max(if act == Act::Swim { 2.2 } else { 0.0 }) * std::f32::consts::TAU / stride(speed, 0.86);
+        c.crouch = ease(c.crouch, v.crouch, 16.0);
+        c.prone = ease(c.prone, v.prone, 16.0);
+        if c.prone < 0.01 { c.prone = 0.0 } else if c.prone > 0.99 { c.prone = 1.0 }
+        c.vault = ease(c.vault, on(F_VAULT), 18.0);
+        if c.vault < 0.02 { c.vault = 0.0 }
+        c.aim = ease(c.aim, on(F_AIM), if on(F_AIM) > 0.0 { 13.0 } else { 6.0 });
+        c.sprint = ease(c.sprint, on(F_SPRINT) * (1.0 - on(F_AIM)), 9.0);
         c.kick *= (-14.0 * dt).exp();
+        c.chute = (c.chute + dt * 1.1).min(1.0);
+        c.reload = if v.flags & F_RELOAD != 0 { c.reload + dt / v.weapon.stats().reload.max(0.5) } else { 0.0 };
         let air = v.flags & F_AIR != 0;
-        if alive && !air {
-            c.stride += speed * dt;
-            if c.stride > 2.1 {
-                c.stride = 0.0;
-                if speed > RUN * 0.6 {
-                    sfx.step(Some(v.pos), 0.65, v.pos.y > 1.0);
+        if alive && !air && act == Act::Walk && car.is_none() && c.vault == 0.0 && c.prone < 0.5 {
+            c.step += speed * dt;
+            if c.step > 2.1 {
+                c.step = 0.0;
+                if speed > RUN * 0.6 && far < 45.0 {
+                    sfx.step(Some(v.pos), if v.flags & F_SPRINT != 0 { 0.8 } else { 0.6 }, w.surface_under(v.pos));
                 }
             }
+        }
+        equip(&mut commands, &lib, &kits, root, c, v.weapon, if act == Act::Walk || alive { v.gear } else { v.gear }, act == Act::Chute);
+        // malalayo: kalahati lang ng frames
+        if far > 90.0 && (frame.0 + c.id as u32) % 2 == 0 {
+            continue;
         }
         let inv = t.rotation.inverse() * flat;
         let input = PoseIn {
-            fwd: -inv.z, side: inv.x, phase: c.phase, crouch: c.crouch, pitch: v.pitch, air, dead: (c.dead / 0.55).min(1.0) * if alive { 0.0 } else { 1.0 },
-            kick: c.kick, reload: v.flags & F_RELOAD != 0, weapon: v.weapon,
+            fwd: if car.is_some() { 0.0 } else { -inv.z }, side: car.map_or(inv.x, |c| c.0.steer), phase: c.phase, crouch: c.crouch, pitch: v.pitch, air, dead: if alive { 0.0 } else { (c.dead / 0.85).clamp(0.02, 1.0) }, way: c.id % 3, kick: c.kick, aim: c.aim, sprint: c.sprint,
+            reload: if c.reload > 0.0 { c.reload.min(1.0) } else { -1.0 }, heal: v.flags & F_HEAL != 0, act, prone: c.prone, vault: c.vault, ride: car.map(|(n, k)| (n.kind, k, turn)), time: time.elapsed_secs() + c.id as f32 * 1.7, weapon: v.weapon,
         };
-        let rig = c.rig.as_ref().unwrap();
-        let (pose, gun) = solve(rig, &input);
-        for b in 0..16 {
-            let (pp, pr) = if PARENT[b] == 99 { (rig.base.translation, rig.base.rotation) } else { pose[PARENT[b]] };
-            if let Ok(mut n) = nodes.get_mut(rig.e[b]) {
-                n.translation = pr.inverse() * (pose[b].0 - pp);
-                n.rotation = pr.inverse() * pose[b].1;
+        let female = c.female();
+        let (at, rot) = (t.translation, t.rotation);
+        let near = far < 30.0 && car.is_none();
+        let ground = |x: f32, z: f32| {
+            if !near {
+                return 0.0;
             }
-        }
-        c.head = t.transform_point(pose[3].0 + Vec3::Y * 0.4);
+            let p = at + rot * Vec3::new(x, 0.0, z);
+            (w.floor(p, 0.04, at.y + 0.42) - at.y).clamp(-0.40, 0.42)
+        };
+        let (pose, gun, _) = solve(&c.bones.as_ref().unwrap().rest, &grips.get(female, v.weapon), &grips.get(female, WeaponId::Ar4), &input, &ground);
+        put(c, &pose, gun, &mut nodes);
+        c.head = t.transform_point(pose[rig::HEAD].0 + Vec3::Y * 0.36);
         c.muzzle = t.transform_point(gun.transform_point(marks(v.weapon).muzzle));
-        match c.gun {
-            Some((w, e)) if w == v.weapon => {
-                if let Ok(mut n) = nodes.get_mut(e) {
-                    *n = gun;
-                }
-            }
-            old => {
-                if let Some((_, e)) = old {
-                    commands.entity(e).try_despawn();
-                }
-                let e = commands.spawn((WorldAssetRoot(lib.guns[&v.weapon].clone()), gun, Name::new(gun_file(v.weapon)), ChildOf(root))).id();
-                c.gun = Some((v.weapon, e));
-            }
-        }
     }
 }
 
-/// Anino sa paa para nakadikit sa lupa ang itsura kahit walang shadow map (Low).
-pub fn blobs(mut commands: Commands, q: Query<Entity, Added<Soldier>>, lib: Res<Library>, mut meshes: ResMut<Assets<Mesh>>, mut mesh: Local<Option<Handle<Mesh>>>) {
+/// Anino sa paa para nakadikit sa lupa ang itsura sa Low.
+pub fn blobs(mut commands: Commands, q: Query<Entity, Added<Soldier>>, set: Res<crate::settings::Settings>, lib: Res<Library>, mut meshes: ResMut<Assets<Mesh>>, mut mesh: Local<Option<Handle<Mesh>>>) {
+    if set.quality != crate::settings::Quality::Low {
+        return;
+    }
     let h = mesh.get_or_insert_with(|| meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(0.5)))).clone();
     for e in &q {
-        commands.spawn((Mesh3d(h.clone()), MeshMaterial3d(lib.blob.clone()), NotShadowCaster, Transform::from_xyz(0.0, 0.012, 0.0), ChildOf(e)));
+        commands.spawn((Mesh3d(h.clone()), MeshMaterial3d(lib.blob.clone()), NotShadowCaster, Transform::from_xyz(0.0, 0.02, 0.0), ChildOf(e)));
     }
 }
 
@@ -337,35 +302,183 @@ pub fn events(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, m
                 if *weapon == WeaponId::Bolo {
                     sfx.play("swing", 0.7, Some(*origin));
                 } else {
-                    sfx.play(gun_file(*weapon), 1.0, Some(*origin));
+                    sfx.shot(*weapon, *origin);
                     fx.flash_world(from, dir);
                     fx.tracer(from, *end);
                 }
+                let near = cam.single().is_ok_and(|c| c.translation().distance(*end) < 120.0);
+                if !near {
+                    continue;
+                }
                 if *flesh {
                     fx.blood(*end, dir);
-                } else if let Some(h) = s.world.0.raycast(*origin, dir, weapon.stats().range, true) {
+                } else if let Some(h) = s.world.raycast(*origin, dir, weapon.stats().range, true) {
                     fx.impact(*end, h.normal, h.surface);
                     sfx.impact(*end, h.surface);
                 }
             }
             ServerMsg::Boom { pos } => {
                 fx.boom(*pos);
-                sfx.play("boom", 1.4, Some(*pos));
+                sfx.far("boom", 1.4, *pos, 60.0);
                 let d = cam.single().map_or(99.0, |c| c.translation().distance(*pos));
                 feel.shake = feel.shake.max((1.4 - d / 14.0).clamp(0.0, 1.0));
             }
-            ServerMsg::Hurt { damage, .. } => {
-                sfx.play("hurt", 0.6, None);
+            ServerMsg::Smoke { pos } => {
+                fx.smoke_cloud(*pos);
+                sfx.play("hiss", 0.9, Some(*pos));
+            }
+            ServerMsg::Hurt { damage, from } => {
+                sfx.play(if from.is_some() { "hurt" } else { "zone" }, 0.6, None);
                 feel.shake = feel.shake.max((*damage as f32 / 120.0).min(0.6));
             }
-            ServerMsg::Hit { part, killed } => {
-                sfx.play(if *part == shared::Part::Head { "headshot" } else { "hit" }, 0.6, None);
+            ServerMsg::Hit { part, killed, .. } => {
+                sfx.play(if *part == Part::Head { "headshot" } else { "hit" }, 0.6, None);
                 if *killed {
                     sfx.play("kill", 0.5, None);
                 }
             }
-            ServerMsg::Match { .. } | ServerMsg::Roster(_) => {}
             _ => {}
         }
+    }
+}
+
+// ---------------------------------------------------------------- mga gamit sa lupa
+
+#[derive(Component)]
+pub struct Drop(pub u16);
+fn loot_model(i: Item) -> (String, Quat, f32) {
+    let flat = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+    match i {
+        Item::Gun(w) => (format!("{}_lo", w.stats().file), if w.class() == 4 { Quat::IDENTITY } else { flat }, if w.class() == 4 { 0.05 } else { 0.035 }),
+        Item::Ammo(a) => (format!("l_ammo{}", a as u8), Quat::IDENTITY, 0.0),
+        Item::Vest(l) => (format!("vest{l}_m"), Quat::from_rotation_x(-1.45), 0.17),
+        Item::Helmet(l) => (format!("helmet{l}_m"), Quat::from_rotation_x(0.12), -0.055),
+        Item::Bandage => ("l_bandage".into(), Quat::IDENTITY, 0.0),
+        Item::Medkit => ("l_medkit".into(), Quat::from_rotation_x(-1.5708), 0.055),
+        Item::Frag => ("frag_lo".into(), Quat::from_rotation_z(1.4), 0.032),
+        Item::Smoke => ("smoke_lo".into(), Quat::from_rotation_z(1.5708), 0.032),
+    }
+}
+pub fn loot(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, q: Query<(Entity, &Drop)>, mut rev: Local<u32>, set: Res<crate::settings::Settings>) {
+    let Some(s) = session else {
+        for (e, _) in &q {
+            commands.entity(e).despawn();
+        }
+        *rev = 0;
+        return;
+    };
+    if s.loot_rev == *rev || !kits.ready() {
+        return;
+    }
+    *rev = s.loot_rev;
+    let mut have = std::collections::HashSet::new();
+    for (e, d) in &q {
+        if s.loot.contains_key(&d.0) {
+            have.insert(d.0);
+        } else {
+            commands.entity(e).despawn();
+        }
+    }
+    let k = match set.quality {
+        crate::settings::Quality::Low => 0.7,
+        _ => 1.0,
+    };
+    for l in s.loot.values().filter(|l| !have.contains(&l.id)) {
+        let (name, rot, up) = loot_model(l.item);
+        let p = unpack_pos(l.pos);
+        let yaw = Quat::from_rotation_y((l.id as f32 * 2.399) % std::f32::consts::TAU);
+        let n = if p.y < isla.0.height(p.x, p.z) + 0.12 { isla.0.normal(p.x, p.z) } else { Vec3::Y };
+        let t = Transform { translation: p + n * up, rotation: Quat::from_rotation_arc(Vec3::Y, n) * yaw * rot, scale: Vec3::splat(if matches!(l.item, Item::Gun(_)) { 1.0 } else { 1.08 }) };
+        let e = commands.spawn((Drop(l.id), t, Visibility::Inherited)).id();
+        if let Some(kit) = kits.all.get(&name) {
+            let r = match l.item { Item::Gun(_) | Item::Vest(_) => 70.0, _ => 48.0 } * k;
+            for (m, mat) in &kit.lod[0] {
+                commands.spawn((Mesh3d(m.clone()), MeshMaterial3d(lib.tinted(mat, 0)), Transform::default(), ChildOf(e), VisibilityRange { start_margin: 0.0..0.0, end_margin: r..r * 1.1, use_aabb: false }));
+            }
+        }
+    }
+}
+/// Gamit na tinitingnan o pinakamalapit sa paa; ito ang kukunin ng F.
+pub fn looked_at(s: &Session, wish: &Wish) -> Option<Loot> {
+    let me = s.me.filter(|m| m.mode == Mode::Walk)?;
+    let eye = me.eye();
+    let dir = look_dir(wish.yaw, wish.pitch);
+    s.loot.values().filter_map(|l| {
+        let p = unpack_pos(l.pos);
+        let d = p + Vec3::Y * 0.08 - eye;
+        let len = d.length();
+        if p.distance(me.pos + Vec3::Y * 0.6) > 2.5 {
+            return None;
+        }
+        let aim = d.normalize().dot(dir);
+        let flat = Vec2::new(d.x, d.z).length();
+        // sa paanan (hindi tinututukan): huwag baril na papalit sa hawak
+        if aim <= 0.93 && matches!(l.item, Item::Gun(_)) && me.slots[0].is_some() && me.slots[1].is_some() {
+            return None;
+        }
+        let k = if aim > 0.93 { 10.0 + aim * 20.0 - len * 0.3 } else if flat < 1.15 { 3.0 - flat } else { return None };
+        s.world.line_of_sight(eye, p + Vec3::Y * 0.12).then_some((k, *l))
+    }).max_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
+}
+
+// ---------------------------------------------------------------- mga modelo sa menu at larawan
+
+/// Nakatayong modelo: pose, vest at helmet.
+#[derive(Component)]
+pub struct Dummy(pub PoseIn, pub u8);
+pub fn dummies(mut commands: Commands, lib: Res<Library>, kits: Res<Kits>, grips: Res<Grips>, isla: Res<Isla>, time: Res<Time>, squad: Query<(), With<Squad>>, mut q: Query<(Entity, &mut Soldier, &Dummy, &mut Visibility, &Transform)>, mut nodes: Query<&mut Transform, Without<Soldier>>) {
+    for (root, mut c, d, mut vis, t) in &mut q {
+        if c.bones.is_none() || !kits.ready() {
+            continue;
+        }
+        let c = &mut *c;
+        vis.set_if_neq(Visibility::Inherited);
+        c.chute = 1.0;
+        equip(&mut commands, &lib, &kits, root, c, d.0.weapon, d.1, d.0.act == Act::Chute);
+        let live = squad.contains(root);
+        let p = PoseIn { time: if live { time.elapsed_secs() + c.id as f32 * 1.9 } else { d.0.time }, ..d.0 };
+        let female = c.female();
+        let (at, rot) = (t.translation, t.rotation);
+        let ground = |x: f32, z: f32| {
+            let p = at + rot * Vec3::new(x, 0.0, z);
+            (isla.0.floor(p, 0.04, at.y + 0.42) - at.y).clamp(-0.4, 0.42)
+        };
+        let (pose, gun, _) = solve(&c.bones.as_ref().unwrap().rest, &grips.get(female, p.weapon), &grips.get(female, WeaponId::Ar4), &p, &ground);
+        put(c, &pose, gun, &mut nodes);
+    }
+}
+
+/// Mga tauhan sa menu: ang napili sa harap, dalawang kasama sa likod.
+#[derive(Component)]
+pub struct Squad;
+/// Kinatatayuan sa menu: gitna at direksyon ng tingin ng camera.
+pub const STAGE: (Vec3, f32) = (Vec3::new(-452.0, 0.0, 688.0), 1.35);
+pub fn squad(mut commands: Commands, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, set: Res<crate::settings::Settings>, session: Option<Res<Session>>, photo: Option<Res<crate::demo::Photo>>, q: Query<Entity, With<Squad>>, mut shown: Local<Option<u8>>) {
+    if session.is_some() || photo.is_some() {
+        for e in &q {
+            commands.entity(e).despawn();
+        }
+        *shown = None;
+        return;
+    }
+    if !kits.ready() || *shown == Some(set.look) {
+        return;
+    }
+    for e in &q {
+        commands.entity(e).despawn();
+    }
+    *shown = Some(set.look);
+    let n = LOOKS.len() as u8;
+    let r = Quat::from_rotation_y(STAGE.1);
+    let b = PoseIn::default();
+    for (i, (look, off, yaw, gear, p)) in [
+        (set.look, Vec3::new(0.0, 0.0, 0.0), 0.35, 0, PoseIn { weapon: WeaponId::Ar4, ..b }),
+        ((set.look + 5) % n, Vec3::new(-1.35, 0.0, 1.25), 0.05, 0b0101, PoseIn { weapon: WeaponId::K30, ..b }),
+        ((set.look + 2) % n, Vec3::new(1.30, 0.0, 1.10), 0.65, 0b1010, PoseIn { weapon: WeaponId::Sm9, ..b }),
+    ].into_iter().enumerate() {
+        let at = STAGE.0 + r * off;
+        let at = at.with_y(isla.0.height(at.x, at.z));
+        let e = spawn_soldier(&mut commands, &lib, 240 + i as u8, look, at);
+        commands.entity(e).insert((Squad, Dummy(p, gear), Transform::from_translation(at).with_rotation(r * Quat::from_rotation_y(yaw - 0.3))));
     }
 }

@@ -1,0 +1,48 @@
+# repo (github.com/zuujis-cc0/...)  folder...   Lahat CC0: Poly Haven at ambientCG.
+polyhaven-textures-asphalt-and-bitumen asphalt_02/2k aerial_asphalt_01/2k
+polyhaven-textures-concrete concrete_floor_worn_001/2k concrete_wall_006/2k concrete_wall_007/2k concrete_wall_008/2k concrete_wall_003/2k concrete_floor_02/2k
+polyhaven-textures-brick-and-block brick_wall_001/2k brick_4/2k brick_wall_006/2k
+polyhaven-textures-brick-and-block-2 factory_brick/2k large_red_bricks/2k
+polyhaven-textures-metal green_metal_rust/2k blue_metal_plate/2k metal_plate/2k rusty_metal_02/2k rusty_metal_04/2k rusty_metal_sheet/2k corrugated_iron/1k
+polyhaven-textures-textiles-and-leather-2 hessian_230/1k
+polyhaven-textures-wood brown_planks_03/2k
+polyhaven-textures-wood-2 oak_veneer_01/1k
+polyhaven-textures-wood-3 rough_wood/2k weathered_brown_planks/2k walnut_veneer/1k palm_tree_bark/1k
+polyhaven-textures-ground-and-terrain-3 gravelly_sand/1k
+polyhaven-textures-ground-and-terrain-2 grass_path_3/1k
+ambientcg-materials-painted-metal PaintedMetal006/2K-JPG PaintedMetal009/1K-JPG
+ambientcg-materials-rust Rust004/1K-JPG
+ambientcg-materials-surface-imperfections SurfaceImperfections003/1K-JPG SurfaceImperfections007/1K-JPG
+ambientcg-materials-leather-2 Leather034C/1K-JPG
+polyhaven-hdris-pure-skies kloofendal_38d_partly_cloudy_puresky
+polyhaven-models-weapons bolt_action_rifle_7_62/2k service_pistol/2k machete/2k
+polyhaven-models-containers-and-storage Barrel_01/1k barrel_03/1k Barrel_02/1k ammo_box/1k cardboard_box_01/1k cement_bag/1k metal_jerrycan_green/1k propane_tank/1k metal_trash_can/1k old_military_crate/1k wooden_military_crate/1k plastic_crate_02/1k trashbag/1k
+polyhaven-models-industrial-and-infrastructure concrete_road_barrier/2k concrete_road_barrier_02/2k exterior_aircon_unit/1k power_box_01/1k utility_box_02/1k portable_generator/1k security_camera_01/1k water_manhole_cover/1k
+polyhaven-models-lighting caged_hanging_light/1k industrial_wall_lamp/1k security_light/1k
+polyhaven-models-vehicles-and-transport old_tyre/1k covered_car/1k
+polyhaven-models-furniture hand_truck/1k steel_frame_shelves_01/1k
+polyhaven-models-apparel-and-personal-items fishermans_hat/1k
+polyhaven-models-nature-5 shrub_01/1k shrub_04/1k weed_plant_02/1k tree_small_02/1k
+polyhaven-models-nature-2 grass_medium_01/1k grass_medium_02/1k island_tree_01/1k
+polyhaven-models-architecture modular_urban_apartments_facade/1k modular_factory_facade/1k rollershutter_door/1k
+ambientcg-decals Leaking003 Leaking008 AsphaltDamage001
+# isla
+polyhaven-textures-ground-and-terrain coast_sand_01/1k dirt_aerial_02/1k brown_mud_02/1k damp_sand/1k
+polyhaven-textures-ground-and-terrain-2 forrest_ground_01/1k forest_ground_04/1k grass_path_2/1k farm_furrows/1k
+polyhaven-textures-ground-and-terrain-3 leafy_grass/1k gray_rocks/1k
+polyhaven-textures-ground-and-terrain-4 rocky_terrain_02/1k rocks_ground_02/1k rock_ground_02/1k
+polyhaven-textures-wood bamboo_wall_02/1k bamboo_wall/1k
+polyhaven-textures-wood-3 wood_floor_worn/1k
+polyhaven-textures-metal corrugated_iron_03/1k worn_corrugated_iron/1k corrugated_iron_02/1k
+polyhaven-textures-concrete-2 painted_plaster_wall/1k grey_plaster_02/1k
+polyhaven-textures-brick-and-block concrete_block_wall/1k
+polyhaven-textures-brick-and-block-2 large_floor_tiles_02/1k
+polyhaven-models-nature boulder_01/1k fern_02/1k coast_rocks_01/1k
+polyhaven-models-nature-3 namaqualand_boulder_02/1k namaqualand_boulder_05/1k
+polyhaven-models-nature-5 rock_07/1k rock_09/1k shrub_02/1k shrub_03/1k
+polyhaven-models-furniture plastic_monobloc_chair_01/1k wooden_picnic_table/1k Sofa_01/1k old_bed_frame/1k WoodenTable_02/1k WoodenChair_01/1k drawer_cabinet/1k SchoolDesk_01/1k SchoolChair_01/1k metal_office_desk/1k steel_frame_shelves_01/1k
+polyhaven-models-vehicles-and-transport ship_pinnace/1k old_tyre/1k covered_car/1k lifebuoy/1k
+polyhaven-models-lighting street_lamp_01/1k
+polyhaven-models-industrial-and-infrastructure modular_electricity_poles/1k modular_electric_cables/1k
+polyhaven-models-containers-and-storage wooden_crate_01/1k wooden_crate_02/1k plastic_crate_01/1k
+polyhaven-models-apparel-and-personal-items medical_box/1k life_jacket/1k

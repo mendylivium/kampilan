@@ -8,8 +8,8 @@ const HELP: &str = "Kampilan game server
   --public HOST:PORT  address na kokontakin ng players
   --bots N            punuin ng bots hanggang N players (0 = wala)
   --skill 0..1        husay ng bots
-  --goal N            kills para manalo
-  --minutes N         haba ng match
+  --squad N           ilan bawat squad, 1 hanggang 4 (default 1)
+  --lobby N           segundo ng paghihintay bago lumipad (default 30)
   --master URL        hal. https://master.example.com (walang nito = open/LAN server)
 
 Env: KAMPILAN_OFFICIAL_KEY para sa official servers.";
@@ -32,8 +32,8 @@ fn main() {
             "--public" => public = Some(v),
             "--bots" => c.fill = v.parse().unwrap_or_else(|_| fail(&a)),
             "--skill" => c.skill = v.parse().unwrap_or_else(|_| fail(&a)),
-            "--goal" => c.goal = v.parse().unwrap_or_else(|_| fail(&a)),
-            "--minutes" => c.minutes = v.parse().unwrap_or_else(|_| fail(&a)),
+            "--squad" => c.squad = v.parse().unwrap_or_else(|_| fail(&a)),
+            "--lobby" => c.lobby = v.parse().unwrap_or_else(|_| fail(&a)),
             "--master" => c.master = Some(v),
             _ => fail(&a),
         }

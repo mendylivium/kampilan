@@ -1,148 +1,145 @@
-"""Sundalo (skinned) at first-person na mga kamay. Balot ang mukha (balaclava + goggles) kaya hindi kailangan ng facial model."""
-import sys, os, math; sys.path.insert(0, os.path.dirname(__file__))
-from common import *
-from mathutils.kdtree import KDTree
-V = Vector
-def ball(bm, c, r):
-    m = Matrix.Translation(V(c)) @ Matrix.Diagonal((*(r if hasattr(r, "__len__") else (r, r, r)), 1)); bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=12, radius=1, matrix=m)
-def chain(bm, pts):
-    """pts = [((x,y,z), r)]: tuloy-tuloy na bilog mula punto hanggang punto"""
-    for (a, ra), (b, rb) in zip(pts, pts[1:]):
-        a, b = V(a), V(b); n = max(2, int((b - a).length / (min(ra, rb) * .3)))
-        for i in range(n + 1): t = i / n; ball(bm, a.lerp(b, t), ra + (rb - ra) * t)
-def fuse(bm, name, material, voxel, smooth=6, tris=4000):
-    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o)
-    r = o.modifiers.new("r", "REMESH"); r.mode = "VOXEL"; r.voxel_size = voxel; s = o.modifiers.new("s", "SMOOTH"); s.iterations = smooth; s.factor = .5
-    apply_mods(o); n = sum(len(p.vertices) - 2 for p in o.data.polygons)
-    if n > tris: d = o.modifiers.new("d", "DECIMATE"); d.ratio = tris / n; apply_mods(o)
-    bm = bmesh.new(); bm.from_mesh(o.data); bpy.data.objects.remove(o); return obj_from_bm(bm, name, material, smooth=180)
-from mathutils import noise as mn
-def folds(o, amp, spots, dens=1.):
-    """Kusot ng tela: matutulis na tupi, mas malalim malapit sa mga kasukasuan."""
-    me = o.data; no = [v.normal.copy() for v in me.vertices]
-    for v, n in zip(me.vertices, no):
-        p = v.co; k = .45 + sum(1.5 * math.exp(-((p - V(c)).length / r) ** 2) for c, r in spots); w = mn.noise_vector(p * 5 * dens) * .35; q = V((p.x * 6, p.y * 6, p.z * 17)) * dens + w * 3
-        r1 = 1 - abs(mn.noise(q)) * 2.2; r2 = 1 - abs(mn.noise(q * 2.1 + V((7, 3, 1)))) * 2.2; v.co = p + n * amp * k * (max(r1, 0) ** 2 * .8 + max(r2, 0) ** 2 * .35 - .35)
-    return o
-SH, EL = V((.185, 0, 1.425)), None
-D = V((.55, .05, -.83)).normalized(); EL = SH + D * .28; WR = EL + V((.42, .22, -.88)).normalized() * .255; HE = WR + V((.38, .3, -.87)).normalized() * .09
-BONES = {"pelvis": ((0, 0, .95), (0, 0, 1.08), None), "spine": ((0, 0, 1.08), (0, 0, 1.24), "pelvis"), "chest": ((0, 0, 1.24), (0, 0, 1.47), "spine"), "head": ((0, 0, 1.49), (0, 0, 1.75), "chest")}
-for s, k in ((1, "r"), (-1, "l")):
-    m = lambda v: (v[0] * s, v[1], v[2])
-    BONES[f"arm_{k}"] = (m(SH), m(EL), "chest"); BONES[f"fore_{k}"] = (m(EL), m(WR), f"arm_{k}"); BONES[f"hand_{k}"] = (m(WR), m(HE), f"fore_{k}")
-    BONES[f"thigh_{k}"] = (m((.1, 0, .92)), m((.108, .012, .5)), "pelvis"); BONES[f"shin_{k}"] = (m((.108, .012, .5)), m((.112, -.012, .1)), f"thigh_{k}"); BONES[f"foot_{k}"] = (m((.112, -.012, .1)), m((.125, .14, .03)), f"shin_{k}")
-def rigid(o, bone): o["bone"] = bone; return o
-def curl_hand(bm, wr, he, s):
-    d = (V(he) - V(wr)).normalized(); f = V((-.25 * s, 1, 0)); f = (f - d * f.dot(d)).normalized(); side = d.cross(f)
-    p = lambda a, b, c: V(wr) + d * a + f * b + side * c
-    chain(bm, [(p(-.01, 0, 0), .027), (p(.05, .004, 0), .034)])
-    for k in range(4):
-        c = (k - 1.5) * .019; chain(bm, [(p(.075, .0, c), .0115), (p(.108, .012, c), .0105), (p(.112, .038, c), .0095), (p(.088, .05, c), .009)])
-    chain(bm, [(p(.02, .02, -.022 * s), .0125), (p(.055, .045, -.028 * s), .011), (p(.085, .055, -.012 * s), .0095)])
-def soldier(team):
-    camo, gear = f"camo_{team}", "nylon" if team == "alpha" else "nylon_dark"; parts = []
-    bm = bmesh.new()
-    ball(bm, (0, -.005, .98), (.155, .112, .1)); ball(bm, (0, 0, 1.12), (.142, .104, .13)); ball(bm, (0, .0, 1.29), (.17, .118, .15)); ball(bm, (0, -.01, 1.42), (.14, .085, .06))
-    for s in (1, -1):
-        m = lambda v: (v[0] * s, v[1], v[2])
-        chain(bm, [(m((.075, -.005, .96)), .1), (m((.102, .0, .8)), .094), (m((.108, .012, .52)), .076), (m((.111, -.012, .38)), .079), (m((.113, -.014, .24)), .078), (m((.112, -.012, .185)), .062)])
-        chain(bm, [(m((.12, 0, 1.425)), .066), (m(SH), .066), (m(SH.lerp(EL, .5)), .063), (m(EL), .058), (m(EL.lerp(WR, .45)), .056), (m(EL.lerp(WR, .9)), .043)])
-    sp = [((s * .108, 0, .5), .1) for s in (1, -1)] + [((s * .112, 0, .2), .09) for s in (1, -1)] + [((s * EL.x, EL.y, EL.z), .09) for s in (1, -1)] + [((0, 0, 1.03), .13), ((.1, 0, .85), .1), ((-.1, 0, .85), .1)]; parts.append(folds(fuse(bm, "cloth", camo, .0095, 5, 13000), .0085, sp))
-    bm = bmesh.new(); ball(bm, (0, .012, 1.635), (.078, .097, .115)); chain(bm, [((0, -.005, 1.44), .062), ((0, .0, 1.57), .058)]); ball(bm, (0, .06, 1.585), (.045, .04, .04)); ball(bm, (0, .1, 1.63), (.016, .02, .028))
-    parts.append(rigid(fuse(bm, "face", "nylon_dark", .01, 4, 1500), "head"))
-    for s, k in ((1, "r"), (-1, "l")):
-        m = lambda v: (v[0] * s, v[1], v[2])
-        bm = bmesh.new(); curl_hand(bm, m(WR), m(HE), s); parts.append(rigid(fuse(bm, "hand", "leather", .0065, 3, 1300), f"hand_{k}"))
-        bm = bmesh.new(); chain(bm, [(m((.112, -.014, .23)), .055), (m((.112, -.016, .09)), .046)]); chain(bm, [(m((.112, -.034, .058)), .045), (m((.114, .03, .062)), .046), (m((.118, .085, .05)), .044), (m((.121, .125, .044)), .040)])
-        b = fuse(bm, "boot", "leather", .011, 4, 900)
-        for v in b.data.vertices: v.co.z = max(v.co.z, .012)
-        parts.append(rigid(b, f"foot_{k}"))
-        lo, hi = m((.074, -.074, 0)), m((.158, .158, .026)); parts.append(rigid(box((min(lo[0], hi[0]), lo[1], 0), (max(lo[0], hi[0]), hi[1], .026), "dark", .012, 4), f"foot_{k}"))
-        parts.append(rigid(plate([(.062, .435), (.09, .45), (.099, .5), (.09, .55), (.064, .572), (.047, .5)], .104, "polymer", x=.108 * s, bevel=.014, seg=3), f"shin_{k}"))
-        parts.append(rigid(box((.108 * s - .078, -.068, .488), (.108 * s + .078, .082, .510), gear, .010, 3) if False else cyl((.108 * s, .006, .486), (.109 * s, .007, .510), .0815, gear, seg=26, bevel=.004), f"shin_{k}"))
-        e = EL + V((0, -.03, 0)); parts.append(rigid(box((e.x * s - .036, e.y - .03, e.z - .045), (e.x * s + .036, e.y + .012, e.z + .045), "polymer", .014, 3), f"fore_{k}"))
-    # vest at mga lalagyan
-    c = lambda o: rigid(o, "chest")
-    parts += [c(plate([(.075, 1.09), (.128, 1.1), (.14, 1.25), (.125, 1.4), (.085, 1.43)], .27, gear, bevel=.018, seg=3)), c(plate([(-.075, 1.08), (-.125, 1.09), (-.14, 1.25), (-.13, 1.42), (-.085, 1.44)], .28, gear, bevel=.018, seg=3)),
-              c(box((-.183, -.105, 1.1), (.183, .11, 1.235), gear, .045, 4))]
-    for x in (-.095, .095): parts.append(c(plate([(-.12, 1.4), (-.09, 1.47), (.0, 1.492), (.075, 1.465), (.12, 1.39), (.1, 1.38), (.06, 1.44), (0, 1.465), (-.08, 1.45), (-.1, 1.38)], .058, gear, x=x, bevel=.006)))
-    for x in (-.083, 0, .083): parts += [c(box((x - .037, .125, 1.095), (x + .037, .172, 1.215), gear, .009)), c(box((x - .038, .128, 1.185), (x + .038, .178, 1.222), gear, .007)), c(box((x - .012, .17, 1.165), (x + .012, .1795, 1.2), "polymer", .002, 1))]
-    for x in (-.083, 0, .083):
-        for z in (1.112, 1.142): parts.append(c(box((x - .036, .1705, z), (x + .036, .1745, z + .012), "nylon_dark", .001, 1)))
-    for z in (1.27, 1.30, 1.33, 1.36, 1.39): parts.append(c(box((-.105, -.2385, z), (.105, -.2345, z + .013), "nylon_dark", .001, 1)))
-    for x in (-.115, .115): parts.append(c(box((x - .008, -.2385, 1.14), (x + .008, -.228, 1.41), "nylon_dark", .002, 1)))
-    for s_, k_ in ((1, "r"), (-1, "l")):
-        m_ = SH.lerp(EL, .38); parts.append(rigid(box((m_.x * s_ + (.047 if s_ > 0 else -.056), m_.y - .032, m_.z - .025), (m_.x * s_ + (.056 if s_ > 0 else -.047), m_.y + .032, m_.z + .025), "patch", .003, 2), f"arm_{k_}"))
-        w_ = V(EL).lerp(WR, .9); parts.append(rigid(cyl((w_.x * s_ - .004 * s_, w_.y, w_.z + .012), (w_.x * s_ + .004 * s_, w_.y + .003, w_.z - .014), .043, "nylon_dark", seg=18, bevel=.004), f"fore_{k_}"))
-        for q_ in range(5): parts.append(rigid(box((.112 * s_ - .026, .036 - q_ * .006, .075 + q_ * .022), (.112 * s_ + .026, .046 - q_ * .008, .081 + q_ * .022), "nylon_dark", .002, 1), f"foot_{k_}" if q_ < 2 else f"shin_{k_}"))
-    parts += [c(box((.05, .13, 1.28), (.12, .162, 1.36), gear, .008)), c(box((-.13, .118, 1.27), (-.07, .165, 1.4), "polymer", .008)), c(cyl((-.115, .14, 1.39), (-.12, .1, 1.58), .0035, "dark", seg=8, bevel=0)),
-              c(box((-.12, -.235, 1.13), (.12, -.13, 1.41), gear, .032, 4)), c(box((-.085, -.265, 1.15), (.085, -.225, 1.28), gear, .016, 3)), rigid(box((-.172, -.125, .985), (.172, .118, 1.03), "nylon_dark", .03, 3), "pelvis"), rigid(box((-.025, .108, .988), (.025, .124, 1.028), "gunmetal", .004), "pelvis"),
-              rigid(box((.165, -.035, .7), (.205, .05, .86), "polymer", .012, 3), "thigh_r"), rigid(box((.17, -.05, .84), (.2, -.0, .91), "gunmetal", .006), "thigh_r"), rigid(box((-.21, -.05, .72), (-.165, .055, .86), gear, .014, 3), "thigh_l"),
-              rigid(box((-.21, -.07, .97), (-.155, .03, 1.07), gear, .014, 3), "pelvis"), rigid(box((.15, -.07, .97), (.205, .03, 1.07), gear, .014, 3), "pelvis")]
-    # ulo
-    h = lambda o: rigid(o, "head")
-    parts += [h(box((-.075, .085, 1.632), (.075, .122, 1.682), "polymer", .014, 3)), h(box((-.066, .112, 1.638), (.066, .1275, 1.676), "lens", .011, 3)), h(box((-.092, -.095, 1.645), (.092, .1, 1.668), "dark", .04, 4))]
-    if team == "alpha":
-        bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=28, v_segments=18, radius=1, matrix=Matrix.Translation((0, -.004, 1.675)) @ Matrix.Diagonal((.112, .134, .118, 1)))
-        for v in bm.verts:
-            cut = 1.676 + max(0, v.co.y) * .16 - (.05 if v.co.y < .035 else .05 * max(0, 1 - (v.co.y - .035) / .03)); v.co.z = max(v.co.z, cut)
-        parts += [h(obj_from_bm(bm, "helmet", camo, 60)), h(box((-.018, .118, 1.715), (.018, .14, 1.752), "polymer", .004)), h(box((-.012, .134, 1.722), (.012, .148, 1.744), "dark", .003))]
-        for s in (1, -1): parts += [h(box((s * .112 - .006, -.045, 1.7), (s * .112 + .006, .045, 1.716), "polymer", .003)), h(cyl((s * .1, -.0, 1.63), (s * .115, -.0, 1.63), .034, "polymer", seg=18, bevel=.006))]
-    else:
-        parts += [h(lathe([(.03, 1.6), (.158, 1.692), (.162, 1.697), (.158, 1.702), (.106, 1.71), (.101, 1.762), (.09, 1.782), (.03, 1.79)], camo, 30)), h(lathe([(.1, 1.709), (.1085, 1.711), (.107, 1.733), (.1, 1.735)], "nylon_dark", 30))]
-        for v in parts[-2].data.vertices:
-            a = abs(v.co.x) / .16; v.co.z = v.co.z + (.022 * a * a if v.co.z < 1.705 else 0); v.co.y = v.co.y * 1.13
-        for v in parts[-1].data.vertices: v.co.y *= 1.13
-        bm = bmesh.new()
-        for k in range(26): a = k / 26 * math.tau; ball(bm, (math.cos(a) * .088, math.sin(a) * .09 + .005, 1.47 + .014 * math.sin(a * 3)), (.036, .036, .034))
-        parts.append(c(fuse(bm, "scarf", "burlap", .012, 4, 700)))
-    bake_vertex_ao(parts, .16, 24, .5)
-    # weights: rigid ang gamit, malambot ang tela
-    seg = {b: (V(a), V(e)) for b, (a, e, _) in BONES.items()}
+"""LIBRARY na ngayon ng people.py at guns.py (material nodes, unwrap, bake). Dati: sundalo ng dalawang team: high-poly -> low-poly na may naka-bake na kulay, normal at ORM (assets/textures/soldier_*).
+Takbo: KMP_SRC=... python3 soldier.py [alpha|bravo ...] [laki ng atlas]"""
+import sys, os; sys.path.insert(0, os.path.dirname(__file__))
+from soldier_parts import *; import numpy as np, cv2, time, subprocess
+SKIN = SRC + "/ara3d-data/assets/textures/"
+class N:
+    """Maikling pagsulat ng shader nodes."""
+    def __init__(s, m): m.use_nodes = True; s.t = m.node_tree; s.t.nodes.clear(); s.out = s("OutputMaterial"); g = s("NewGeometry"); s.g = g; s.pos = s("TexCoord").outputs["Object"]
+    def __call__(s, k, **kw):
+        n = s.t.nodes.new("ShaderNode" + k)
+        for a, b in kw.items(): setattr(n, a, b)
+        return n
+    def link(s, a, b): b.default_value = a if not hasattr(a, "links") else b.default_value; s.t.links.new(a, b) if hasattr(a, "links") else None
+    def math(s, op, a, b=0., c=None): n = s("Math", operation=op); s.link(a, n.inputs[0]); s.link(b, n.inputs[1]); c is not None and s.link(c, n.inputs[2]); return n.outputs[0]
+    def noise(s, sc, det=4, rough=.55, v=None): n = s("TexNoise"); n.inputs["Scale"].default_value = sc; n.inputs["Detail"].default_value = det; n.inputs["Roughness"].default_value = rough; s.t.links.new(v or s.pos, n.inputs["Vector"]); return n.outputs[0]
+    def ramp(s, x, a, b, lo=0., hi=1.): n = s("MapRange"); s.link(x, n.inputs[0]); [n.inputs[i].__setattr__("default_value", q) for i, q in ((1, a), (2, b), (3, lo), (4, hi))]; return n.outputs[0]
+    def mix(s, f, a, b, op="MIX"): n = s("MixRGB", blend_type=op); s.link(f, n.inputs[0]); s.link(a if hasattr(a, "links") or len(a) == 4 else (*a, 1), n.inputs[1]); s.link(b if hasattr(b, "links") or len(b) == 4 else (*b, 1), n.inputs[2]); return n.outputs[0]
+    def xyz(s): n = s("SeparateXYZ"); s.t.links.new(s.pos, n.inputs[0]); return n.outputs
+    def box(s, path, tile, cs="sRGB"): t = s("TexImage", projection="BOX", projection_blend=.25); t.image = bpy.data.images.load(path, check_existing=True); t.image.colorspace_settings.name = cs; m = s("Mapping"); m.inputs["Scale"].default_value = (1 / tile,) * 3; s.t.links.new(s.pos, m.inputs[0]); s.t.links.new(m.outputs[0], t.inputs[0]); return t.outputs[0]
+    def img(s, path, cs="sRGB"): t = s("TexImage"); t.image = bpy.data.images.load(path, check_existing=True); t.image.colorspace_settings.name = cs; u = s("UVMap", uv_map="UVMap"); s.t.links.new(u.outputs[0], t.inputs[0]); return t.outputs[0]
+    def ao(s, d=.05, inside=False): n = s("AmbientOcclusion", samples=12); n.inside = inside; n.inputs["Distance"].default_value = d; return n.outputs["AO"]
+    def edge(s): """1 sa matutulis na kanto""" ; return s.ramp(s.ao(.007, True), .93, .55)
+L = lambda r, g, b: tuple((x / 255) ** 2.2 for x in (r, g, b))
+def define(name, team):
+    """-> (kulay, roughness, metallic, height, taas ng bump sa metro)"""
+    n = N(mat(name)); P = n.pos; x, y, z = n.xyz(); cav = n.ramp(n.ao(.035), .35, .95); grit = n.noise(38, 6, .62); big = n.noise(5, 4); fine = n.noise(900, 2); dust = L(134, 116, 90)
+    def fabric(c, rough=.88, h=None, bs=.0006, dirt=.35, low=True, fade=.25):
+        c = n.mix(fade, c, n.mix(n.ramp(big, .35, .65), (.72, .72, .72), (1.2, 1.18, 1.12)), "MULTIPLY"); c = n.mix(n.ramp(cav, 0, 1, .55, 0), c, (.10, .09, .07), "MULTIPLY"); d = n.math("MULTIPLY", n.ramp(grit, .48, .72), dirt)
+        if low: d = n.math("MAXIMUM", d, n.math("MULTIPLY", n.ramp(z, .5, .02, 0, .8), n.ramp(grit, .30, .62)))
+        c = n.mix(d, c, dust); c = n.mix(n.ramp(fine, .3, .7, 0, .22), c, (.45, .45, .45), "MULTIPLY"); return c, rough, 0., h if h is not None else fine, bs
+    def grid(p, w, a, b=.06):  # guhit bawat w metro
+        q = n.math("FRACT", n.math("DIVIDE", p, w)); return n.ramp(q, a, a + b)
+    if name == "camo":
+        c = n.box(f"/tmp/camo_{'a' if team == 'alpha' else 'b'}.png", .95 if team == "alpha" else .85); rip = n.math("ADD", n.math("MULTIPLY", n.math("ADD", grid(x, .0062, .86), grid(z, .0062, .86)), .5), n.math("MULTIPLY", fine, .7)); return fabric(c, .9, rip, .00035)
+    if name in ("molle", "molle_b", "strap", "strap_b", "strap_o", "nylon_dark", "headset"):
+        base = dict(molle=L(96, 92, 66), molle_b=L(46, 45, 44), strap=L(84, 80, 56), strap_b=L(36, 35, 34), strap_o=L(176, 66, 22), nylon_dark=L(34, 34, 33), headset=L(78, 80, 60) if team == "alpha" else L(52, 50, 46))[name]; weave = n.math("MULTIPLY", n.noise(1500, 1), .5); h = weave
+        if name.startswith("molle"):
+            q = n.math("FRACT", n.math("DIVIDE", n.math("ADD", z, .012), .0385)); band = n.math("MULTIPLY", n.ramp(q, .02, .07), n.ramp(q, .66, .61)); st = n.math("ABSOLUTE", n.math("SUBTRACT", n.math("FRACT", n.math("DIVIDE", x, .038)), .5)); tack = n.ramp(st, .485, .46); h = n.math("ADD", n.math("MULTIPLY", band, n.math("ADD", n.math("MULTIPLY", tack, .7), .9)), n.math("MULTIPLY", weave, .35)); c = n.mix(n.math("MULTIPLY", band, .28), base, (1.5, 1.45, 1.35), "MULTIPLY"); c = n.mix(n.math("MULTIPLY", n.math("SUBTRACT", 1., tack), n.math("MULTIPLY", band, .5)), c, (.35, .35, .35), "MULTIPLY"); return fabric(c, .86, h, .0016, .30, False)
+        if name.startswith("strap"): h = n.math("ADD", weave, n.math("MULTIPLY", grid(n.math("ADD", x, z), .0022, .5, .3), .4))
+        if name == "headset": return n.mix(n.math("MULTIPLY", n.edge(), .5), base, L(120, 114, 96)), n.ramp(grit, .3, .7, .55, .75), 0., grit, .0002
+        return fabric(n.mix(n.math("MULTIPLY", n.edge(), .35), base, L(150, 140, 118)), .84, h, .0005, .25, False)
+    if name in ("cover", "cover_b"): return fabric(n.box("/tmp/camo_a.png", .8), .9, n.math("ADD", n.math("MULTIPLY", n.noise(26, 3), 6.), fine), .0009, .25, False)
+    if name in ("gaiter", "shemagh"):
+        if name == "gaiter": return fabric(L(88, 84, 62), .95, n.math("ADD", grid(z, .003, .5, .3), fine), .0005, .2, False)
+        ck = n.math("MULTIPLY", grid(n.math("ADD", x, n.math("MULTIPLY", z, .35)), .021, .55, .05), grid(n.math("SUBTRACT", z, n.math("MULTIPLY", x, .35)), .021, .55, .05)); return fabric(n.mix(ck, L(150, 128, 94), L(58, 48, 38)), .96, n.math("ADD", n.noise(1100, 1), n.math("MULTIPLY", ck, .4)), .0009, .25, False)
+    if name == "hat": return fabric(n.mix(.35, n.img(glob_hat()), L(150, 126, 92), "MIX"), .92, fine, .0004, .25, False)
+    if name == "glove": pl = n.noise(260, 3); return fabric(n.mix(n.ramp(n.noise(14, 2), .45, .55), L(92, 82, 60) if team == "alpha" else L(48, 46, 43), L(74, 66, 50) if team == "alpha" else L(38, 37, 35)), .78, n.math("ADD", pl, fine), .0007, .45, False)
+    if name == "boot": return fabric(n.mix(n.math("MULTIPLY", n.edge(), .5), L(112, 86, 56), L(170, 146, 110)), .72, n.math("ADD", n.noise(420, 3), n.math("MULTIPLY", n.noise(60, 4), 1.4)), .0011, .5)
+    if name == "lace": return fabric(L(70, 58, 40), .9)
+    if name in ("polymer", "rubber", "metal_k"):
+        c = dict(polymer=L(40, 39, 37), rubber=L(27, 27, 28), metal_k=L(60, 60, 62))[name]; e = n.math("MULTIPLY", n.edge(), n.ramp(grit, .35, .6)); c = n.mix(e, c, L(104, 100, 92) if name != "rubber" else L(66, 62, 56)); c = n.mix(n.math("MULTIPLY", n.ramp(grit, .52, .75), .35 if name != "rubber" else .6), c, dust)
+        return n.mix(n.ramp(cav, 0, 1, .4, 0), c, (.2, .18, .15), "MULTIPLY"), n.ramp(grit, .3, .7, .42 if name != "rubber" else .7, .66 if name != "rubber" else .9), .85 if name == "metal_k" else 0., n.noise(700, 2), .00025
+    if name in ("lens", "lens_b"): return L(16, 18, 22) if name == "lens" else L(30, 20, 12), .06, 0., None, 0
+    if name in ("patch_a", "patch_b"): # guhit-guhit na sagisag
+        q = n.ramp(n.math("FRACT", n.math("DIVIDE", z, .012)), .5, .56); return fabric(n.mix(q, L(60, 84, 60) if name == "patch_a" else L(140, 46, 34), L(150, 146, 120)), .9, q, .0006, .2, False)
+    if name == "eye": return n.img(SKIN + "eyes_brown.png"), .06, 0., None, 0
+    if name == "skin":
+        c = n.img(SKIN + ("skin_young_asian_male.jpg" if team == "alpha" else "skin_middleage_asian_male.jpg")); c = n.mix(1., c, (.80, .72, .66), "MULTIPLY"); b = BODY[0]; e = b.j["eye.R"][0]; ax = n.math("ABSOLUTE", x)
+        # balbas (tuldok) at kilay
+        hair = n.noise(2600, 1); low = n.math("MULTIPLY", n.ramp(z, e.z - .052, e.z - .072), n.ramp(y, .045, .08)); low = n.math("MULTIPLY", low, n.ramp(n.noise(30, 3), .2, .5)); c = n.mix(n.math("MULTIPLY", low, n.ramp(hair, .45, .62, .28, .8)), c, L(50, 40, 34))
+        arc = n.math("ADD", e.z + .0205, n.math("MULTIPLY", n.math("ABSOLUTE", n.math("SUBTRACT", ax, .040)), -.32)); br = n.math("MULTIPLY", n.ramp(n.math("ABSOLUTE", n.math("SUBTRACT", z, arc)), .0062, .0015), n.math("MULTIPLY", n.ramp(ax, .012, .018), n.ramp(ax, .062, .050))); c = n.mix(n.math("MULTIPLY", br, n.ramp(n.noise(1500, 2), .35, .55, .35, .95)), c, L(26, 20, 17))
+        c = n.mix(n.ramp(n.noise(60, 4), .4, .7, 0, .18), c, L(150, 82, 66)); c = n.mix(n.ramp(n.ao(.03), .3, .95, .55, 0), c, (.42, .24, .18), "MULTIPLY"); c = n.mix(n.math("MULTIPLY", n.ramp(grit, .56, .78), .35), c, L(96, 78, 60)); return c, n.ramp(n.noise(90, 5), .3, .7, .38, .62), 0., n.math("ADD", n.noise(900, 3), n.math("MULTIPLY", n.noise(240, 3), .8)), .0005
+    raise SystemExit(name)
+def glob_hat(): import glob; return sorted(glob.glob(SRC + "/polyhaven-models-*/fishermans_hat/1k/textures/*diff*"))[0]
+BODY = []
+def bake_maps(hi, low, res, name, defs, ext=.006, final=None):
+    """Isa-isang channel sa pamamagitan ng Emission; normal mula sa Principled."""
+    S = bpy.context.scene; S.render.engine = "CYCLES"; S.cycles.device = "CPU"; S.render.bake.use_selected_to_active = True; S.render.bake.cage_extrusion = ext; S.render.bake.max_ray_distance = ext * 2.2; S.render.bake.margin = 6; S.cycles.use_adaptive_sampling = False; img = bpy.data.images.new("b", res, res, float_buffer=True); lm = low.data.materials[0]; lm.use_nodes = True; t = lm.node_tree.nodes.new("ShaderNodeTexImage"); t.image = img; lm.node_tree.nodes.active = t; R = {}
+    def wire(ch):
+        for m, (c, r, me, h, bs) in defs.items():
+            nt = mat(m).node_tree; o = next(q for q in nt.nodes if q.type == "OUTPUT_MATERIAL").inputs[0]
+            if ch == "n":
+                b = nt.nodes.new("ShaderNodeBsdfPrincipled"); nt.links.new(b.outputs[0], o)
+                if h is not None: u = nt.nodes.new("ShaderNodeBump"); u.inputs["Distance"].default_value = bs; u.inputs["Strength"].default_value = 1; nt.links.new(h, u.inputs["Height"]); nt.links.new(u.outputs[0], b.inputs["Normal"])
+            else:
+                e = nt.nodes.new("ShaderNodeEmission"); v = dict(c=c, r=r, m=me)[ch]; nt.links.new(e.outputs[0], o)
+                if hasattr(v, "links"): nt.links.new(v, e.inputs[0])
+                else: e.inputs[0].default_value = (*v, 1) if isinstance(v, tuple) else (v, v, v, 1)
+    bpy.ops.object.select_all(action="DESELECT"); hi.select_set(True); low.select_set(True); bpy.context.view_layer.objects.active = low
+    for ch, spp, ty in (("c", 6, "EMIT"), ("r", 4, "EMIT"), ("m", 1, "EMIT"), ("n", 6, "NORMAL"), ("ao", 20, "AO")):
+        t0 = time.time(); ch != "ao" and wire(ch); S.cycles.samples = spp; S.render.bake.use_clear = True
+        if ch == "ao" and not S.world: S.world = bpy.data.worlds.new("w")
+        if ch == "ao": S.world.light_settings.distance = .25
+        bpy.ops.object.bake(type=ty); a = np.empty(res * res * 4, np.float32); img.pixels.foreach_get(a); R[ch] = a.reshape(res, res, 4)[::-1, :, :3].astype(np.float16); del a; print("  bake", name, ch, round(time.time() - t0), "s", flush=True)
+    lm.node_tree.nodes.remove(t); bpy.data.images.remove(img); fill_and_save(R, name, res)
+def fill_and_save(R, name, res, ns=1.):
+    """Punan ang mga pixel na walang laman mula sa pinakamalapit na katabi, tapos i-save ang tatlong mapa."""
+    from scipy.ndimage import distance_transform_edt as edt; bad = (R["c"].max(-1) <= 0) | (R["n"].max(-1) <= 0); ix = edt(bad, return_distances=False, return_indices=True)
+    for k in R: R[k] = R[k][ix[0], ix[1]]
+    del ix, bad; T = ROOT + "/assets/textures/"; w = lambda f, a, q, sub=0x221111: cv2.imwrite(T + f, (np.clip(a, 0, 1)[..., ::-1] * 255 + .5).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, q, cv2.IMWRITE_JPEG_SAMPLING_FACTOR, sub]); F = lambda k: R[k].astype(np.float32)
+    c = np.clip(F("c"), 0, 1); c = np.where(c < .0031308, c * 12.92, 1.055 * np.maximum(c, 1e-6) ** (1 / 2.4) - .055); w(f"{name}_c.jpg", c, 91); del c; w(f"{name}_n.jpg", F("n"), 88, 0x111111); o = np.dstack([cv2.GaussianBlur(F("ao")[..., 0], (0, 0), 1.2), F("r")[..., 0], F("m")[..., 0]]); w(f"{name}_orm.jpg", cv2.resize(o, (res // 2, res // 2), interpolation=cv2.INTER_AREA), 88)
+def unwrap(o, boost=None, margin=.0016):
+    """Isang atlas; boost = {material: laki}"""
+    while o.data.uv_layers: o.data.uv_layers.remove(o.data.uv_layers[0])
+    o.data.uv_layers.new(name="UVMap"); bpy.ops.object.select_all(action="DESELECT"); o.select_set(True); bpy.context.view_layer.objects.active = o; bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=0, area_weight=.4, scale_to_bounds=False); bpy.ops.object.mode_set(mode="OBJECT")
+    uv = o.data.uv_layers[0].data; names = [m.name for m in o.data.materials]
+    for p in o.data.polygons:
+        k = (boost or {}).get(names[p.material_index], 1)
+        if k != 1:
+            for i in p.loop_indices: uv[i].uv = uv[i].uv * k
+    bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.uv.select_all(action="SELECT"); bpy.ops.uv.pack_islands(rotate=True, margin=margin, scale=True); bpy.ops.object.mode_set(mode="OBJECT")
+def dup(o): q = o.copy(); q.data = o.data.copy(); bpy.context.scene.collection.objects.link(q); return q
+def weights(low, b, B):
+    """Damit at bota: weights ng MakeHuman mula sa pinakamalapit na balat; gamit: isang buto."""
+    sk = b.skin; T = bvh(sk); gi = {g.index: g.name for g in sk.vertex_groups}; vw = [[(gi[g.group], g.weight) for g in v.groups] for v in sk.data.vertices]; return T, vw
+def build(team, res=4096):
+    t0 = time.time(); reset(); subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "camo.py")], check=True); b = Body(); BODY[:] = [b]; B = bones16(b.j); cloth = uniform(b); parts = boots(b) + gloves(b) + vest(b, cloth, team) + headgear(b, cloth, team); cloth["bone"] = "@cloth"; print("mga bahagi", len(parts), round(time.time() - t0), "s", flush=True)
+    ez = b.j["eye.R"][0].z; nz = b.j["neck01"][0].z; sk0 = dup(b.skin); hd = b.skin; full = sk0; bm = bmesh.new(); bm.from_mesh(hd.data); bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < nz - .06 or abs(v.co.x) > .2 or v.co.z > ez + (.056 if team == "alpha" else .060)], context="VERTS"); bm.to_mesh(hd.data); bm.free(); hd["bone"] = "@head"; [bone(e, "head") for e in b.eyes]; parts += [hd, cloth, *b.eyes]
+    # weights mula sa buong katawan
+    T = bvh(full); gi = {g.index: g.name for g in full.vertex_groups}; me = full.data
+    def skinw(p):
+        q = T.find_nearest(p); f = me.polygons[q[2]]; W = {}; tot = 0
+        for i in f.vertices:
+            k = 1 / (1e-4 + (me.vertices[i].co - q[0]).length); tot += k
+            for g in me.vertices[i].groups:
+                for n16, r in bone16(gi[g.group]): W[n16] = W.get(n16, 0) + g.weight * k * r
+        return {a: x / tot for a, x in W.items()}
+    lows = []; BUD = dict(camo=8500, skin=4600, boot=900, glove=1300, shemagh=2200, gaiter=600, hat=3200, cover=1100, molle=420, molle_b=420)
     for o in parts:
-        gs = {b: o.vertex_groups.new(name=b) for b in BONES}; b = o.get("bone")
-        if b: gs[b].add(range(len(o.data.vertices)), 1, "REPLACE"); continue
-        for v in o.data.vertices:
-            ws = []
-            for n, (a, e) in seg.items():
-                if n[-2:] in ("_r", "_l") and v.co.x * (1 if n[-1] == "r" else -1) < -.02: continue
-                if n.startswith(("foot", "hand", "head")): continue
-                ab = e - a; t = max(0, min(1, (v.co - a).dot(ab) / ab.length_squared)); d = (v.co - (a + ab * t)).length; rad = dict(pelvis=.1, spine=.1, chest=.12, thigh=.08, shin=.06, arm=.055, fore=.045)[n.split("_")[0]]
-                ws.append((max(d - rad * .7, .004) ** -2.6, n))
-            ws = sorted(ws, reverse=True)[:4]; T = sum(w for w, _ in ws)
-            for w, n in ws: gs[n].add([v.index], w / T, "REPLACE")
-    body = join(parts, "soldier"); bm = bmesh.new(); bm.from_mesh(body.data); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(body.data); bm.free(); arm = bpy.data.armatures.new("rig"); rig = bpy.data.objects.new("rig", arm); bpy.context.scene.collection.objects.link(rig)
-    bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode="EDIT")
-    for n, (a, e, p) in BONES.items():
-        eb = arm.edit_bones.new(n); eb.head, eb.tail = a, e
-        if p: eb.parent = arm.edit_bones[p]
-    bpy.ops.object.mode_set(mode="OBJECT"); body.parent = rig; md = body.modifiers.new("arm", "ARMATURE"); md.object = rig
-    print(team, sum(len(p.vertices) - 2 for p in body.data.polygons), "tris"); return rig, body
-
-def fp_hands():
-    out = []
-    def hand(name, fn, wrist, elbow, mir=1):
-        bm = bmesh.new(); fn(bm); w, e = V(wrist), V(elbow); d = (e - w).normalized(); chain(bm, [(w - d * .015, .03), (w + d * .035, .031)])
-        g = fuse(bm, name, "leather", .0034, 3, 9000)
-        bm = bmesh.new(); chain(bm, [(w + d * .03, .034), (w + d * .1, .042), (w.lerp(e, .7), .05), (e, .054)]); sl = folds(fuse(bm, name + "_s", "camo", .0055, 5, 5200), .0075, [(tuple(w.lerp(e, .25)), .07), (tuple(w.lerp(e, .8)), .1)], 1.7)
-        cu = cyl(w + d * .022, w + d * .05, .0365, "nylon_dark", seg=24, bevel=.005); o = join([g, sl, cu], name); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free()
-        if mir < 0:
-            bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.scale(bm, vec=(-1, 1, 1), verts=bm.verts); bmesh.ops.reverse_faces(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free()
-        bake_vertex_ao([o], .03, 24, .45); out.append(o)
-    def wrap(index_on_trigger):
-        def f(bm):
-            chain(bm, [((.031, -.006, .03), .0175), ((.033, -.004, -.03), .0165)]); chain(bm, [((.024, -.03, .028), .0195), ((.026, -.03, -.028), .018)]); chain(bm, [((.012, -.045, .02), .0205), ((.014, -.045, -.022), .019)]); chain(bm, [((.02, -.035, 0), .027), ((.022, -.07, -.015), .028)])
-            for k, z in enumerate((.031, .011, -.009, -.028)):
-                r = .0098 - .0006 * k
-                if k == 0 and index_on_trigger: chain(bm, [((.036, .004, .034), .0105), ((.03, .036, .046), .0098), ((.013, .053, .048), .0088), ((.004, .05, .047), .008)]); continue
-                chain(bm, [((.037, .004, z), r + .001), ((.032, .032, z - .001), r), ((.008, .0425, z - .003), r - .0006), ((-.017, .034, z - .004), r - .0012), ((-.021, .018, z - .004), r - .0016)])
-            chain(bm, [((.008, -.042, .022), .0165), ((-.018, -.03, .036), .0128), ((-.026, -.002, .036), .011), ((-.025, .018, .033), .0095)])
-        return f
-    def cup(bm):
-        chain(bm, [((-.012, .034, -.045), .017), ((-.012, -.034, -.045), .018)]); chain(bm, [((.012, .034, -.045), .0145), ((.012, -.032, -.045), .0145)]); chain(bm, [((-.022, .012, -.046), .019), ((-.024, -.05, -.056), .026)])
-        for k, y in enumerate((.034, .0135, -.0065, -.0255)): r = .0099 - .0005 * k; chain(bm, [((.016, y, -.045), r + .0014), ((.037, y + .003, -.031), r), ((.0425, y + .004, -.004), r - .0006), ((.034, y + .004, .016), r - .0014)])
-        chain(bm, [((-.026, -.022, -.044), .0165), ((-.0425, .002, -.024), .0125), ((-.042, .024, .0), .0108), ((-.036, .036, .013), .0092)])
-    hand("hand_r", wrap(True), (.026, -.09, -.02), (.1, -.36, -.13)); hand("hand_l_grip", wrap(False), (.026, -.09, -.02), (.13, -.36, -.16), -1); hand("hand_l_cup", cup, (-.034, -.082, -.066), (-.15, -.36, -.2)); return out
+        if not o.vertex_groups or o["bone"][:1] != "@": o.vertex_groups.clear()
+        l = dup(o); n = o.data.materials[0].name; t = sum(len(p.vertices) - 2 for p in l.data.polygons); big = o is cloth; decimate(l, (BUD["camo"] if big else 260) if n == "camo" else BUD.get(n, 9999) if n not in ("molle", "molle_b") else max(90, int(t * .55)) if n not in BUD else max(80, int(t * .38))) if n in BUD else decimate(l, max(30, int(t * .42))); bn = o["bone"]; l.vertex_groups.clear(); G = {k: l.vertex_groups.new(name=k) for k in B}
+        if bn[:1] != "@": G[bn].add(range(len(l.data.vertices)), 1, "REPLACE")
+        else:
+            for v in l.data.vertices:
+                W = skinw(v.co)
+                if bn == "@leg": W = {k: x for k, x in W.items() if k[:4] in ("shin", "foot")}
+                if bn in ("@head", "@neck"): W = {k: x for k, x in W.items() if k in ("head", "chest")}
+                if bn == "@cloth": W = {k: x for k, x in W.items() if k != "head"}
+                W = sorted(W.items(), key=lambda q: -q[1])[:4] or [("chest", 1.)]; s = sum(x for _, x in W) or 1
+                for k, x in W: G[k].add([v.index], x / s, "REPLACE")
+        lows.append(l)
+    bpy.data.objects.remove(full); hi = join(parts, "hi"); low = join(lows, "soldier"); hi.modifiers.clear(); low.modifiers.clear()
+    bm = bmesh.new(); bm.from_mesh(low.data); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(low.data); bm.free(); print(team, "low", len(low.data.polygons), "hi", len(hi.data.polygons), flush=True)
+    unwrap(low, dict(skin=1.7, eye=1.5, lens=1.3, lens_b=1.3, glove=1.15)); hi_m = [m.name for m in hi.data.materials]; defs = {n: define(n, team) for n in hi_m}
+    low.data.materials.clear(); low.data.materials.append(mat(f"soldier_{team}")); [setattr(p, "material_index", 0) for p in low.data.polygons]; shade(low, 180); R = bake_maps(hi, low, res, f"soldier_{team}", defs)
+    bpy.data.objects.remove(hi); arm = bpy.data.armatures.new("rig"); rig = bpy.data.objects.new("rig", arm); bpy.context.scene.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode="EDIT")
+    for n, (a, e, p) in B.items(): eb = arm.edit_bones.new(n); eb.head, eb.tail = a, e; p and setattr(eb, "parent", arm.edit_bones[p])
+    bpy.ops.object.mode_set(mode="OBJECT"); low.parent = rig; md = low.modifiers.new("arm", "ARMATURE"); md.object = rig; export(f"{MODELS}/soldier_{team}.glb", [rig, low], export_apply=False)
+    # para sa soldiers.rs: direksyon ng mga daliri at palad sa rest pose (Bevy axes)
+    q = lambda v: (round(v.x, 4), round(v.z, 4), round(-v.y, 4))
+    for L in "RL": w, a, e = b.j[f"wrist.{L}"][0], b.j[f"finger3-1.{L}"][0], b.j[f"finger2-1.{L}"][0] - b.j[f"finger5-1.{L}"][0]; print("KAMAY", L, "daliri", q((a - w).normalized()), "hintuturo-hinliliit", q(e.normalized()), "likod", q(b.back(L)), "haba", round((a - w).length, 4))
+    print("tapos", team, round(time.time() - t0), "s", flush=True); return low
 if __name__ == "__main__":
-    for t in ("alpha", "bravo"): reset(); r, b = soldier(t); export(f"{MODELS}/soldier_{t}.glb", [r, b], export_apply=False)
-    reset(); export(f"{MODELS}/hands.glb", fp_hands())
+    a = [x for x in sys.argv[1:] if not x.isdigit()] or ["alpha", "bravo"]; r = [int(x) for x in sys.argv[1:] if x.isdigit()] or [4096]
+    for t in a: build(t, r[0])

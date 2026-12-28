@@ -1,10 +1,12 @@
 //! `--nettest`: tunay na client at server sa magkabilang dulo ng sinasadyang masamang koneksyon. Walang window.
 use crate::session::{Eye, GameMsg, Join, Notice, Session, Wish, connect, predict, receive};
+use crate::demo::drive;
 use crate::{Screen, settings::Settings};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use rand::Rng;
 use shared::net::*;
+use shared::World;
 use shared::*;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::{Arc, atomic::AtomicBool};
@@ -47,18 +49,28 @@ fn proxy(server: SocketAddr, ms: u64, jitter: u64, loss: f64) -> SocketAddr {
 pub fn ticket(hex: String) {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, StatesPlugin)).init_state::<Screen>().insert_resource(Settings::default()).init_resource::<Notice>().init_resource::<Wish>().init_resource::<Eye>().add_message::<GameMsg>();
-    app.insert_resource(connect(Join::Ticket(hex)).expect("ticket")).add_systems(Update, (receive, predict).chain());
+    app.insert_resource(connect(Join::Ticket(hex), Arc::new(World::isla())).expect("ticket")).add_systems(Update, (receive, predict).chain());
     let start = Instant::now();
+    let mut brain = None;
     let mut playing = false;
-    while start.elapsed() < Duration::from_secs(100) {
+    while start.elapsed() < Duration::from_secs(900) {
         app.update();
+        app.world_mut().resource_scope(|w, mut wish: Mut<Wish>| {
+            if let Some(mut s) = w.get_resource_mut::<Session>() {
+                drive(&mut s, &mut brain, &mut wish);
+            }
+        });
         let Some(s) = app.world().get_resource::<Session>() else {
             println!("hindi nakapasok: {}", app.world().resource::<Notice>().0);
             return;
         };
-        playing |= s.phase == Phase::Playing && s.left > 0 && s.goal > 0;
+        playing |= s.phase == Phase::Playing;
         if let (Phase::Ended(w), true) = (s.phase, playing) {
-            println!("pumasok bilang {} sa {}; tapos ang match, panalo: {w:?}", s.name(s.id.unwrap_or(0)), s.server);
+            println!("pumasok bilang {} sa {}; tapos ang laban, panalo: {w:?}, resulta: {:?}", s.name(s.id.unwrap_or(0)), s.server, s.result);
+            return;
+        }
+        if playing && s.me.is_none() && std::env::var("KMP_LEAVE").is_ok() {
+            println!("natalo at umalis: {:?}", s.result);
             return;
         }
         std::thread::sleep(Duration::from_millis(16));
@@ -69,38 +81,25 @@ pub fn run() {
     println!("{:<26}{:>9}{:>9}{:>13}{:>12}{:>16}{:>8}", "koneksyon", "ping", "loss", "corrections", "pinakamali", "srv/kita/putok", "kills");
     for (name, ms, jit, loss) in [("LAN", 0, 0, 0.0), ("100 ms, 2% loss", 48, 4, 0.02), ("200 ms, 5% loss", 95, 10, 0.05)] {
         let (tx, rx) = std::sync::mpsc::channel();
-        let cfg = game_server::Config { bind: ([127, 0, 0, 1], 0).into(), fill: 10, skill: 0.0, goal: 9999, ..Default::default() };
+        let cfg = game_server::Config { bind: ([127, 0, 0, 1], 0).into(), fill: 40, skill: 0.0, lobby: 2.0, ..Default::default() };
         std::thread::spawn(move || game_server::run(cfg, Arc::new(AtomicBool::new(false)), move |a| { tx.send(a).ok(); }));
         let addr = proxy(rx.recv().unwrap(), ms, jit, loss);
 
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin)).init_state::<Screen>().insert_resource(Settings::default()).init_resource::<Notice>().init_resource::<Wish>().init_resource::<Eye>().add_message::<GameMsg>();
-        app.insert_resource(connect(Join::Direct(addr.to_string())).unwrap()).add_systems(Update, (receive, predict).chain());
+        app.insert_resource(connect(Join::Direct(addr.to_string()), Arc::new(World::isla())).unwrap()).add_systems(Update, (receive, predict).chain());
         let start = Instant::now();
         let (mut worst, mut seen, mut shots, mut hits, mut kills, mut ping, mut lost) = (0f32, 0u32, 0, 0, 0, 0u32, 0f64);
         let mut last: Option<Vec3> = None;
-        let mut frame = 0u32;
-        while start.elapsed() < Duration::from_secs(75) {
+        let mut brain = None;
+        let mut trace = 0;
+        while start.elapsed() < Duration::from_secs(180) {
             let t = Instant::now();
-            frame += 1;
-            // takbo, talon at tutok sa kalabang nakikita
-            let aim = app.world().get_resource::<Session>().and_then(|s| {
-                let me = s.me?;
-                let live = s.remotes.iter().filter(|(id, _)| s.roster.get(id).is_some_and(|p| p.team != s.team())).filter_map(|(_, r)| r.now).filter(|v| v.flags & F_ALIVE != 0 && v.flags & F_SHIELD == 0);
-                let p = live.map(|v| v.pos + Vec3::Y * 1.15).filter(|p| s.world.0.line_of_sight(me.eye(), *p)).min_by(|a, b| a.distance(me.pos).total_cmp(&b.distance(me.pos)));
-                Some((me, p))
-            });
-            let mut w = app.world_mut().resource_mut::<Wish>();
-            w.buttons = btn::FWD | if frame % 200 < 100 { btn::LEFT } else { btn::RIGHT } | if frame % 90 < 4 { btn::JUMP } else { 0 };
-            match aim {
-                Some((me, Some(p))) => {
-                    let d = p - me.eye();
-                    w.yaw = (-d.x).atan2(-d.z) - me.punch[1];
-                    w.pitch = (d.y / d.length()).asin() - me.punch[0];
-                    w.buttons = btn::FIRE | btn::CROUCH | if frame % 200 < 100 { btn::LEFT } else { btn::RIGHT };
+            app.world_mut().resource_scope(|w, mut wish: Mut<Wish>| {
+                if let Some(mut s) = w.get_resource_mut::<Session>() {
+                    drive(&mut s, &mut brain, &mut wish);
                 }
-                _ => w.yaw += 0.012,
-            }
+            });
             app.update();
             let msgs: Vec<_> = app.world_mut().resource_mut::<Messages<GameMsg>>().drain().collect();
             for m in msgs {
@@ -109,10 +108,8 @@ pub fn run() {
                         shots += 1;
                         // tumama ba ayon sa nakikita ng player?
                         if let Some(s) = app.world().get_resource::<Session>() {
-                            let wall = s.world.0.raycast(origin, dir, 200.0, true).map_or(200.0, |h| h.t);
-                            let see = s.remotes.iter().filter(|(id, _)| s.roster.get(id).is_some_and(|p| p.team != s.team())).filter_map(|(_, r)| r.now)
-                                .filter(|v| v.flags & F_ALIVE != 0 && v.flags & F_SHIELD == 0)
-                                .any(|v| hit_player(origin, dir, &Pose { pos: v.pos, yaw: v.yaw, crouch: v.crouch }).is_some_and(|h| h.0 < wall));
+                            let wall = s.world.raycast(origin, dir, 200.0, true).map_or(200.0, |h| h.t);
+                            let see = s.remotes.iter().filter(|(id, _)| !s.mate(**id) && Some(**id) != s.id).filter_map(|(_, r)| r.now).filter(|v| v.flags & F_ALIVE != 0).any(|v| hit_player(origin, dir, &Pose { pos: v.pos, yaw: v.yaw, crouch: v.crouch, prone: v.prone, tail: 0.0 }).is_some_and(|h| h.0 < wall));
                             seen += see as u32;
                         }
                     }
@@ -122,17 +119,101 @@ pub fn run() {
                 }
             }
             let Some(s) = app.world().get_resource::<Session>() else { println!("{name}: naputol"); break };
+            if std::env::var("KMP_TRACE").is_ok() && start.elapsed().as_millis() / 1000 != trace {
+                trace = start.elapsed().as_millis() / 1000;
+                println!("{trace:>4}s {:?} me {:?} hp {} buhay {} remotes {} loot {} watch {:?} tick {:.0}", s.phase, s.me.map(|m| (m.mode, m.pos.round(), m.weapon())), s.hp, s.alive, s.remotes.len(), s.loot.len(), s.watch, s.now());
+            }
             ping = ping.max(s.ping());
             lost = lost.max(s.loss());
             let eye = app.world().resource::<Eye>().pos;
             // talon ng camera na higit sa kayang galaw ng isang frame
-            if let (Some(l), true) = (last, s.me.is_some()) {
+            if let (Some(l), true) = (last, s.me.is_some_and(|m| m.mode == Mode::Walk)) {
                 worst = worst.max((eye.distance(l) - 0.17).max(0.0));
             }
-            last = s.me.map(|_| eye);
+            last = s.me.filter(|m| m.mode == Mode::Walk).map(|_| eye);
             std::thread::sleep(Duration::from_micros(16_600).saturating_sub(t.elapsed()));
         }
         let c = app.world().get_resource::<Session>().map_or(0, |s| s.corrections);
         println!("{name:<26}{:>6} ms{:>8.1}%{c:>13}{:>9.1} cm{:>16}{kills:>8}", ping, lost * 100.0, worst * 100.0, format!("{hits}/{seen}/{shots}"));
     }
+}
+
+/// `--nettest-ride`: driver at pasahero sa iisang jeep, bawat isa ay may 100 ms na ping at 2% loss.
+pub fn ride() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let cfg = game_server::Config { bind: ([127, 0, 0, 1], 0).into(), fill: 14, skill: 0.0, lobby: 2.0, squad: 4, ..Default::default() };
+    game_server::NEAR_CAR.store(true, std::sync::atomic::Ordering::Relaxed);
+    game_server::GOD.store(true, std::sync::atomic::Ordering::Relaxed);
+    std::thread::spawn(move || game_server::run(cfg, Arc::new(AtomicBool::new(false)), move |a| { tx.send(a).ok(); }));
+    let addr = rx.recv().unwrap();
+    let mut apps: Vec<App> = (0..2).map(|_| {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin)).init_state::<Screen>().insert_resource(Settings::default()).init_resource::<Notice>().init_resource::<Wish>().init_resource::<Eye>().add_message::<GameMsg>();
+        app.insert_resource(connect(Join::Direct(proxy(addr, 48, 4, 0.02).to_string()), Arc::new(World::isla())).unwrap()).add_systems(Update, (receive, predict).chain());
+        app
+    }).collect();
+    let start = Instant::now();
+    let (mut go, mut far, mut top) = (None::<Instant>, [0f32; 2], 0f32);
+    let mut jump = [(0f32, 0u32); 2];
+    let mut last: [Option<Car>; 2] = [None; 2];
+    let (mut voice, mut sent, mut revs, mut horns) = (0u32, 0u16, 0, 0);
+    while start.elapsed() < Duration::from_secs(75) {
+        let t = Instant::now();
+        let since = go.map_or(0.0, |g| g.elapsed().as_secs_f32());
+        for (k, app) in apps.iter_mut().enumerate() {
+            app.world_mut().resource_scope(|w, mut wish: Mut<Wish>| {
+                let Some(mut s) = w.get_resource_mut::<Session>() else { return };
+                let Some(me) = s.me else { return };
+                if s.phase == Phase::Lobby { return }
+                if me.mode == Mode::Walk && go.is_none() {
+                    if let Some((id, _)) = s.cars.iter().map(|c| (*c.0, c.1.now.pos.distance(me.pos))).min_by(|a, b| a.1.total_cmp(&b.1)) {
+                        s.send(ClientMsg::Board(id));
+                    }
+                }
+                wish.buttons = 0;
+                if me.car.is_some() && since > 1.0 {
+                    let x = since % 14.0;
+                    wish.buttons = if x < 7.0 { btn::FWD } else if x < 9.0 { btn::FWD | btn::LEFT } else if x < 11.0 { btn::FWD | btn::RIGHT } else if x < 12.5 { btn::JUMP } else { btn::AIM };
+                    if x > 5.0 && x < 5.2 { wish.buttons |= btn::FIRE }
+                }
+                if k == 0 && since > 1.0 && sent < 2000 {
+                    sent += 1;
+                    s.send_fast(ClientMsg::Voice { seq: sent, data: vec![7; 60] });
+                }
+            });
+            app.update();
+            let msgs: Vec<_> = app.world_mut().resource_mut::<Messages<GameMsg>>().drain().collect();
+            if k == 1 {
+                for m in msgs {
+                    match m {
+                        GameMsg::Net(ServerMsg::Voice { .. }) => voice += 1,
+                        GameMsg::Net(ServerMsg::Rev { .. }) => revs += 1,
+                        GameMsg::Net(ServerMsg::Horn { .. }) => horns += 1,
+                        _ => {}
+                    }
+                }
+            }
+            let Some(s) = app.world().get_resource::<Session>() else { println!("naputol"); return };
+            let car = s.me.and_then(|m| m.seat).and_then(|x| s.cars.get(&x.car)).map(|c| c.now);
+            if let (Some(a), Some(b)) = (last[k], car) {
+                // galaw na hindi maipapaliwanag ng bilis
+                let d = (b.pos - a.pos).with_y(0.0).length() - a.speed.abs().max(b.speed.abs()) * 0.040;
+                if d > jump[k].0 { jump[k].0 = d }
+                jump[k].1 += (d > 0.10) as u32;
+                far[k] += b.pos.distance(a.pos);
+                top = top.max(b.speed);
+            }
+            last[k] = car;
+        }
+        if go.is_none() && last.iter().all(|c| c.is_some()) {
+            go = Some(Instant::now());
+        }
+        std::thread::sleep(Duration::from_micros(16_600).saturating_sub(t.elapsed()));
+    }
+    println!("nakasakay {}; top {:.0} km/h", go.is_some(), top * 3.6);
+    for (k, n) in ["driver", "pasahero"].iter().enumerate() {
+        let c = apps[k].world().get_resource::<Session>().map_or(0, |s| s.corrections);
+        println!("{n:<10} {:.0} m, pinakamalaking talon {:.0} cm, talon na higit 10 cm: {}, corrections {c}", far[k], jump[k].0 * 100.0, jump[k].1);
+    }
+    println!("boses: {voice}/{sent} dumating; bomba {revs}, busina {horns}");
 }

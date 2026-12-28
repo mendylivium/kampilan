@@ -1,8 +1,15 @@
-//! `--demo FOLDER`: awtomatikong laro na kumukuha ng screenshots. Pang-test lang; hindi ginagamit ng players.
+//! `--demo FOLDER`: isang bot ang naglalaro sa totoong client at kumukuha ng screenshots. Pang-test; hindi ginagamit ng players.
+//! `--photo FOLDER`: mga larawan ng isla at ng mga tauhan mula sa nakatakdang camera.
+use crate::isla::{Isla, Kits};
+use crate::rig::{Act, PoseIn};
 use crate::session::{Join, Session, Wish, connect};
+use crate::soldiers::{Dummy, spawn_soldier};
+use crate::view::BigMap;
 use crate::{Screen, assets::Library};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use game_server::bot::{Bot, Scene, Seen};
+use game_server::nav::Nav;
 use shared::*;
 
 #[derive(Resource)]
@@ -12,75 +19,117 @@ pub struct Demo {
     pub board: bool,
     pub menu: bool,
     pub connect: Option<String>,
-    t: f32,
     step: usize,
     wait: f32,
     hot: u32,
+    held: f32,
+    brain: Brain,
+    joined: bool,
 }
 impl Demo {
     pub fn new(dir: String, connect: Option<String>) -> Self {
         std::fs::create_dir_all(&dir).ok();
-        Demo { dir, camera: None, board: false, menu: true, connect, t: 0.0, step: 0, wait: 0.0, hot: 0 }
+        Demo { dir, camera: None, board: false, menu: true, connect, step: 0, wait: 0.0, hot: 0, held: 0.0, brain: None, joined: false }
     }
 }
-/// Tumutok sa pinakamalapit na kalabang nakikita, kung meron.
-fn nearest(s: &Session) -> Option<Vec3> {
-    let me = s.me?;
-    s.remotes.iter().filter(|(id, _)| s.roster.get(id).is_some_and(|p| p.team != s.team())).filter_map(|(_, r)| r.now).filter(|v| v.flags & net::F_ALIVE != 0).map(|v| v.pos + Vec3::Y * 1.2).filter(|p| s.world.0.line_of_sight(me.eye(), *p)).min_by(|a, b| a.distance(me.pos).total_cmp(&b.distance(me.pos)))
+pub type Brain = Option<Box<(Bot, Nav)>>;
+/// Ang utak ng bot ang humahawak ng kontrol ng client na ito.
+pub fn drive(s: &mut Session, brain: &mut Brain, wish: &mut Wish) {
+    let w = s.world.clone();
+    let brain = brain.get_or_insert_with(|| {
+        let mut b = Bot::new(0.75);
+        b.reset(&w, &mut rand::rng());
+        if std::env::args().any(|a| a == "--demo") {
+            b.drop_at(w.pois[0].1 + Vec3::new(12.0, 0.0, 22.0));
+        }
+        Box::new((b, Nav::new(&w)))
+    });
+    wish.buttons = 0;
+    let Some(me) = s.me.filter(|_| s.phase != net::Phase::Lobby) else { return };
+    let seen: Vec<Seen> = s.remotes.iter().filter(|(id, _)| Some(**id) != s.id).filter_map(|(id, r)| r.now.map(|v| (*id, v))).filter(|(_, v)| v.flags & net::F_ALIVE != 0)
+        .map(|(id, v)| Seen { id, squad: s.roster.get(&id).map_or(id, |p| p.squad), pos: v.pos, chest: v.pos + Vec3::Y * 1.25, walk: v.flags & (net::F_FALL | net::F_CHUTE) == 0 }).collect();
+    let scene = Scene { others: &seen, world: &w, smokes: &[], zone: s.zone, tick: s.now() };
+    if rand::random::<f32>() < 0.06 {
+        let loot: Vec<Loot> = s.loot.values().copied().collect();
+        brain.0.shop(&me, loot.iter());
+    }
+    let i = brain.0.think(&me, s.id.unwrap_or(0), s.squad(), s.hp as f32, &scene, &mut brain.1, &mut rand::rng());
+    (wish.buttons, wish.yaw, wish.pitch) = (i.buttons, i.yaw, i.pitch);
+    if i.slot != 255 {
+        wish.slot = i.slot;
+    }
+    if let Some(l) = brain.0.pick.take() {
+        s.send(net::ClientMsg::Pick(l));
+    }
 }
-type Shot = (&'static str, f32, Option<(Vec3, Vec3)>, u8, u16, bool);
-const SHOTS: &[Shot] = &[
-    // pangalan, hintay bago kumuha, camera (galing, tingin), slot, buttons, scoreboard
-    ("02_map_labas", 4.0, Some((Vec3::new(-30.0, 6.5, 14.0), Vec3::new(0.0, 1.0, -4.0))), 255, 0, false),
-    ("03_bodega_loob", 0.6, Some((Vec3::new(-9.8, 2.2, 6.6), Vec3::new(3.0, 1.6, -3.5))), 255, 0, false),
-    ("04_hip", 1.0, None, 0, 0, false),
-    ("05_ads", 1.0, None, 255, btn::AIM, false),
-    ("06_fire", 0.7, None, 255, btn::FIRE, false),
-    ("07_reload", 0.75, None, 255, btn::RELOAD, false),
-    ("08_pistol", 1.0, None, 1, 0, false),
-    ("09_bolo", 0.9, None, 2, 0, false),
-    ("10_run", 2.4, None, 0, btn::FWD, false),
-    ("11_run", 2.0, None, 255, btn::FWD | btn::FIRE, false),
-    ("12_board", 1.0, None, 255, 0, true),
+type Cond = fn(&Session, &PlayerSim) -> bool;
+/// Pangalan, kailan kukunan, gaano katagal dapat totoo, at hanggang kailan maghihintay.
+const SHOTS: &[(&str, Cond, f32, f32)] = &[
+    ("02_lobby", |s, m| s.phase == net::Phase::Lobby && m.mode == Mode::Walk, 1.5, 20.0),
+    ("03_eroplano", |_, m| m.mode == Mode::Plane, 3.5, 40.0),
+    ("04_bagsak", |_, m| m.mode == Mode::Fall, 2.6, 60.0),
+    ("05_parachute", |_, m| m.mode == Mode::Chute, 1.6, 60.0),
+    ("06_lupa", |_, m| m.mode == Mode::Walk, 1.5, 60.0),
+    ("07_mapa", |_, m| m.mode == Mode::Walk, 0.3, 20.0),
+    ("08_pulot", |s, m| m.mode == Mode::Walk && s.loot.values().any(|l| net::unpack_pos(l.pos).distance(m.pos) < 2.0), 0.05, 60.0),
+    ("09_baril", |_, m| m.weapon().class() == 0 && m.reload == 0.0 && m.cooldown == 0.0, 0.8, 90.0),
+    ("10_takbo", |_, m| m.weapon().class() == 0 && m.sprint > 0.95, 0.4, 60.0),
+    ("11_reload", |_, m| m.reload > 0.4 && m.weapon().class() == 0 && m.reload < 0.62 * m.weapon().stats().reload, 0.0, 60.0),
+    ("12_tutok", |_, m| m.aim > 0.95 && m.weapon().class() == 0, 0.1, 90.0),
+    ("13_listahan", |_, _| true, 0.2, 9.0),
+    ("14_nood", |s, _| s.me.is_none(), 4.0, 240.0),
+    ("15_resulta", |s, _| matches!(s.phase, net::Phase::Ended(_)), 1.0, 700.0),
 ];
 
-#[allow(clippy::too_many_arguments)]
-pub fn run(mut d: ResMut<Demo>, time: Res<Time>, lib: Res<Library>, mut commands: Commands, mut wish: ResMut<Wish>, session: Option<Res<Session>>, mut next: ResMut<NextState<Screen>>, mut exit: MessageWriter<AppExit>, frames: Res<bevy::diagnostic::FrameCount>, mut cam: Query<&mut Camera, With<crate::view::MainCam>>) {
+pub fn run(
+    mut d: ResMut<Demo>, time: Res<Time>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, mut commands: Commands, mut wish: ResMut<Wish>, session: Option<ResMut<Session>>, mut next: ResMut<NextState<Screen>>, mut exit: MessageWriter<AppExit>, frames: Res<bevy::diagnostic::FrameCount>,
+    mut cam: Query<&mut Camera, With<crate::view::MainCam>>, mut big: ResMut<BigMap>, mut notice: ResMut<crate::session::Notice>,
+) {
     // nag-iisang CPU ang test machine: i-render lang ang mga frame na kukunan
-    let on = d.hot > 0 || (d.step == 0 && !lib.loading() && frames.0 > 60) || std::env::var("SMOOTH").is_ok();
+    let ready = !lib.loading() && kits.ready();
+    let on = d.hot > 0 || (d.step == 0 && ready && frames.0 > 60) || std::env::var("SMOOTH").is_ok();
     if let Ok(mut c) = cam.single_mut() {
         c.is_active = on;
     }
     let dt = time.delta_secs().min(0.2);
-    d.t += dt;
     let shot = |commands: &mut Commands, dir: &str, n: &str| {
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{n}.png")));
     };
     if d.step == 0 {
-        if on { d.hot += 1 }
-        if d.hot > 9 {
-            d.hot = 0;
+        d.hot += on as u32;
+        if d.hot == 2 {
+            // iguhit muli ang menu ngayong bukas na ang camera
+            notice.set_changed();
+        }
+        if d.hot == 34 {
             shot(&mut commands, &d.dir, "01_menu");
+        }
+        if d.hot > 36 {
+            d.hot = 0;
             d.step = 1;
             d.wait = 0.0;
         }
         return;
     }
-    if d.step == 1 {
+    if !d.joined {
         d.wait += dt;
         if d.wait > 0.8 {
-            let j = d.connect.clone().map_or(Join::Practice { bots: 10, skill: 0.3 }, Join::Direct);
-            commands.insert_resource(connect(j).expect("connect"));
+            let j = d.connect.clone().map_or(Join::Practice { bots: 40, skill: 0.4, squad: crate::knob("SQUAD", 1.0) as usize, lobby: 9.0 }, Join::Direct);
+            commands.insert_resource(connect(j, isla.0.clone()).expect("connect"));
             next.set(Screen::Playing);
             d.menu = false;
-            d.step = 2;
+            d.joined = true;
             d.wait = 0.0;
         }
         return;
     }
-    let Some(s) = session else { return };
-    let i = d.step - 2;
-    let Some(&(name, hold, cam, slot, buttons, board)) = SHOTS.get(i) else {
+    let Some(mut s) = session else { return };
+    let d = &mut *d;
+    drive(&mut s, &mut d.brain, &mut wish);
+    // huminto muna ang server habang iginuguhit ang larawan, dahil segundo ang bawat frame sa CPU
+    game_server::PAUSE.store(d.hot > 0, std::sync::atomic::Ordering::Relaxed);
+    let i = d.step - 1;
+    let Some(&(name, cond, hold, limit)) = SHOTS.get(i) else {
         d.wait += dt;
         if d.wait > 2.0 {
             println!("demo tapos: corrections {} ping {} ms", s.corrections, s.ping());
@@ -88,37 +137,141 @@ pub fn run(mut d: ResMut<Demo>, time: Res<Time>, lib: Res<Library>, mut commands
         }
         return;
     };
-    d.camera = cam.map(|(a, b)| Transform::from_translation(a).looking_at(b, Vec3::Y));
-    d.board = board;
-    if d.wait == 0.0 && slot < 4 {
-        wish.slot = slot;
-    }
-    wish.buttons = buttons;
-    if cam.is_none() {
-        if s.me.is_none() {
-            return; // hintayin ang respawn
-        }
-        if let (Some(p), Some(me)) = (nearest(&s), s.me) {
-            let v = p - me.eye();
-            wish.yaw = (-v.x).atan2(-v.z);
-            wish.pitch = (v.y / v.length()).asin();
-        }
-    }
+    game_server::GOD.store(i < 12, std::sync::atomic::Ordering::Relaxed);
+    let me = s.me.unwrap_or(PlayerSim::spawn(Vec3::ZERO, Vec3::ZERO, Mode::Walk));
+    let ok = cond(&s, &me);
     d.wait += dt;
-    if d.wait > hold {
+    d.held = if ok || d.hot > 0 { d.held + dt } else { 0.0 };
+    d.board = name == "13_listahan";
+    big.0 = name == "07_mapa" && d.hot > 0;
+    if (d.held > hold && ok) || d.hot > 0 {
         d.hot += 1;
+        game_server::PAUSE.store(true, std::sync::atomic::Ordering::Relaxed);
         if d.hot == 4 {
             shot(&mut commands, &d.dir, name);
+            println!("{name}: pos {:.0} baril {:?} buhay {}", me.pos, me.weapon(), s.alive);
         }
         if d.hot > 5 {
-            d.hot = 0;
+            (d.hot, d.held, d.wait) = (0, 0.0, 0.0);
             d.step += 1;
-            d.wait = 0.0;
         }
+    } else if d.wait > limit {
+        println!("{name}: hindi nangyari");
+        (d.held, d.wait) = (0.0, 0.0);
+        d.step += 1;
     }
 }
 
-/// `--photo FOLDER [--only a,b]`: mga larawan ng mapa mula sa nakatakdang camera, walang laban.
+/// `--demo-ride FOLDER`: sumakay sa jeep, bomba, takbo, preno, pasahero, dapa at tawid sa totoong laban.
+#[derive(Resource, Default)]
+pub struct Trip {
+    i: usize,
+    t: f32,
+    hot: u32,
+}
+enum Do {
+    Nothing,
+    Board,
+    Leave,
+    Shift(u8),
+}
+/// Pangalan ng larawan (o wala), tagal, pindot, tingin (kaugnay ng sasakyan), at gagawin sa simula.
+const TRIP: &[(&str, f32, u16, (f32, f32), Do)] = &[
+    ("r1_sakay", 1.0, 0, (9.0, -0.12), Do::Nothing),
+    ("", 0.8, 0, (0.5, -0.1), Do::Board),
+    ("r2_bomba", 0.45, btn::AIM, (0.55, -0.12), Do::Nothing),
+    ("", 1.3, 0, (0.0, -0.1), Do::Nothing),
+    ("r3_arangkada", 2.2, btn::FWD, (0.6, -0.14), Do::Nothing),
+    ("r4_takbo", 3.5, btn::FWD, (0.0, -0.10), Do::Nothing),
+    ("", 2.5, btn::JUMP, (0.0, -0.1), Do::Nothing),
+    ("r5_pasahero", 1.0, 0, (0.1, -0.05), Do::Shift(1)),
+    ("", 0.8, 0, (0.0, 0.0), Do::Leave),
+    ("r6_dapa", 1.4, btn::PRONE, (1.0, -0.02), Do::Nothing),
+];
+pub fn trip(
+    mut d: ResMut<Demo>, mut p: ResMut<Trip>, bodies: Query<&crate::cars::CarBody>, mut menu: ResMut<crate::menu::Menu>, mut notice: ResMut<crate::session::Notice>, time: Res<Time>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, mut commands: Commands, mut wish: ResMut<Wish>, session: Option<ResMut<Session>>, mut next: ResMut<NextState<Screen>>, mut exit: MessageWriter<AppExit>, mut cam: Query<&mut Camera, With<crate::view::MainCam>>,
+) {
+    if let Ok(mut c) = cam.single_mut() {
+        c.is_active = p.hot > 0;
+    }
+    if !d.joined && !lib.loading() && kits.ready() && d.step < 26 {
+        // muna: ang pahina ng Settings
+        if let Ok(mut c) = cam.single_mut() {
+            c.is_active = true;
+        }
+        d.step += 1;
+        if d.step == 4 {
+            menu.page = crate::menu::Page::Settings;
+            notice.set_changed();
+        }
+        if d.step == 23 {
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}/r0_settings.png", d.dir)));
+        }
+        return;
+    }
+    if !d.joined {
+        d.menu = d.step < 26;
+        if !lib.loading() && kits.ready() {
+            game_server::NEAR_CAR.store(true, std::sync::atomic::Ordering::Relaxed);
+            game_server::GOD.store(true, std::sync::atomic::Ordering::Relaxed);
+            commands.insert_resource(connect(Join::Practice { bots: 8, skill: 0.0, squad: 1, lobby: 5.0 }, isla.0.clone()).expect("connect"));
+            next.set(Screen::Playing);
+            d.joined = true;
+        }
+        return;
+    }
+    let Some(mut s) = session else { return };
+    let Some(me) = s.me.filter(|_| s.phase != net::Phase::Lobby) else { return };
+    let Some((name, long, press, look, what)) = TRIP.get(p.i) else {
+        p.t += time.delta_secs();
+        if p.t > 2.0 {
+            exit.write(AppExit::Success);
+        }
+        return;
+    };
+    let near = s.cars.iter().min_by(|a, b| a.1.now.pos.distance(me.pos).total_cmp(&b.1.now.pos.distance(me.pos))).map(|c| (*c.0, c.1.now));
+    let Some((id, car)) = near else { return };
+    if p.t == 0.0 {
+        match what {
+            Do::Board => {
+                s.send(net::ClientMsg::Board(id));
+            }
+            Do::Leave => s.send(net::ClientMsg::Board(255)),
+            Do::Shift(k) => s.send(net::ClientMsg::Shift(*k)),
+            Do::Nothing => {}
+        }
+    }
+    {
+        // walang console sa Windows, kaya sa file isinusulat
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{}/log.txt", d.dir)) {
+            writeln!(f, "{} t {:.2} hot {} {:?} {:?} sasakyan #{id} {:?} layo {:.1} hp {} tick {:.0} ping {} soot {:?} rev {:?}", p.i, p.t, p.hot, me.mode, me.seat, car.kind, car.pos.distance(me.pos), s.cars[&id].hp, s.now(), s.ping(), bodies.iter().map(|b| b.soot).fold(0.0, f32::max), me.car.map(|c| c.rev)).ok();
+        }
+    }
+    wish.buttons = *press;
+    wish.pitch = look.1;
+    wish.yaw = if look.0 > 5.0 { let t = car.pos - me.pos; (-t.x).atan2(-t.z) } else { car.yaw + look.0 };
+    p.t += time.delta_secs().min(0.1);
+    if p.t < *long {
+        return;
+    }
+    if name.is_empty() {
+        (p.i, p.t) = (p.i + 1, 0.0);
+        return;
+    }
+    game_server::PAUSE.store(p.hot > if *name == "r2_bomba" { 16 } else { 2 }, std::sync::atomic::Ordering::Relaxed);
+    p.hot += 1;
+    if p.hot == if *name == "r2_bomba" { 16 } else { 9 } {
+        println!("{name}: {:?} {:.1} km/h", me.mode, car.speed * 3.6);
+        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}/{name}.png", d.dir)));
+    }
+    if p.hot > if *name == "r2_bomba" { 18 } else { 11 } {
+        (p.i, p.t, p.hot) = (p.i + 1, 0.0, 0);
+        game_server::PAUSE.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// `--photo FOLDER [--only a,b]`
 #[derive(Resource)]
 pub struct Photo {
     dir: String,
@@ -126,60 +279,163 @@ pub struct Photo {
     i: usize,
     n: u32,
     warm: bool,
+    set: bool,
 }
 impl Photo {
     pub fn new(dir: String, only: Option<String>) -> Self {
         std::fs::create_dir_all(&dir).ok();
-        Photo { dir, only, i: 0, n: 0, warm: false }
+        Photo { dir, only, i: 0, n: 0, warm: false, set: false }
     }
 }
-const PHOTOS: &[(&str, Vec3, Vec3)] = &[
-    ("labas", Vec3::new(-30.0, 6.5, 14.0), Vec3::new(0.0, 1.0, -4.0)),
-    ("lane", Vec3::new(-24.0, 1.65, -14.5), Vec3::new(10.0, 1.9, -16.5)),
-    ("spawn", Vec3::new(-23.5, 1.65, 3.4), Vec3::new(0.0, 2.2, 0.0)),
-    ("loob", Vec3::new(-9.8, 1.9, 6.6), Vec3::new(3.0, 1.9, -3.5)),
-    ("rays", Vec3::new(9.6, 1.65, -4.2), Vec3::new(-9.0, 2.6, 2.6)),
-    ("puddle", Vec3::new(-28.5, 1.3, -6.6), Vec3::new(-15.0, 0.6, -14.0)),
-    ("timog", Vec3::new(27.5, 1.65, 20.5), Vec3::new(4.0, 2.4, 16.0)),
-    ("catwalk", Vec3::new(9.6, 4.6, -6.7), Vec3::new(-6.0, 2.2, 3.0)),
+/// Pangalan, camera, tinitingnan (y ay mula sa lupa), at FOV.
+const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
+    ("himpapawid", Vec3::new(560.0, 330.0, 900.0), Vec3::new(20.0, 0.0, 40.0), 62.0),
+    ("bayan", Vec3::new(82.0, 1.7, 232.0), Vec3::new(82.0, 3.2, 150.0), 74.0),
+    ("simbahan", Vec3::new(70.0, 2.2, 178.0), Vec3::new(40.0, 4.5, 128.0), 70.0),
+    ("dagat", Vec3::new(-455.0, 2.4, 700.0), Vec3::new(-420.0, 1.2, 740.0), 72.0),
+    ("nayon", Vec3::new(-440.0, 1.7, 655.0), Vec3::new(-400.0, 1.9, 622.0), 74.0),
+    ("pier", Vec3::new(700.0, 11.0, 392.0), Vec3::new(630.0, 1.0, 330.0), 74.0),
+    ("kampo", Vec3::new(356.0, 6.6, -367.0), Vec3::new(430.0, 1.0, -450.0), 74.0),
+    ("gubat", Vec3::new(-700.0, 1.7, 300.0), Vec3::new(-680.0, 2.6, 270.0), 72.0),
+    ("loob", Vec3::new(20.6, 1.75, 82.6), Vec3::new(16.0, 1.2, 80.0), 78.0),
+    ("bukid", Vec3::new(-250.0, 6.0, 230.0), Vec3::new(-350.0, 0.0, 120.0), 70.0),
+    ("bundok", Vec3::new(-205.0, 14.0, -190.0), Vec3::new(-478.0, 10.0, -402.0), 60.0),
+    ("tao", Vec3::new(0.0, 1.25, 6.3), Vec3::new(0.0, 0.98, 0.0), 63.0),
+    ("mukha", Vec3::new(-0.2, 1.62, 1.5), Vec3::new(-0.25, 1.50, 0.0), 52.0),
+    ("barilan", Vec3::new(-3.0, 1.5, 13.4), Vec3::new(-0.6, 1.0, 9.6), 60.0),
+    ("kamay", Vec3::new(6.35, 1.55, 1.35), Vec3::new(6.05, 1.36, 0.0), 40.0),
+    ("malayo", Vec3::new(0.0, 1.7, 17.0), Vec3::new(0.0, 1.0, 0.0), 40.0),
+    ("chute", Vec3::new(-14.0, 21.0, 24.0), Vec3::new(0.0, 25.5, 8.0), 60.0),
+    ("jeep", Vec3::new(-5.6, 1.9, -13.4), Vec3::new(-0.6, 1.15, -20.0), 62.0),
+    ("jeep_likod", Vec3::new(-6.4, 1.9, -29.6), Vec3::new(-0.4, 1.15, -23.6), 62.0),
+    ("driver", Vec3::new(-2.5, 1.75, -19.0), Vec3::new(-0.3, 1.35, -20.6), 62.0),
+    ("trike", Vec3::new(5.8, 1.5, -10.4), Vec3::new(2.2, 0.8, -14.0), 52.0),
+    ("dapa", Vec3::new(-6.2, 1.1, -4.4), Vec3::new(-3.6, 0.15, -6.6), 62.0),
+    ("dapa_harap", Vec3::new(-5.7, 0.5, -8.6), Vec3::new(-4.6, 0.2, -6.4), 50.0),
+    ("tawid", Vec3::new(3.0, 1.4, -4.2), Vec3::new(1.0, 1.0, -7.4), 55.0),
 ];
-pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, mut commands: Commands, mut cam: Query<(&mut Transform, &mut Camera), With<crate::view::MainCam>>, mut exit: MessageWriter<AppExit>, frames: Res<bevy::diagnostic::FrameCount>, q: Query<Entity, With<crate::menu::MenuRoot>>) {
+/// Mga larawang nakabase sa mapa mismo, hindi sa SPOT.
+const PLACES: &[(&str, Vec3, Vec3, f32)] = &[
+    ("gawaan", Vec3::new(92.0, 2.6, 99.0), Vec3::new(112.0, 0.8, 89.0), 74.0),
+    ("karatula", Vec3::new(91.5, 1.8, 100.5), Vec3::new(96.5, 2.0, 95.4), 62.0),
+    ("kable", Vec3::new(82.0, 2.0, 250.0), Vec3::new(84.0, 5.5, 200.0), 74.0),
+];
+/// Pinagtayuan ng mga modelo sa larawan: patag na daan sa loob ng bayan.
+const SPOT: Vec3 = Vec3::new(82.0, 0.0, 218.0);
+
+pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, scenes: Res<crate::cars::CarScenes>, mut commands: Commands, mut cam: Query<(&mut Transform, &mut Camera, &mut Projection), With<crate::view::MainCam>>, mut exit: MessageWriter<AppExit>, frames: Res<bevy::diagnostic::FrameCount>, q: Query<Entity, With<crate::menu::MenuRoot>>) {
     for e in &q {
         commands.entity(e).despawn();
     }
-    let wait = lib.loading() || frames.0 < 90;
+    let up = |v: Vec3| v.with_y(v.y + isla.0.height(v.x, v.z).max(0.0));
+    let ready = !lib.loading() && kits.ready();
+    if ready && !p.set {
+        p.set = true;
+        use WeaponId as W;
+        let b = PoseIn { time: 1.0, ..default() };
+        let aim = |w| PoseIn { aim: 1.0, weapon: w, ..b };
+        let mut put = |i: usize, look: u8, x: f32, z: f32, yaw: f32, gear: u8, p: PoseIn, y: f32| {
+            let at = up(SPOT + Vec3::new(x, 0.0, z)) + Vec3::Y * y;
+            let e = spawn_soldier(&mut commands, &lib, 100 + i as u8, look, at);
+            commands.entity(e).insert((Dummy(p, gear), Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw))));
+        };
+        let pi = std::f32::consts::PI;
+        for (i, (l, w)) in [(0, W::Ar4), (4, W::Sm9), (1, W::Rk7), (5, W::Au5), (2, W::Vk12), (6, W::K30), (3, W::Mg5), (7, W::Dm14)].into_iter().enumerate() {
+            put(i, l, (i as f32 - 3.5) * 0.92, 0.12 * (i % 2) as f32, pi - 0.35 + 0.1 * (i % 3) as f32, 0, PoseIn { weapon: w, ..b }, 0.0);
+        }
+        // eksenang barilan
+        put(8, 0, 0.6, 9.4, 2.2, 0b1010, aim(W::Ar4), 0.0);
+        put(9, 4, -1.0, 8.2, 2.0, 0b1111, PoseIn { crouch: 1.0, ..aim(W::Lr7) }, 0.0);
+        put(10, 1, 2.6, 7.4, 2.4, 0b0101, PoseIn { fwd: 7.0, sprint: 1.0, phase: 0.7, weapon: W::Rk7, ..b }, 0.0);
+        put(11, 5, -2.2, 10.6, 1.9, 0b0110, PoseIn { fwd: 4.8, phase: 2.4, aim: 0.6, weapon: W::Sm9, ..b }, 0.0);
+        // malapitan ng mga kamay
+        put(12, 3, 6.0, 0.0, pi - 0.5, 0, aim(W::Rk7), 0.0);
+        put(13, 7, 7.1, 0.1, pi - 0.3, 0, aim(W::P12), 0.0);
+        put(14, 6, -2.0, 6.0, 0.6, 0b0101, PoseIn { act: Act::Chute, ..b }, 24.0);
+        put(15, 2, 5.0, 4.0, 0.3, 0b1010, PoseIn { act: Act::Chute, side: 0.5, ..b }, 19.0);
+        put(16, 0, 2.5, 12.0, 0.8, 0b0101, PoseIn { act: Act::Fall, ..b }, 28.0);
+        // dapa at tawid
+        put(17, 0, -4.6, -6.4, 0.3, 0b0101, PoseIn { prone: 1.0, crouch: 1.0, weapon: W::Ar4, ..b }, 0.0);
+        put(18, 4, -3.4, -6.0, 0.1, 0b1010, PoseIn { prone: 1.0, crouch: 1.0, weapon: W::Lr7, ..b }, 0.0);
+        put(19, 6, -2.0, -5.6, -0.1, 0b0000, PoseIn { prone: 1.0, crouch: 1.0, fwd: 0.9, phase: 1.2, weapon: W::Vk12, ..b }, 0.0);
+        put(20, 1, 1.0, -7.4, 2.2, 0b0101, PoseIn { vault: 1.0, crouch: 1.0, weapon: W::Rk7, ..b }, 0.9);
+        put(21, 5, 2.2, -7.0, 2.2, 0b0000, PoseIn { prone: 0.5, crouch: 1.0, weapon: W::Sm9, ..b }, 0.0);
+        // mga sasakyan na may sakay
+        let mut ride = |id: u8, k: Ride, paint: u8, x: f32, z: f32, yaw: f32, who: &[(u8, u8, f32, W)]| {
+            let car = Car::park(k, SPOT.x + x, SPOT.z + z, yaw, &isla.0);
+            let e = crate::cars::spawn_car(&mut commands, &scenes, id, k, paint, Transform::from_translation(car.pos).with_rotation(car.rot()));
+            commands.entity(e).insert(crate::cars::Parade);
+            for (seat, look, turn, w) in who {
+                let e = spawn_soldier(&mut commands, &lib, 150 + id * 10 + seat, *look, car.seat(*seat));
+                let p = PoseIn { ride: Some((k, *seat, *turn)), crouch: 1.0, weapon: *w, aim: if *turn != 0.0 { 1.0 } else { 0.0 }, ..b };
+                commands.entity(e).insert((Dummy(p, 0b0101 * (seat % 3)), Transform::from_translation(car.seat(*seat)).with_rotation(car.rot() * Quat::from_rotation_y(car.facing(*seat) - car.yaw + turn))));
+            }
+        };
+        ride(0, Ride::Jeep, 0, 0.0, -21.0, pi + 0.15, &[(0, 0, 0.0, W::Ar4), (1, 5, 0.6, W::Sm9), (2, 1, 0.0, W::Rk7), (3, 6, -0.9, W::Ar4), (6, 2, 0.0, W::Vk12)]);
+        ride(1, Ride::Jeep, 1, 0.4, -29.5, pi, &[]);
+        ride(2, Ride::Jeep, 3, 0.2, -38.0, pi, &[]);
+        ride(3, Ride::Trike, 2, 2.6, -14.0, pi - 0.5, &[(0, 3, 0.0, W::P12), (1, 7, 0.0, W::Au5), (3, 4, 0.3, W::Ar4)]);
+        ride(4, Ride::Trike, 4, 4.6, -18.0, pi - 0.2, &[]);
+    }
+    let wait = !ready || frames.0 < 90;
     // huwag munang mag-render habang naglo-load: CPU lang ang gamit sa test
-    if let Ok((_, mut c)) = cam.single_mut() {
+    if let Ok((_, mut c, _)) = cam.single_mut() {
         c.is_active = !wait;
     }
     if wait {
         return;
     }
-    let Some((name, a, b)) = PHOTOS.get(p.i) else {
+    // mga hawak sa unang-taong view: fp_<baril>, fpa_ (nakatutok), fpr_ (reload), fps_ (takbo)
+    let guns = PHOTOS.len() + PLACES.len();
+    let hands = p.i.checked_sub(guns).filter(|k| *k < WeaponId::ALL.len() * 5).map(|k| (WeaponId::ALL[k / 5], ["fp", "fpa", "fpr", "fpq", "fps"][k % 5]));
+    let hand_name = hands.map(|(w, k)| format!("{k}_{}", w.stats().file));
+    if let Some((w, k)) = hands {
+        let mut m = PlayerSim::spawn(SPOT, Vec3::ZERO, Mode::Walk);
+        let s = if w.class() == 0 { 0 } else { w.class() as usize };
+        (m.slots[s.min(4)], m.slot) = (Some(w), s.min(4) as u8);
+        match k {
+            "fpa" => m.aim = 1.0,
+            "fpr" => m.reload = w.stats().reload * 0.5,
+            "fpq" => if w.stats().bolt { m.cooldown = 60.0 / w.stats().rpm * 0.48 } else { m.reload = w.stats().reload * 0.75 },
+            "fps" => m.sprint = 1.0,
+            _ => {}
+        }
+        commands.insert_resource(crate::view::FpShow(m));
+    }
+    let all: Vec<_> = PHOTOS.iter().chain(PLACES).map(|x| (x.0, x.1, x.2, x.3)).collect();
+    let hand_shot = hand_name.as_deref().map(|n| (n, Vec3::new(-2.0, 260.0, 24.0), Vec3::new(9.0, 266.0, 10.0), 62.0));
+    let Some((name, a, b, fov)) = all.get(p.i).copied().or(hand_shot) else {
         p.n += 1;
         if p.n > 2 {
             exit.write(AppExit::Success);
         }
         return;
     };
-    if p.only.as_ref().is_some_and(|o| !o.split(',').any(|x| x == *name)) {
+    if p.only.as_ref().is_some_and(|o| !o.split(',').any(|x| x == name || x == "fp" && hands.is_some())) {
         p.i += 1;
         return;
     }
-    if let Ok((mut t, _)) = cam.single_mut() {
-        *t = Transform::from_translation(*a).looking_at(*b, Vec3::Y);
+    if let Ok((mut t, _, mut pr)) = cam.single_mut() {
+        let near = p.i >= 11 && !(PHOTOS.len()..guns).contains(&p.i);
+        let g = if near { SPOT } else { Vec3::ZERO };
+        let base = if near { isla.0.height(SPOT.x, SPOT.z) } else { 0.0 };
+        let (a, b) = if near { (a + g + Vec3::Y * base, b + g + Vec3::Y * base) } else { (up(a), up(b)) };
+        *t = Transform::from_translation(a).looking_at(b, Vec3::Y);
+        if let Projection::Perspective(p) = pr.as_mut() {
+            p.fov = 2.0 * ((fov.to_radians() / 2.0).tan() / 1.778).atan();
+        }
     }
     p.n += 1;
     // ang unang larawan ay maghihintay na ma-compile ang mga shader
     if !p.warm {
-        p.warm = p.n >= 12;
+        p.warm = p.n >= crate::knob("WARM", 26.0) as u32;
         p.n = if p.warm { 1 } else { p.n };
         return;
     }
-    if p.n == 3 {
+    if p.n == 5 {
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}/{name}.png", p.dir)));
     }
-    if p.n >= 4 {
+    if p.n >= 6 {
         p.i += 1;
         p.n = 0;
     }

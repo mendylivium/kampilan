@@ -156,34 +156,25 @@ fn bc7(b: &[[u8; 4]; 16]) -> [u8; 16] {
     v.to_le_bytes()
 }
 
-/// Lightmap: 8-bit sqrt (0..4) papuntang Rgb9e5.
-pub fn hdr(im: &Image, half: bool) -> Image {
+/// Lightmap ng mga gusali: 8-bit na sqrt(liwanag / 1.6) papuntang Rgb9e5, may bahagyang kulay ng langit at ng araw na tumatalbog.
+pub fn sky_light(im: &Image) -> Image {
     let src = im.data.as_ref().expect("lightmap");
-    let (mut w, mut h) = (im.width() as usize, im.height() as usize);
+    let (w, h) = (im.width() as usize, im.height() as usize);
     let bpp = src.len() / (w * h);
-    let small;
-    let src: &[u8] = if half && bpp == 4 && w > 2048 {
-        small = shrink(src, w, h, Kind::Data);
-        (w, h) = (w / 2, h / 2);
-        &small
-    } else {
-        src
-    };
     let mut out = vec![0u8; w * h * 4];
-    let rows = h.div_ceil(std::thread::available_parallelism().map_or(4, |n| n.get()));
-    std::thread::scope(|sc| {
-        for (o, s) in out.chunks_mut(rows * w * 4).zip(src.chunks(rows * w * bpp)) {
-            sc.spawn(move || {
-                for (o, p) in o.chunks_exact_mut(4).zip(s.chunks_exact(bpp)) {
-                    let c = [p[0], p[1], p[2]].map(|v| (v as f32 / 255.0).powi(2) * 4.0);
-                    let m = c[0].max(c[1]).max(c[2]).max(1e-6);
-                    let e = (m.log2().floor() as i32 + 1).clamp(-15, 16);
-                    let q = c.map(|v| ((v * 2f32.powi(9 - e) + 0.5) as u32).min(511));
-                    o.copy_from_slice(&(q[0] | q[1] << 9 | q[2] << 18 | ((e + 15) as u32) << 27).to_le_bytes());
-                }
-            });
-        }
-    });
+    for (o, p) in out.chunks_exact_mut(4).zip(src.chunks_exact(bpp)) {
+        let v = if bpp == 2 { u16::from_le_bytes([p[0], p[1]]) as f32 / 65535.0 } else { p[0] as f32 / 255.0 };
+        // iangat ang dilim: ang mata ay nasasanay sa loob ng bahay, ang screen ay hindi
+        let v = v * v * 1.6;
+        let v = if v < 1.0 { v.powf(0.66) } else { v } * 0.94 + 0.03;
+        // sa dilim ay mas mainit ang talbog; sa labas ay kulay-langit
+        let k = (v / 0.6).min(1.0);
+        let c = [v * (1.12 - 0.20 * k), v, v * (0.86 + 0.26 * k)];
+        let m = c[0].max(c[1]).max(c[2]).max(1e-6);
+        let e = (m.log2().floor() as i32 + 1).clamp(-15, 16);
+        let q = c.map(|v| ((v * 2f32.powi(9 - e) + 0.5) as u32).min(511));
+        o.copy_from_slice(&(q[0] | q[1] << 9 | q[2] << 18 | ((e + 15) as u32) << 27).to_le_bytes());
+    }
     let size = Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 };
     let mut o = Image::new(size, TextureDimension::D2, out, TextureFormat::Rgb9e5Ufloat, RenderAssetUsages::RENDER_WORLD);
     o.sampler = ImageSampler::linear();

@@ -12,4 +12,6 @@ renet.workspace = true
 renet_netcode.workspace = true
 rand.workspace = true
 ureq.workspace = true
+cpal = "0.17.3"
+unsafe-libopus = "0.2.0"
 bevy = { version = "=0.20.1", default-features = false, features = ["3d", "ui", "audio", "wav", "jpeg"] }

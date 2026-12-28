@@ -47,3 +47,19 @@ def tone(f, d, k=6): T = t(d); return sum(np.sin(2 * np.pi * f * m * T) / m ** 1
 save("start", mix(1.1, (0, tone(392, .4)), (.16, tone(523, .8, 4))), .4); save("win", mix(2, *[(i * .15, tone(f, 1.2, 3)) for i, f in enumerate((392, 494, 587, 784))]), .45); save("lose", mix(2, *[(i * .22, tone(f, 1.2, 3)) for i, f in enumerate((440, 392, 330, 262))]), .4)
 L = 12; T = t(L); w = np.fft.irfft(np.fft.rfft(nz(L)) * np.r_[0, np.fft.rfftfreq(L * SR, 1 / SR)[1:] ** -.9] * (np.fft.rfftfreq(L * SR, 1 / SR) < 900)); w *= .75 + .25 * np.sin(2 * np.pi * T / L * 2)
 x = w / np.abs(w).max() + .05 * sum(np.sin(2 * np.pi * f * T) for f in (60, 120)); x = x / np.abs(x).max() * .35; wavfile.write(f"{OUT}/ambient.wav", SR, (x * 32767).astype(np.int16))
+# ---- Battle Royale: dagdag na baril, kapaligiran at mga gamit ----
+for n, a in dict(au5=(1.3, 28, 128, .5, 6200, .45), mg5=(1.3, 21, 98, .65, 5200, .6), dm14=(1.6, 18, 88, .9, 6200, .75), k30=(1.7, 14, 78, 1.15, 5600, .85), vk12=(1.0, 13, 74, .8, 3800, .7), s38=(1.0, 26, 112, .5, 4800, .45)).items(): save(n, shot(*a), .95, 2.6)
+for k in range(4):
+    f = rng.uniform(.9, 1.1); save(f"step_d{k}", mix(.2, (0, lp(nz(.12), 300 * f) * ex(.12, 40) * 2.6), (.0, bp(nz(.17), 1700 * f, 6500) * np.sin(np.pi * np.minimum(1, t(.17) / .17)) ** 1.5 * .55), (.05, bp(nz(.1), 2600, 8000) * ex(.1, 40) * .3)), .42)
+    T = t(.22); save(f"step_w{k}", mix(.22, (0, np.sin(2 * np.pi * 128 * f * T) * ex(.22, 26) * 1.4), (0, np.sin(2 * np.pi * 236 * f * T) * ex(.22, 34) * .6), (0, lp(nz(.08), 700) * ex(.08, 55) * 1.6), (.01, bp(nz(.05), 1200, 3800) * ex(.05, 90) * .4)), .5)
+def loop(n, x, peak):   # walang putol na pag-uulit: ihalo ang dulo sa simula
+    k = SR // 2; w = np.linspace(0, 1, k); x[:k] = x[:k] * w + x[-k:] * (1 - w); x = x[:-k]; x = x / np.abs(x).max() * peak; wavfile.write(f"{OUT}/{n}.wav", SR, (x * 32767).astype(np.int16))
+L = 6; T = t(L); loop("wind", bp(nz(L), 180, 2600) * (.8 + .2 * np.sin(2 * np.pi * T * 1.3)) + lp(nz(L), 260) * 2.2, .8)
+p = 17.5; h = sum(np.sin(2 * np.pi * p * m * T + m * m) / m ** .75 for m in range(3, 26)); loop("hum", h * (.85 + .15 * np.sin(2 * np.pi * p * T)) + sum(np.sin(2 * np.pi * (p + .23) * m * T + m) / m ** .75 for m in range(3, 26)) + lp(nz(L), 700) * 2.4, .8)
+save("chute", mix(1.1, (0, bp(nz(.5), 200, 3200) * np.sin(np.pi * np.minimum(1, t(.5) / .5)) ** 2 * 1.1), (.30, lp(nz(.4), 420) * ex(.4, 12) * 4.5), (.32, bp(nz(.7), 700, 4200) * ex(.7, 7) * .8)), .8)
+save("heal", mix(1.9, *[(i * .30, slide(.24, 1400, 6200) * .7) for i in range(6)], (.05, click(1800, .03, 160, .4))), .4)
+save("pick", mix(.24, (0, slide(.09, 700, 3200) * .8), (.08, click(1150, .06, 80, 1.)), (.10, click(2300, .03, 170, .5))), .5)
+save("splash", mix(.6, (0, bp(nz(.5), 350, 5200) * ex(.5, 9) * np.minimum(1, t(.5) * 60)), (.05, bp(nz(.5), 1500, 7000) * ex(.5, 12) * .5)), .6)
+save("hiss", mix(2.6, (0, click(2100, .05, 80)), (.05, bp(nz(2.5), 1800, 9000) * np.minimum(1, t(2.5) * 8) * ex(2.5, 1.3))), .5)
+save("zone", mix(.5, (0, np.sin(2 * np.pi * (240 * t(.45) - 130 * t(.45) ** 2)) * ex(.45, 9)), (0, bp(nz(.4), 2500, 9000) * ex(.4, 14) * .35)), .5)
+save("alarm", mix(2.4, *[(i * .6, tone(f, .55, 3.2)) for i, f in enumerate((587, 466, 587, 466))]), .4)

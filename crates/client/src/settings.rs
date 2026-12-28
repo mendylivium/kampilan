@@ -16,6 +16,23 @@ pub struct Settings {
     pub master: String,
     pub username: String,
     pub address: String,
+    pub look: u8,
+    pub squad: u8,
+    /// Kusang pumulot ng bala at gamit.
+    pub autoloot: bool,
+    pub voice: Voice,
+    pub voice_vol: f32,
+    /// Laki ng render kumpara sa screen (0.5-1.0); pinakamabisang pampabilis.
+    pub render: f32,
+    /// 0 = walang hangganan
+    pub fps: u32,
+}
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+pub enum Voice {
+    Off,
+    /// Pindutin ang V para magsalita
+    Push,
+    Open,
 }
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, PartialOrd, Debug)]
 pub enum Quality {
@@ -28,7 +45,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             name: "Player".into(), sensitivity: 1.0, volume: 0.7, fov: 80.0, quality: Quality::High, detected: false, fullscreen: false,
-            master: "http://127.0.0.1:8080".into(), username: String::new(), address: "127.0.0.1:27100".into(),
+            master: "http://127.0.0.1:8080".into(), username: String::new(), address: "127.0.0.1:27100".into(), look: 0, squad: 1, autoloot: true, voice: Voice::Push, voice_vol: 1.0, render: 1.0, fps: 0,
         }
     }
 }

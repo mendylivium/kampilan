@@ -4,7 +4,7 @@ from mathutils import Vector, Matrix
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 MODELS = os.path.join(ROOT, "assets", "models"); os.makedirs(MODELS, exist_ok=True)
 # laki (metro) ng isang tile ng texture
-TILE = dict(asphalt=3, floor=4, concrete=4, brick=1.6, plaster=4, corrugated=2, container=3, barrel=1.2, metal=1.5, rail=1.5, dirt=8, wood=1.2,
+TILE = dict(asphalt=3.6, floor=3.2, concrete=3, brick=1.05, plaster=3, corrugated=2, container=3, barrel=1.2, metal=1.5, rail=1.5, dirt=8, wood=1.0,
             gunwood=.3, camo_alpha=.75, camo_bravo=.75, nylon=.35, nylon_dark=.35, burlap=.5, gunmetal=.35, polymer=.3, leather=.2, dark=1, steel=1.2, bark=1.2, mountain=20, brass=.3, glass=1, lens=1)
 
 def reset():
@@ -88,11 +88,19 @@ def bake_vertex_ao(objs, dist=.12, samples=24, floor=.45):
                 hit = t.ray_cast(p + n * dist * .02, d, dist)
                 if hit[0] is not None: h += 1 - hit[3] / dist
             a = max(floor, 1 - 1.25 * h / samples); ca.data[i].color = (a, a, a, 1)
+def colors(path):
+    """Inilalagay ng exporter ang tunay na kulay sa COLOR_1; ilipat sa COLOR_0 na binabasa ng laro."""
+    import json, struct
+    b = open(path, "rb").read(); n = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + n]); hit = False
+    for m in j.get("meshes", []):
+        for p in m["primitives"]:
+            if "COLOR_1" in p["attributes"]: p["attributes"]["COLOR_0"] = p["attributes"].pop("COLOR_1"); hit = True
+    if hit: q = json.dumps(j, separators=(",", ":")).encode(); q += b" " * (-len(q) % 4); r = struct.pack("<I4s", len(q), b"JSON") + q + b[20 + n:]; open(path, "wb").write(b[:8] + struct.pack("<I", 12 + len(r)) + r)
 def export(path, objs=None, **kw):
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs or bpy.context.scene.objects: o.select_set(True)
     a = dict(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_tangents=True, export_animations=False, export_apply=True)
-    a.update(kw); bpy.ops.export_scene.gltf(**a); print("->", path, os.path.getsize(path) // 1024, "KB")
+    a.update(kw); bpy.ops.export_scene.gltf(**a); colors(path); print("->", path, os.path.getsize(path) // 1024, "KB")
 
 def grid_box(lo, hi, material, step=.8, name="g"):
     """Kahon na hinati sa maliliit na parisukat para may lugar ang vertex colors."""

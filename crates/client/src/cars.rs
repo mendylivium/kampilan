@@ -1,0 +1,302 @@
+//! Mga jeepney at tricycle sa screen: katawan, gulong, usok, tunog ng makina, preno at busina.
+use crate::assets::Library;
+use crate::fx::{Fx, Sfx, Sounds};
+use crate::isla::Kits;
+use crate::session::{GameMsg, Session, Wish};
+use crate::settings::Settings;
+use crate::view::MainCam;
+use bevy::audio::Volume;
+use bevy::camera::visibility::VisibilityRange;
+use bevy::gltf::GltfMaterialName;
+use bevy::prelude::*;
+use shared::net::*;
+use shared::*;
+use std::collections::HashMap;
+
+#[derive(Component)]
+pub struct CarBody {
+    id: u8,
+    kind: Ride,
+    paint: u8,
+    wheels: Vec<(Entity, usize)>,
+    skin: Vec<Entity>,
+    burnt: bool,
+    roll: f32,
+    steer: f32,
+    smoke: f32,
+    dead: f32,
+    /// Segundo pang bubuga ng maitim na usok ang tambutso, at hanggang sa susunod na buga.
+    pub soot: f32,
+    puff: f32,
+}
+
+#[derive(Resource)]
+pub struct CarScenes([Handle<WorldAsset>; 2]);
+pub fn load(mut commands: Commands, server: Res<AssetServer>) {
+    commands.insert_resource(CarScenes([Ride::Jeep, Ride::Trike].map(|k| server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{}.glb", k.stats().file))))));
+}
+pub fn spawn_car(commands: &mut Commands, scenes: &CarScenes, id: u8, kind: Ride, paint: u8, at: Transform) -> Entity {
+    commands.spawn((CarBody { id, kind, paint, wheels: vec![], skin: vec![], burnt: false, roll: 0.0, steer: 0.0, smoke: 0.0, dead: 0.0, soot: 0.0, puff: 0.0 }, WorldAssetRoot(scenes.0[kind as usize].clone()), at, Visibility::Inherited)).id()
+}
+
+pub fn sync(mut commands: Commands, session: Option<Res<Session>>, scenes: Res<CarScenes>, kits: Res<Kits>, q: Query<(Entity, &CarBody), Without<Parade>>) {
+    let mut have = HashMap::new();
+    for (e, c) in &q {
+        let ok = session.as_ref().and_then(|s| s.cars.get(&c.id)).is_some_and(|n| n.now.kind == c.kind && n.paint == c.paint);
+        if ok { have.insert(c.id, ()); } else { commands.entity(e).despawn() }
+    }
+    let Some(s) = session else { return };
+    if !kits.ready() {
+        return;
+    }
+    for (id, c) in s.cars.iter().filter(|c| !have.contains_key(c.0)).take(3) {
+        spawn_car(&mut commands, &scenes, *id, c.now.kind, c.paint, Transform::from_translation(c.now.pos).with_rotation(c.now.rot()));
+    }
+}
+
+/// Hanapin ang mga gulong at lagyan ng tamang pintura.
+pub fn index(mut commands: Commands, mut q: Query<(Entity, &mut CarBody)>, kids: Query<&Children>, names: Query<&Name>, up: Query<&ChildOf>, mats: Query<(), With<GltfMaterialName>>, lib: Res<Library>) {
+    for (root, mut c) in &mut q {
+        if !c.skin.is_empty() {
+            continue;
+        }
+        let mut found = vec![];
+        for d in kids.iter_descendants(root) {
+            if let Ok(n) = names.get(d) && let Some(k) = n.strip_prefix('g').and_then(|k| k.parse::<usize>().ok()) && !mats.contains(d) {
+                c.wheels.push((d, k));
+            }
+            if mats.contains(d) {
+                let far = std::iter::once(d).chain(up.iter_ancestors(d)).filter_map(|e| names.get(e).ok()).any(|n| n.starts_with("malayo"));
+                let r = if far { VisibilityRange { start_margin: 55.0..55.0, end_margin: 700.0..700.0, use_aabb: false } } else { VisibilityRange { start_margin: 0.0..0.0, end_margin: 55.0..55.0, use_aabb: false } };
+                commands.entity(d).insert((r, MeshMaterial3d(lib.car(c.kind, c.paint, false))));
+                found.push(d);
+            }
+        }
+        c.wheels.sort_by_key(|w| w.1);
+        c.wheels.dedup_by_key(|w| w.1);
+        c.skin = found;
+    }
+}
+
+pub fn animate(mut commands: Commands, session: Option<Res<Session>>, time: Res<Time>, lib: Res<Library>, mut q: Query<(&mut CarBody, &mut Transform)>, mut nodes: Query<&mut Transform, Without<CarBody>>, mut fx: Fx, cam: Query<&GlobalTransform, With<MainCam>>) {
+    let Some(s) = session else { return };
+    let dt = time.delta_secs();
+    let eye = cam.single().map_or(Vec3::ZERO, |c| c.translation());
+    for (mut c, mut t) in &mut q {
+        let c = &mut *c;
+        let Some(n) = s.cars.get(&c.id) else { continue };
+        let st = c.kind.stats();
+        let far = n.now.pos.distance(eye);
+        let next = Transform::from_translation(n.now.pos).with_rotation(n.now.rot());
+        if *t != next {
+            *t = next;
+        }
+        let burnt = n.hp == 0;
+        if burnt != c.burnt && !c.skin.is_empty() {
+            c.burnt = burnt;
+            for e in &c.skin {
+                commands.entity(*e).try_insert(MeshMaterial3d(lib.car(c.kind, c.paint, burnt)));
+            }
+        }
+        // gulong
+        if far < 90.0 && (n.now.speed != 0.0 || (n.now.steer - c.steer).abs() > 0.002) {
+            c.roll = (c.roll - n.now.speed * dt / st.wheels[0].2).rem_euclid(std::f32::consts::TAU);
+            c.steer += (n.now.steer - c.steer) * (1.0 - (-14.0 * dt).exp());
+            for (e, k) in &c.wheels {
+                if let Ok(mut w) = nodes.get_mut(*e) {
+                    w.rotation = Quat::from_rotation_y(if *k < st.steers { c.steer } else { 0.0 }) * Quat::from_rotation_x(c.roll);
+                }
+            }
+        }
+        // maitim na usok sa bawat bomba at arangkada
+        if c.soot > 0.0 && far < 200.0 {
+            c.soot -= dt;
+            c.puff -= dt;
+            // kasindami ang buga kahit mababa ang FPS
+            let mut n_puffs = 0i32;
+            while c.puff <= 0.0 && n_puffs < 5 {
+                n_puffs += 1;
+                c.puff += 0.045;
+                blow(&mut fx, n.now.at(TAMBUTSO.x, TAMBUTSO.y, TAMBUTSO.z), n.now.rot() * Vec3::Z, n.now.vel(), n_puffs, time.elapsed_secs());
+            }
+        }
+        // usok ng sira, apoy at alikabok
+        c.dead = if burnt { c.dead + dt } else { 0.0 };
+        c.smoke -= dt;
+        if c.smoke > 0.0 || far > 160.0 {
+            continue;
+        }
+        let hood = n.now.at(if c.kind == Ride::Jeep { 0.0 } else { -0.3 }, 1.0, if c.kind == Ride::Jeep { 2.2 } else { 0.2 });
+        let up = Vec3::Y * 1.6 + Vec3::new(0.35, 0.0, 0.15);
+        if burnt && c.dead < 45.0 {
+            c.smoke = 0.12;
+            fx.soot(hood, up * 1.5, 0.9, 1.6, 2.2, Color::srgba(0.05, 0.05, 0.05, 0.6));
+            if c.dead < 25.0 {
+                fx.soot(hood - Vec3::Y * 0.2, up * 0.8, 0.7, 0.4, 0.45, Color::LinearRgba(LinearRgba::new(9.0, 3.4, 0.7, 0.8)));
+            }
+        } else if n.hp > 0 && n.hp <= 12 {
+            c.smoke = 0.10;
+            fx.soot(hood, up, 0.6, 1.3, 1.5, Color::srgba(0.07, 0.07, 0.07, 0.55));
+            fx.soot(hood, up * 0.7, 0.45, 0.5, 0.35, Color::LinearRgba(LinearRgba::new(9.0, 3.4, 0.7, 0.8)));
+        } else if n.hp > 0 && n.hp <= 40 {
+            c.smoke = 0.22;
+            fx.soot(hood, up * 0.8, 0.4, 1.0, 1.4, Color::srgba(0.62, 0.62, 0.60, 0.45));
+        } else if n.now.speed.abs() > 5.0 && far < 90.0 {
+            c.smoke = 0.09;
+            let w = st.wheels[st.wheels.len() - 1];
+            let p = n.now.at(w.0 * if (time.elapsed_secs() * 11.0).sin() > 0.0 { 1.0 } else { -1.0 }, 0.12, -w.1.abs() - 0.3);
+            if !matches!(s.world.surface_under(p + Vec3::Y * 0.2), Surface::Concrete | Surface::Water) {
+                fx.soot(p, Vec3::Y * 0.5 - n.now.vel() * 0.05, 0.5, 1.6, 1.0, Color::srgba(0.62, 0.52, 0.40, 0.22));
+            }
+        }
+    }
+}
+
+pub struct Voices {
+    engine: Entity,
+    alarm: Option<Entity>,
+    rev: f32,
+    /// Tumutugtog na bomba o arangkada, at kung gaano pa ito katagal.
+    shot: Option<(Entity, f32, bool)>,
+    count: u32,
+    /// Gaano na katagal nakahinto; kailangan bago umarangkada ulit.
+    still: f32,
+}
+impl Voices {
+    fn end(self, commands: &mut Commands) {
+        for e in [Some(self.engine), self.alarm, self.shot.map(|s| s.0)].into_iter().flatten() {
+            commands.entity(e).try_despawn();
+        }
+    }
+}
+/// Makina, tunog ng preno ng jeep (naka-loop habang nakapreno), at busina.
+pub fn sounds(mut commands: Commands, session: Option<Res<Session>>, set: Res<Settings>, snd: Res<Sounds>, cam: Query<&GlobalTransform, With<MainCam>>, time: Res<Time>, mut live: Local<HashMap<u8, Voices>>, mut sinks: Query<(&mut SpatialAudioSink, &mut Transform)>, mut msgs: MessageReader<GameMsg>, mut sfx: Sfx, mut bodies: Query<&mut CarBody>) {
+    let ear = cam.single().map_or(Vec3::ZERO, |c| c.translation());
+    let Some(s) = session else {
+        for (_, v) in live.drain() {
+            v.end(&mut commands);
+        }
+        msgs.clear();
+        return;
+    };
+    let mut revs = vec![];
+    for m in msgs.read() {
+        if let GameMsg::Net(ServerMsg::Rev { car }) = m {
+            revs.push(*car);
+        }
+        if let GameMsg::Net(ServerMsg::Horn { car }) = m && let Some(c) = s.cars.get(car) {
+            sfx.far(if c.now.kind == Ride::Jeep { "busina_jeep" } else { "busina_trike" }, 0.9, c.now.pos + Vec3::Y, 45.0);
+        }
+    }
+    let dt = time.delta_secs();
+    let mine = s.me.and_then(|m| m.seat).map(|x| x.car);
+    let driver: Vec<u8> = s.remotes.values().filter_map(|r| r.now).filter(|v| v.flags & F_ALIVE != 0).filter_map(|v| v.seat).filter(|x| x.seat == 0).map(|x| x.car).collect();
+    let near = |id: &u8| s.cars.get(id).filter(|c| c.hp > 0 && c.now.pos.distance(ear) < 130.0 && (driver.contains(id) || Some(*id) == mine));
+    let gone: Vec<u8> = live.keys().filter(|id| near(id).is_none()).copied().collect();
+    for id in gone {
+        live.remove(&id).unwrap().end(&mut commands);
+    }
+    for id in s.cars.keys() {
+        let Some(c) = near(id) else { continue };
+        let jeep = c.now.kind == Ride::Jeep;
+        let at = c.now.pos + Vec3::Y;
+        let beside = ear + (at - ear).normalize_or(Vec3::Z);
+        let looped = |v: f32| PlaybackSettings::LOOP.with_volume(Volume::Linear(v)).with_spatial(true).with_spatial_scale(bevy::audio::SpatialScale::new(1.0));
+        let v = live.entry(*id).or_insert_with(|| Voices { engine: commands.spawn((AudioPlayer::new(snd.get(if jeep { "makina_jeep" } else { "makina_trike" })), looped(0.0), Transform::from_translation(beside))).id(), alarm: None, rev: 0.0, shot: None, count: 0, still: 1.0 });
+        let d = at.distance(ear);
+        let fall = |reach: f32| set.volume / (1.0 + (d / reach).powf(1.7));
+        // apat na kambyo: tumataas ang ugong tapos bumababa sa bawat lipat
+        let k = (c.now.speed.abs() / c.now.kind.stats().top).min(1.0);
+        let g = [0.0, 0.16, 0.36, 0.64, 1.01];
+        let n = (0..4).find(|i| k < g[i + 1]).unwrap_or(3);
+        let rev = if c.now.speed.abs() < 0.3 { 0.0 } else { 0.25 + 0.75 * (k - g[n]) / (g[n + 1] - g[n]) * if n == 0 { 0.8 } else { 1.0 } };
+        v.rev += (rev - v.rev) * (1.0 - (-7.0 * dt).exp());
+        if let Ok((mut a, mut t)) = sinks.get_mut(v.engine) {
+            a.set_speed(if jeep { 0.8 + 1.15 * v.rev } else { 0.85 + 2.0 * v.rev });
+            // humihina ang loop habang tumutugtog ang totoong bomba o arangkada
+            let duck = if v.shot.is_some() { 0.35 } else { 1.0 };
+            a.set_volume(Volume::Linear(duck * (0.30 + 0.45 * v.rev) * fall(if jeep { 16.0 } else { 18.0 })));
+            t.translation = beside;
+        }
+        // bomba at arangkada: totoong tunog ng jeep, may kasamang maitim na usok
+        if jeep {
+            let go = c.now.speed > 0.7 && v.still > 0.8 && !c.now.brake;
+            v.still = if c.now.speed.abs() < 0.4 { v.still + dt } else { 0.0 };
+            let pump = revs.contains(id);
+            if go || pump && !v.shot.is_some_and(|s| s.2) {
+                if let Some((e, ..)) = v.shot.take() {
+                    commands.entity(e).try_despawn();
+                }
+                let (name, len) = if go { ("arangkada", 5.2) } else if v.count % 2 == 0 { ("bomba1", 1.2) } else { ("bomba2", 1.7) };
+                v.count += !go as u32;
+                v.shot = Some((commands.spawn((AudioPlayer::new(snd.get(name)), PlaybackSettings::DESPAWN.with_volume(Volume::Linear(fall(26.0) / set.volume.max(0.01))).with_spatial(true).with_spatial_scale(bevy::audio::SpatialScale::new(1.0)), Transform::from_translation(beside))).id(), len, go));
+                if let Some(mut b) = bodies.iter_mut().find(|b| b.id == *id) {
+                    b.soot = if go { 1.6 } else { 0.55 };
+                }
+            }
+            if let Some((e, left, run)) = &mut v.shot {
+                *left -= dt;
+                // binitawan o nagpreno: putulin ang arangkada
+                let stop = *run && (c.now.brake || c.now.speed < 0.3);
+                if let Ok((mut a, mut t)) = sinks.get_mut(*e) {
+                    a.set_volume(Volume::Linear(fall(26.0)));
+                    t.translation = beside;
+                }
+                if *left <= 0.0 || stop {
+                    commands.entity(*e).try_despawn();
+                    v.shot = None;
+                }
+            }
+        }
+        // tumutunog lang habang nakaapak sa preno; laging mula sa simula
+        let brake = jeep && c.now.brake;
+        match (brake, v.alarm) {
+            (true, None) => v.alarm = Some(commands.spawn((AudioPlayer::new(snd.get("preno")), looped(0.8 * fall(14.0) / set.volume.max(0.01)), Transform::from_translation(beside))).id()),
+            (false, Some(e)) => {
+                commands.entity(e).try_despawn();
+                v.alarm = None;
+            }
+            (true, Some(e)) => {
+                if let Ok((mut a, mut t)) = sinks.get_mut(e) {
+                    a.set_volume(Volume::Linear(0.8 * fall(14.0)));
+                    t.translation = beside;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Sasakyang masasakyan sa tabi mo: ang nasa harap ng tingin.
+pub fn beside(s: &Session, wish: &Wish) -> Option<(u8, Ride, bool)> {
+    let me = s.me.filter(|m| m.mode == Mode::Walk && m.vault.is_none())?;
+    let dir = look_dir(wish.yaw, 0.0);
+    s.cars.iter().filter(|c| c.1.hp > 0).filter_map(|(id, c)| {
+        let st = c.now.kind.stats();
+        let (d, to) = st.hull.iter().map(|(x, z)| c.now.at(*x, 0.0, *z) - me.pos).map(|v| (v.length() - st.radius, v)).min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let face = to.with_y(0.0).normalize_or(dir).dot(dir);
+        // hindi masasakyan ang may sakay na kalaban
+        let foe = s.remotes.iter().any(|(k, r)| r.now.is_some_and(|v| v.flags & F_ALIVE != 0 && v.seat.is_some_and(|x| x.car == *id)) && !s.mate(*k));
+        (d < 1.5 && face > 0.35 && !foe).then_some((d, (*id, c.now.kind, s.remotes.values().any(|r| r.now.is_some_and(|v| v.seat == Some(Seat { car: *id, seat: 0 }))))))
+    }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
+}
+
+/// Isang buga ng maitim na usok mula sa tambutso.
+fn blow(fx: &mut Fx, at: Vec3, back: Vec3, vel: Vec3, n: i32, time: f32) {
+    let k = (time * 37.0 + n as f32 * 2.1).sin();
+    let g = 0.13 + 0.05 * k.abs();
+    let at = at + (back * 3.4 + Vec3::Y * 0.6) * (n - 1) as f32 * 0.045;
+    fx.soot(at, back * (2.4 + k) + Vec3::new(0.5 * k, 2.8 + 0.6 * k, 0.3) + vel * 0.35, 0.28, 1.7, 2.0 + 0.6 * k.abs(), Color::srgba(g, g * 0.97, g * 0.94, 0.42));
+}
+
+/// Sasakyang para sa larawan lang.
+#[derive(Component)]
+pub struct Parade;
+/// Ang unang jeep sa mga larawan ay laging bumobomba.
+pub fn parade(q: Query<(&CarBody, &Transform), With<Parade>>, mut fx: Fx, time: Res<Time>) {
+    for (_, t) in q.iter().filter(|c| c.0.id == 0) {
+        for n in 1..3 {
+            blow(&mut fx, t.transform_point(Vec3::new(TAMBUTSO.x, TAMBUTSO.y, -TAMBUTSO.z)), t.rotation * Vec3::Z, Vec3::ZERO, n, time.elapsed_secs());
+        }
+    }
+}

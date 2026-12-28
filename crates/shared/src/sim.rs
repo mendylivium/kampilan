@@ -1,6 +1,6 @@
 //! Isang tick ng isang player. Kailangang pare-pareho ang resulta sa client at server,
 //! kaya walang orasan, random device o global state dito.
-use crate::{DT, Surface, Team, WeaponId, World, move_axis};
+use crate::*;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -11,17 +11,18 @@ pub mod btn {
     pub const RIGHT: u16 = 8;
     pub const JUMP: u16 = 16;
     pub const CROUCH: u16 = 32;
-    pub const WALK: u16 = 64;
+    pub const SPRINT: u16 = 64;
     pub const FIRE: u16 = 128;
     pub const AIM: u16 = 256;
     pub const RELOAD: u16 = 512;
+    pub const PRONE: u16 = 1024;
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Input {
     pub seq: u32,
     pub buttons: u16,
-    /// 0-3 kung may gustong slot, 255 kung wala.
+    /// 0-4 kung may gustong slot, 10/11 = bandage/medkit, 255 kung wala.
     pub slot: u8,
     pub yaw: f32,
     pub pitch: f32,
@@ -34,13 +35,61 @@ impl Input {
     }
 }
 
-pub const RADIUS: f32 = 0.34;
+/// Mas payat kaysa sa balikat para maginhawang makadaan sa pinto.
+pub const RADIUS: f32 = 0.27;
 pub const STAND_H: f32 = 1.8;
 pub const CROUCH_H: f32 = 1.25;
-pub const RUN: f32 = 5.4;
-pub const STEP_UP: f32 = 0.42;
+pub const PRONE_H: f32 = 0.55;
+/// Kailangang espasyo habang lumulusot sa bintana.
+const TUCK_H: f32 = 0.78;
+/// Pinakamababa at pinakamataas na naaakyat ng Space mula sa tinatapakan.
+const VAULT: (f32, f32) = (0.46, 1.75);
+pub const RUN: f32 = 5.0;
+pub const SPRINT: f32 = 1.42;
+pub const STEP_UP: f32 = 0.45;
 const GRAVITY: f32 = 17.0;
-const JUMP_V: f32 = 5.7;
+const JUMP_V: f32 = 5.9;
+/// Taas ng eroplano at bilis nito.
+pub const PLANE_Y: f32 = 330.0;
+pub const PLANE_V: f32 = 62.0;
+/// Taas mula sa lupa kung saan kusang bumubukas ang parachute.
+pub const AUTO_CHUTE: f32 = 75.0;
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Plane,
+    Fall,
+    Chute,
+    Walk,
+    /// Nakasakay sa jeepney o tricycle.
+    Ride,
+}
+
+/// Pag-akyat o paglusot: mula, hanggang, taas ng sagabal, at bahaging tapos na (0-1).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Vault {
+    pub from: Vec3,
+    pub to: Vec3,
+    pub top: f32,
+    pub t: f32,
+    /// Lumampas sa kabila, hindi tumungtong.
+    pub over: bool,
+}
+impl Vault {
+    pub fn secs(&self) -> f32 {
+        0.42 + 0.3 * (self.top - self.from.y - VAULT.0).max(0.0)
+    }
+    /// Paakyat muna, tapos pasulong, tapos pababa sa tutuntungan.
+    fn at(&self, t: f32) -> Vec3 {
+        let s = |a: f32, b: f32| {
+            let k = ((t - a) / (b - a)).clamp(0.0, 1.0);
+            k * k * (3.0 - 2.0 * k)
+        };
+        let flat = self.from.lerp(self.to, s(0.22, 1.0));
+        let up = self.from.y + (self.top - self.from.y) * s(0.0, 0.5);
+        flat.with_y(up + (self.to.y - self.top) * s(0.8, 1.0))
+    }
+}
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct PlayerSim {
@@ -49,15 +98,34 @@ pub struct PlayerSim {
     pub yaw: f32,
     pub pitch: f32,
     pub crouch: f32,
+    pub prone: f32,
+    pub vault: Option<Vault>,
+    pub seat: Option<Seat>,
+    /// Ang minamanehong sasakyan; driver lang ang mayroon nito.
+    pub car: Option<Car>,
     pub aim: f32,
+    pub sprint: f32,
     pub grounded: bool,
-    pub slots: [WeaponId; 4],
+    pub mode: Mode,
+    /// 0-1 mahabang baril, 2 pistola, 3 bolo, 4 ibinabato
+    pub slots: [Option<WeaponId>; 5],
     pub slot: u8,
-    pub ammo: [u16; 4],
-    pub reserve: [u16; 4],
+    /// Laman ng magasin ng slot 0-2.
+    pub mag: [u16; 3],
+    pub pool: [u16; 5],
+    pub frags: u8,
+    pub smokes: u8,
+    pub heals: [u8; 2],
+    /// (antas, natitirang tibay)
+    pub vest: (u8, u16),
+    pub helmet: (u8, u16),
     pub cooldown: f32,
     pub reload: f32,
+    /// Natitirang segundo ng paggagamot at kung alin.
+    pub heal: f32,
+    pub heal_kind: u8,
     pub trigger: bool,
+    pub jump_held: bool,
     pub bloom: f32,
     pub punch: [f32; 2],
     pub streak: f32,
@@ -66,13 +134,24 @@ pub struct PlayerSim {
 
 #[derive(Clone, Copy, Debug)]
 pub enum SimEvent {
-    Fire { weapon: WeaponId, origin: Vec3, dir: Vec3 },
-    Throw { origin: Vec3, vel: Vec3 },
+    Fire { weapon: WeaponId, origin: Vec3, dir: Vec3, pellet: u8 },
+    Throw { weapon: WeaponId, origin: Vec3, vel: Vec3 },
     DryFire,
     Reload,
     Draw,
     Jump,
+    Vault,
     Land(f32),
+    Exit,
+    Chute,
+    HealStart(u8),
+    Healed(u8),
+    Splash,
+    Horn,
+    /// Binomba ng driver ang silinyador (jeep lang).
+    Rev,
+    /// Bumangga ang minamaneho (m/s).
+    Crash(f32),
 }
 
 pub fn look_dir(yaw: f32, pitch: f32) -> Vec3 {
@@ -89,64 +168,366 @@ fn hash(mut x: u32) -> f32 {
 }
 
 impl PlayerSim {
-    pub fn spawn(pos: Vec3, team: Team, primary: WeaponId) -> Self {
-        let slots = [primary, WeaponId::P12, WeaponId::Bolo, WeaponId::Frag];
+    pub fn spawn(pos: Vec3, vel: Vec3, mode: Mode) -> Self {
         PlayerSim {
-            pos: pos + Vec3::Y * 0.02,
-            vel: Vec3::ZERO,
-            yaw: if team == Team::Alpha { -std::f32::consts::FRAC_PI_2 } else { std::f32::consts::FRAC_PI_2 },
-            pitch: 0.0,
-            crouch: 0.0,
-            aim: 0.0,
-            grounded: true,
-            ammo: slots.map(|w| w.stats().mag),
-            reserve: slots.map(|w| w.stats().reserve),
-            slots,
-            slot: 0,
-            cooldown: 0.4,
-            reload: 0.0,
-            trigger: true,
-            bloom: 0.0,
-            punch: [0.0; 2],
-            streak: 0.0,
-            shots: 0,
+            pos, vel, yaw: (-vel.x).atan2(-vel.z), pitch: 0.0, crouch: 0.0, prone: 0.0, vault: None, seat: None, car: None, aim: 0.0, sprint: 0.0, grounded: mode == Mode::Walk, mode, slots: [None, None, None, Some(WeaponId::Bolo), None],
+            slot: 3, mag: [0; 3], pool: [0; 5], frags: 0, smokes: 0, heals: [0; 2], vest: (0, 0), helmet: (0, 0), cooldown: 0.4, reload: 0.0, heal: 0.0, heal_kind: 0, trigger: true, jump_held: true,
+            bloom: 0.0, punch: [0.0; 2], streak: 0.0, shots: 0,
         }
     }
 
     pub fn weapon(&self) -> WeaponId {
-        self.slots[self.slot as usize & 3]
+        self.slots[(self.slot as usize).min(4)].unwrap_or(WeaponId::Bolo)
+    }
+    /// Bala sa magasin at sa bag ng hawak na baril.
+    pub fn rounds(&self) -> Option<(u16, u16)> {
+        let a = self.weapon().stats().ammo?;
+        Some((self.mag[self.slot as usize], self.pool[a as usize]))
     }
     pub fn height(&self) -> f32 {
-        STAND_H + (CROUCH_H - STAND_H) * self.crouch
+        height(self.crouch, self.prone)
     }
     pub fn eye(&self) -> Vec3 {
-        self.pos + Vec3::Y * (self.height() - 0.16)
+        self.pos + Vec3::Y * (self.height() - 0.16 + 0.04 * self.prone)
     }
     /// Kabuuang spread sa degrees; ito rin ang laki ng crosshair.
     pub fn spread_deg(&self) -> f32 {
         let s = self.weapon().stats();
         let speed = Vec3::new(self.vel.x, 0.0, self.vel.z).length();
-        let base = s.spread[0] * (1.0 - 0.3 * self.crouch);
-        let mut v = base + s.spread[1] * (speed / RUN).min(1.2) + self.bloom;
+        let base = s.spread[0] * (1.0 - 0.3 * self.crouch) * (1.0 - 0.35 * self.prone);
+        let mut v = base + s.spread[1] * (speed / RUN).min(1.3);
         if !self.grounded {
             v += 3.0;
         }
-        v * (1.0 + (s.aim_spread_mult - 1.0) * self.aim)
+        v * (1.0 + (s.aim_spread_mult - 1.0) * self.aim) + self.bloom * (1.0 - 0.55 * self.aim)
     }
+
+    // ---- imbentaryo (server lang ang tumatawag) ----
+
+    /// Ayusin ang slot ng ibinabato ayon sa dala.
+    pub fn sort_throw(&mut self) {
+        self.slots[4] = match self.slots[4] {
+            Some(WeaponId::Smoke) if self.smokes > 0 => Some(WeaponId::Smoke),
+            _ if self.frags > 0 => Some(WeaponId::Frag),
+            _ if self.smokes > 0 => Some(WeaponId::Smoke),
+            _ => None,
+        };
+        if self.slots[self.slot as usize].is_none() {
+            self.slot = self.best();
+            self.cooldown = self.weapon().stats().draw;
+        }
+    }
+    pub fn best(&self) -> u8 {
+        (0..4).find(|i| self.slots[*i].is_some()).unwrap_or(3) as u8
+    }
+    /// Gaano karami ang makukuha pa nito, at kung saang slot (para sa baril).
+    pub fn room(&self, i: Item, n: u16) -> u16 {
+        match i {
+            Item::Gun(_) => 1,
+            Item::Ammo(a) => n.min(a.max().saturating_sub(self.pool[a as usize])),
+            Item::Vest(l) => (l > self.vest.0 || (l == self.vest.0 && n > self.vest.1)) as u16,
+            Item::Helmet(l) => (l > self.helmet.0 || (l == self.helmet.0 && n > self.helmet.1)) as u16,
+            Item::Bandage => n.min((MAX_BANDAGE - self.heals[0].min(MAX_BANDAGE)) as u16),
+            Item::Medkit => n.min((MAX_MEDKIT - self.heals[1].min(MAX_MEDKIT)) as u16),
+            Item::Frag => n.min((MAX_THROW - self.frags.min(MAX_THROW)) as u16),
+            Item::Smoke => n.min((MAX_THROW - self.smokes.min(MAX_THROW)) as u16),
+        }
+    }
+    /// Dapat bang kusang pulutin? Hindi kailanman pinapalitan ang hawak na baril.
+    pub fn wants(&self, i: Item, n: u16) -> bool {
+        if self.room(i, n) == 0 {
+            return false;
+        }
+        match i {
+            Item::Gun(w) if w.class() == 2 => self.slots[2].is_none(),
+            Item::Gun(w) => (self.slots[0].is_none() || self.slots[1].is_none()) && !self.slots.contains(&Some(w)),
+            // bala lang ng dala mong baril
+            Item::Ammo(a) => self.slots.iter().flatten().any(|w| w.stats().ammo == Some(a)),
+            Item::Vest(l) => l > self.vest.0 || n > self.vest.1 + VEST[l as usize].1 / 4,
+            Item::Helmet(l) => l > self.helmet.0 || n > self.helmet.1 + HELMET[l as usize].1 / 4,
+            _ => true,
+        }
+    }
+    /// Kunin ang gamit. Ibinabalik ang mga iniwan sa lupa.
+    pub fn take(&mut self, i: Item, n: u16) -> Vec<(Item, u16)> {
+        let mut left = vec![];
+        let k = self.room(i, n);
+        match i {
+            Item::Gun(w) => {
+                let s = if w.class() == 2 {
+                    2
+                } else if self.slots[0].is_none() {
+                    0
+                } else if self.slots[1].is_none() {
+                    1
+                } else {
+                    (self.slot as usize).min(1)
+                };
+                if let Some(old) = self.slots[s] {
+                    left.push((Item::Gun(old), self.mag[s]));
+                }
+                self.slots[s] = Some(w);
+                self.mag[s] = n.min(w.stats().mag);
+                if self.slot >= 3 || self.slot as usize == s {
+                    self.slot = s as u8;
+                    self.draw();
+                }
+                return left;
+            }
+            Item::Ammo(a) => self.pool[a as usize] += k,
+            Item::Vest(l) if k > 0 => {
+                if self.vest.0 > 0 && self.vest.1 > 0 {
+                    left.push((Item::Vest(self.vest.0), self.vest.1));
+                }
+                self.vest = (l, n);
+                return left;
+            }
+            Item::Helmet(l) if k > 0 => {
+                if self.helmet.0 > 0 && self.helmet.1 > 0 {
+                    left.push((Item::Helmet(self.helmet.0), self.helmet.1));
+                }
+                self.helmet = (l, n);
+                return left;
+            }
+            Item::Bandage => self.heals[0] += k as u8,
+            Item::Medkit => self.heals[1] += k as u8,
+            Item::Frag => self.frags += k as u8,
+            Item::Smoke => self.smokes += k as u8,
+            _ => {}
+        }
+        self.sort_throw();
+        if n > k {
+            left.push((i, n - k));
+        }
+        left
+    }
+    fn draw(&mut self) {
+        self.reload = 0.0;
+        self.heal = 0.0;
+        self.aim = 0.0;
+        self.bloom = 0.0;
+        self.trigger = true;
+        self.cooldown = self.weapon().stats().draw;
+    }
+    /// Lahat ng dala, para sa kahon na maiiwan kapag namatay.
+    pub fn spill(&self) -> Vec<(Item, u16)> {
+        let mut v = vec![];
+        for s in 0..3 {
+            if let Some(w) = self.slots[s] {
+                v.push((Item::Gun(w), self.mag[s]));
+            }
+        }
+        for a in Ammo::ALL {
+            v.push((Item::Ammo(a), self.pool[a as usize]));
+        }
+        v.push((Item::Vest(self.vest.0), if self.vest.0 > 0 { self.vest.1 } else { 0 }));
+        v.push((Item::Helmet(self.helmet.0), if self.helmet.0 > 0 { self.helmet.1 } else { 0 }));
+        v.push((Item::Bandage, self.heals[0] as u16));
+        v.push((Item::Medkit, self.heals[1] as u16));
+        v.push((Item::Frag, self.frags as u16));
+        v.push((Item::Smoke, self.smokes as u16));
+        v.retain(|(i, n)| *n > 0 || matches!(i, Item::Gun(_)));
+        v
+    }
+
+    // ---- galaw ----
 
     pub fn step(&mut self, i: &Input, w: &World, ev: &mut Vec<SimEvent>) {
         self.yaw = if i.yaw.is_finite() { i.yaw } else { 0.0 };
         self.pitch = if i.pitch.is_finite() { i.pitch.clamp(-1.54, 1.54) } else { 0.0 };
-        self.movement(i, w, ev);
-        self.weapons(i, ev);
+        let jump = i.has(btn::JUMP) && !self.jump_held;
+        self.jump_held = i.has(btn::JUMP);
+        match self.mode {
+            Mode::Plane => {
+                self.pos += self.vel * DT;
+                let edge = MAP * 0.47;
+                if jump || self.pos.x.abs() > edge && self.pos.x * self.vel.x > 0.0 || self.pos.z.abs() > edge && self.pos.z * self.vel.z > 0.0 {
+                    self.mode = Mode::Fall;
+                    ev.push(SimEvent::Exit);
+                }
+            }
+            Mode::Fall | Mode::Chute => self.air(i, w, jump, ev),
+            Mode::Ride => self.riding(i, w, ev),
+            Mode::Walk if self.vault.is_some() => self.vaulting(i),
+            Mode::Walk => {
+                self.movement(i, w, jump, ev);
+                if self.vault.is_none() {
+                    self.weapons(i, ev);
+                }
+            }
+        }
     }
 
-    fn movement(&mut self, i: &Input, w: &World, ev: &mut Vec<SimEvent>) {
+    fn riding(&mut self, i: &Input, w: &World, ev: &mut Vec<SimEvent>) {
+        self.crouch = 1.0;
+        (self.prone, self.sprint, self.vault, self.grounded) = (0.0, 0.0, None, true);
+        let seat = self.seat.map_or(0, |s| s.seat);
+        let Some(mut c) = self.car else {
+            // pasahero: puwedeng bumaril; ang server ang naglalagay ng `pos`
+            return self.weapons(i, ev);
+        };
+        let ax = |a, b| i.has(a) as i32 as f32 - i.has(b) as i32 as f32;
+        let hit = c.step(ax(btn::FWD, btn::BACK), ax(btn::LEFT, btn::RIGHT), i.has(btn::JUMP), w);
+        if hit > 3.0 {
+            ev.push(SimEvent::Crash(hit));
+        }
+        if i.has(btn::FIRE) && !self.trigger {
+            ev.push(SimEvent::Horn);
+        }
+        c.rev = (c.rev - DT).max(0.0);
+        // kanang click; o apak sa silinyador habang nakapreno
+        if c.kind == Ride::Jeep && c.rev <= 0.0 && (i.has(btn::AIM) || i.has(btn::JUMP) && i.has(btn::FWD) && c.speed.abs() < 0.5) {
+            c.rev = 1.25;
+            ev.push(SimEvent::Rev);
+        }
+        self.trigger = i.has(btn::FIRE);
+        (self.aim, self.reload, self.cooldown) = (0.0, 0.0, 0.3);
+        self.pos = c.seat(seat);
+        self.vel = c.vel();
+        self.car = Some(c);
+    }
+
+    /// Pagbagsak at parachute.
+    fn air(&mut self, i: &Input, w: &World, jump: bool, ev: &mut Vec<SimEvent>) {
+        let (sy, cy) = self.yaw.sin_cos();
+        let f = Vec3::new(-sy, 0.0, -cy);
+        let r = Vec3::new(cy, 0.0, -sy);
+        let ax = |a, b| i.has(a) as i32 as f32 - i.has(b) as i32 as f32;
+        let wish = (f * ax(btn::FWD, btn::BACK) + r * ax(btn::RIGHT, btn::LEFT)).normalize_or_zero();
+        let ground = w.height(self.pos.x, self.pos.z).max(0.0);
+        let high = self.pos.y - ground;
+        let (target, rate) = if self.mode == Mode::Fall {
+            // nakayuko paharap = mas mabilis bumagsak
+            let dive = (-self.pitch / 1.2).clamp(0.0, 1.0) * i.has(btn::FWD) as i32 as f32;
+            (wish * (24.0 - 6.0 * dive) - Vec3::Y * (42.0 + 20.0 * dive), 0.9)
+        } else {
+            (f * 5.0 + wish * 8.0 - Vec3::Y * if i.has(btn::CROUCH) { 11.0 } else { 6.2 }, 1.6)
+        };
+        let k = 1.0 - (-rate * DT).exp();
+        self.vel += (target - self.vel) * k;
+        if self.mode == Mode::Fall && (high < AUTO_CHUTE || (jump && high < 230.0)) {
+            self.mode = Mode::Chute;
+            self.vel.y = self.vel.y.max(-22.0);
+            ev.push(SimEvent::Chute);
+        }
+        if self.mode == Mode::Chute {
+            self.vel.y = self.vel.y.max(-22.0);
+        }
+        let (mut min, mut max) = self.bounds();
+        let d = self.vel * DT;
+        for (a, v) in [(0, d.x), (2, d.z)] {
+            if move_axis(w, &mut min, &mut max, a, v) {
+                self.vel[a] *= 0.3;
+            }
+        }
+        let hit = move_axis(w, &mut min, &mut max, 1, d.y);
+        self.pos = Vec3::new((min.x + max.x) * 0.5, min.y, (min.z + max.z) * 0.5);
+        self.fence();
+        let g = w.height(self.pos.x, self.pos.z).max(SWIM);
+        if hit || self.pos.y <= g {
+            self.pos.y = self.pos.y.max(g);
+            self.mode = Mode::Walk;
+            self.grounded = true;
+            ev.push(if g <= SWIM { SimEvent::Splash } else { SimEvent::Land(5.0) });
+            self.vel = Vec3::new(self.vel.x * 0.4, 0.0, self.vel.z * 0.4);
+            self.cooldown = 0.5;
+            self.trigger = true;
+        }
+    }
+    fn fence(&mut self) {
+        let e = MAP * 0.485;
+        self.pos.x = self.pos.x.clamp(-e, e);
+        self.pos.z = self.pos.z.clamp(-e, e);
+    }
+    pub fn swimming(&self) -> bool {
+        self.mode == Mode::Walk && self.pos.y <= SWIM + 0.02
+    }
+
+    /// Hanapin kung may maaakyatan o malulusutan sa harap.
+    fn ledge(&self, w: &World) -> Option<Vault> {
+        let dir = look_dir(self.yaw, 0.0);
+        // payat nang kaunti habang dumadaan, buong lapad sa babagsakan
+        let room = |p: Vec3, h: f32, r: f32| !w.overlaps(p - Vec3::new(r, 0.0, r), p + Vec3::new(r, h, r)) && w.height(p.x, p.z) < p.y + 0.06;
+        let free = |p: Vec3, h: f32| room(p + Vec3::Y * 0.02, h, RADIUS - 0.02);
+        // gaano kalayo ang sagabal
+        let near = (1..=9).map(|k| k as f32 * 0.09).find(|d| {
+            let p = self.pos + dir * *d;
+            let r = Vec3::new(RADIUS, 0.0, RADIUS);
+            w.overlaps(p - r + Vec3::Y * VAULT.0, p + r + Vec3::Y * 1.0)
+        })?;
+        let steps = ((VAULT.1 - VAULT.0) / 0.05) as i32;
+        let edge = self.pos + dir * (near + 0.2);
+        let top = (0..=steps).map(|k| self.pos.y + VAULT.0 + k as f32 * 0.05).find(|y| free(edge.with_y(*y), TUCK_H))?;
+        // sapat ba ang taas sa kinatatayuan para umangat
+        if !free(self.pos.with_y(top), TUCK_H) {
+            return None;
+        }
+        // manipis na sagabal: lumampas sa kabila
+        for d in [0.95, 1.15, 1.4] {
+            let p = self.pos + dir * (near + d);
+            let y = w.floor(p, RADIUS, top + 0.1);
+            if y > top - 0.42 {
+                break;
+            }
+            let mid = |k: f32| free((self.pos + dir * (near + d * k)).with_y(top), TUCK_H);
+            let land = p.with_y((top - 1.3).max(y + 0.02));
+            if mid(0.45) && mid(0.7) && mid(1.0) && room(land, CROUCH_H, RADIUS + 0.005) {
+                return Some(Vault { from: self.pos, to: land, top, t: 0.0, over: true });
+            }
+        }
+        // makapal: tumungtong sa ibabaw
+        let p = (self.pos + dir * (near + 0.42)).with_y(top);
+        let y = w.floor(p, RADIUS, top + 0.02).min(top);
+        let p = p.with_y(y + 0.01);
+        (top - y < 0.12 && room(p, CROUCH_H, RADIUS + 0.005)).then_some(Vault { from: self.pos, to: p, top, t: 0.0, over: false })
+    }
+    fn vaulting(&mut self, i: &Input) {
+        let Some(mut v) = self.vault else { return };
+        v.t = (v.t + DT / v.secs()).min(1.0);
+        self.pos = v.at(v.t);
+        self.crouch = (self.crouch + DT / 0.14).min(1.0);
+        self.prone = 0.0;
+        self.aim = 0.0;
+        self.sprint = 0.0;
+        self.trigger = i.has(btn::FIRE);
+        self.cooldown = self.cooldown.max(0.18);
+        self.vault = Some(v);
+        if v.t >= 1.0 {
+            let on = (v.to - v.from).with_y(0.0).normalize_or_zero() * if v.over { 2.6 } else { 1.0 };
+            self.vel = on;
+            self.grounded = !v.over;
+            self.vault = None;
+        }
+    }
+
+    fn movement(&mut self, i: &Input, w: &World, jump: bool, ev: &mut Vec<SimEvent>) {
         let stats = self.weapon().stats();
-        // yuko: tumayo lang kung may espasyo
-        let want = i.has(btn::CROUCH);
+        // Space sa harap ng railing, bintana o pader: akyat. Gumagana rin habang nasa ere at hawak ang Space.
+        let hang = !self.grounded && i.has(btn::JUMP) && i.has(btn::FWD) && self.vel.y < 3.5 && self.vel.y > -7.0;
+        if (jump || hang) && self.prone < 0.3 && !self.swimming()
+            && let Some(v) = self.ledge(w)
+        {
+            self.vault = Some(v);
+            self.heal = 0.0;
+            self.reload = 0.0;
+            self.vel = Vec3::ZERO;
+            ev.push(SimEvent::Vault);
+            return;
+        }
+        // dapa: tumayo lang kung may espasyo
+        let low = i.has(btn::PRONE) && self.grounded && !self.swimming();
+        let was_low = self.prone;
+        self.prone = (self.prone + if low { DT / 0.5 } else { -DT / 0.45 }).clamp(0.0, 1.0);
+        if self.prone < was_low {
+            let (min, max) = self.bounds();
+            if w.overlaps(min + Vec3::Y * 0.05, max) {
+                self.prone = was_low;
+            }
+        }
+        // yuko
+        let want = (i.has(btn::CROUCH) || low || self.prone > 0.0) && !self.swimming();
         let old = self.crouch;
-        self.crouch = (self.crouch + if want { DT / 0.14 } else { -DT / 0.14 }).clamp(0.0, 1.0);
+        self.crouch = (self.crouch + if want { DT / 0.16 } else { -DT / 0.16 }).clamp(0.0, 1.0);
         if self.crouch < old {
             let (min, max) = self.bounds();
             if w.overlaps(min + Vec3::Y * 0.05, max) {
@@ -159,33 +540,41 @@ impl PlayerSim {
         let r = Vec3::new(cy, 0.0, -sy);
         let ax = |a, b| i.has(a) as i32 as f32 - i.has(b) as i32 as f32;
         let wish = (f * ax(btn::FWD, btn::BACK) + r * ax(btn::RIGHT, btn::LEFT)).normalize_or_zero();
-        let mut speed = RUN * stats.move_mult;
+        let run = i.has(btn::SPRINT) && i.has(btn::FWD) && !i.has(btn::AIM) && !i.has(btn::FIRE) && self.crouch < 0.2 && self.heal == 0.0 && !self.swimming();
+        self.sprint = (self.sprint + if run { DT / 0.25 } else { -DT / 0.15 }).clamp(0.0, 1.0);
+        let mut speed = RUN * stats.move_mult * (1.0 + (SPRINT - 1.0) * self.sprint);
         if i.has(btn::BACK) {
-            speed *= 0.85;
-        }
-        if i.has(btn::WALK) {
-            speed *= 0.5;
+            speed *= 0.8;
         }
         speed *= 1.0 - 0.55 * self.crouch;
-        speed *= 1.0 - 0.4 * self.aim;
+        speed *= 1.0 - 0.5 * self.prone;
+        speed *= 1.0 - 0.42 * self.aim;
+        if self.heal > 0.0 {
+            speed *= 0.45;
+        }
+        if self.swimming() {
+            speed *= 0.55;
+        }
 
         let target = wish * speed;
         let rate = match (self.grounded, wish == Vec3::ZERO) {
             (true, true) => 11.0,
-            (true, false) => 13.0,
-            (false, _) => 1.6,
+            (true, false) => 10.0,
+            (false, _) => 1.4,
         };
         let k = 1.0 - (-rate * DT).exp();
         self.vel.x += (target.x - self.vel.x) * k;
         self.vel.z += (target.z - self.vel.z) * k;
 
-        if self.grounded && i.has(btn::JUMP) && self.crouch < 0.5 {
+        if self.grounded && i.has(btn::JUMP) && self.crouch < 0.5 && !self.swimming() {
             self.vel.y = JUMP_V;
             self.grounded = false;
+            self.heal = 0.0;
             ev.push(SimEvent::Jump);
         }
         self.vel.y -= GRAVITY * DT;
 
+        let from = self.pos;
         let (mut min, mut max) = self.bounds();
         let start = (min, max);
         let d = self.vel * DT;
@@ -211,26 +600,54 @@ impl PlayerSim {
             self.vel.z = 0.0;
         }
         let was = self.grounded;
-        // kapag pababa ng hagdan, dumikit sa lupa
+        // kapag pababa ng hagdan, dumikit sa tinatapakan
         let down = if was && self.vel.y <= 0.0 { d.y.min(-0.32) } else { d.y };
         let before = (min, max);
-        let hy = move_axis(w, &mut min, &mut max, 1, down);
+        let mut hy = move_axis(w, &mut min, &mut max, 1, down);
         if was && !hy && self.vel.y <= 0.0 {
             (min, max) = before;
             move_axis(w, &mut min, &mut max, 1, d.y);
         }
+        self.pos = Vec3::new((min.x + max.x) * 0.5, min.y, (min.z + max.z) * 0.5);
+        // lupa
+        let mut g = w.height(self.pos.x, self.pos.z);
+        let old_g = w.height(from.x, from.z);
+        if self.pos.y < g + 0.05 && g > old_g + 1e-4 && w.normal(self.pos.x, self.pos.z).y < 0.62 && g > SWIM {
+            // sobrang tarik: hindi maakyat
+            self.pos.x = from.x;
+            self.pos.z = from.z;
+            let n = w.normal(from.x, from.z);
+            self.vel.x = n.x * 1.5;
+            self.vel.z = n.z * 1.5;
+            g = old_g;
+        }
+        // paakyat na lupa sa ilalim ng mababang bubong: hindi na kasya
+        if g > self.pos.y + 0.001 && g > SWIM {
+            let (a, b) = self.bounds();
+            let up = Vec3::Y * (g - self.pos.y);
+            if w.overlaps(a + up + Vec3::Y * 0.05, b + up) && !w.overlaps(from - Vec3::new(RADIUS, -0.05, RADIUS), from + Vec3::new(RADIUS, self.height(), RADIUS)) {
+                self.pos = from;
+                (self.vel.x, self.vel.z) = (0.0, 0.0);
+                g = old_g;
+            }
+        }
+        let g = g.max(SWIM);
+        if self.pos.y <= g || (was && !hy && self.vel.y <= 0.0 && self.pos.y - g < 0.4) {
+            self.pos.y = g;
+            hy = true;
+        }
+        self.fence();
         let fall = self.vel.y;
         self.grounded = hy && fall <= 0.0;
         if hy {
             self.vel.y = 0.0;
         }
         if self.grounded && !was {
-            ev.push(SimEvent::Land(-fall));
+            ev.push(if self.swimming() { SimEvent::Splash } else { SimEvent::Land(-fall) });
         }
-        self.pos = Vec3::new((min.x + max.x) * 0.5, min.y, (min.z + max.z) * 0.5);
     }
 
-    fn bounds(&self) -> (Vec3, Vec3) {
+    pub fn bounds(&self) -> (Vec3, Vec3) {
         (self.pos - Vec3::new(RADIUS, 0.0, RADIUS), self.pos + Vec3::new(RADIUS, self.height(), RADIUS))
     }
 
@@ -243,47 +660,75 @@ impl PlayerSim {
             self.punch = self.punch.map(|p| p * decay);
         }
 
-        let s = self.slot as usize & 3;
-        if i.slot < 4 && i.slot != self.slot && !(i.slot == 3 && self.ammo[3] + self.reserve[3] == 0) {
-            self.slot = i.slot;
+        // gamot
+        if (10..12).contains(&i.slot) && self.heal == 0.0 && self.heals[i.slot as usize - 10] > 0 {
+            self.heal_kind = i.slot - 10;
+            self.heal = HEALS[self.heal_kind as usize].0;
             self.reload = 0.0;
             self.aim = 0.0;
-            self.bloom = 0.0;
-            self.cooldown = self.weapon().stats().draw;
-            self.trigger = true;
+            ev.push(SimEvent::HealStart(self.heal_kind));
+        }
+        if self.heal > 0.0 {
+            self.aim = (self.aim - DT / 0.12).max(0.0);
+            if i.has(btn::FIRE) && !self.trigger || (i.slot < 5 && i.slot != self.slot) {
+                self.heal = 0.0;
+            } else {
+                self.heal = (self.heal - DT).max(0.0);
+                if self.heal == 0.0 {
+                    self.heals[self.heal_kind as usize] = self.heals[self.heal_kind as usize].saturating_sub(1);
+                    ev.push(SimEvent::Healed(self.heal_kind));
+                    self.cooldown = 0.3;
+                }
+                self.trigger = i.has(btn::FIRE);
+                return;
+            }
+        }
+
+        if i.slot < 5 && (i.slot != self.slot || i.slot == 4) && self.slots[i.slot as usize].is_some() {
+            if i.slot == 4 && self.slot == 4 {
+                // pindutin ulit: palitan ang granada at smoke
+                self.slots[4] = Some(if self.slots[4] == Some(WeaponId::Frag) && self.smokes > 0 { WeaponId::Smoke } else if self.frags > 0 { WeaponId::Frag } else { WeaponId::Smoke });
+            }
+            self.slot = i.slot;
+            self.draw();
             ev.push(SimEvent::Draw);
             return;
         }
         let id = self.weapon();
         let st = id.stats();
+        let s = self.slot as usize;
 
-        let aiming = i.has(btn::AIM) && self.reload == 0.0 && st.aim_fov < 1.0 && !(id == WeaponId::Lr7 && self.cooldown > 0.1);
-        self.aim = (self.aim + if aiming { DT / 0.16 } else { -DT / 0.12 }).clamp(0.0, 1.0);
+        let aiming = i.has(btn::AIM) && self.reload == 0.0 && st.aim_fov < 1.0 && !(st.scope && st.bolt && self.cooldown > 0.1) && self.sprint < 0.5 && !self.swimming();
+        self.aim = (self.aim + if aiming { DT / 0.18 } else { -DT / 0.12 }).clamp(0.0, 1.0);
 
         if self.reload > 0.0 {
             self.reload = (self.reload - DT).max(0.0);
-            if self.reload == 0.0 {
-                let take = (st.mag - self.ammo[s]).min(self.reserve[s]);
-                self.ammo[s] += take;
-                self.reserve[s] -= take;
+            if self.reload == 0.0
+                && let Some(a) = st.ammo
+            {
+                let take = (st.mag - self.mag[s]).min(self.pool[a as usize]);
+                self.mag[s] += take;
+                self.pool[a as usize] -= take;
             }
             self.trigger = i.has(btn::FIRE);
             return;
         }
-        let can_reload = st.mag > 0 && self.ammo[s] < st.mag && self.reserve[s] > 0 && self.cooldown == 0.0;
-        if can_reload && (i.has(btn::RELOAD) || self.ammo[s] == 0) {
-            self.reload = st.reload;
-            ev.push(SimEvent::Reload);
-            return;
-        }
-
         let pressed = i.has(btn::FIRE);
+        if let Some(a) = st.ammo {
+            let can = self.mag[s] < st.mag && self.pool[a as usize] > 0 && self.cooldown == 0.0;
+            if can && (i.has(btn::RELOAD) || self.mag[s] == 0 && pressed) {
+                self.reload = st.reload;
+                self.trigger = pressed;
+                ev.push(SimEvent::Reload);
+                return;
+            }
+        }
         let fire = pressed && (st.auto || !self.trigger);
         self.trigger = pressed;
-        if !fire || self.cooldown > 0.0 {
+        if !fire || self.cooldown > 0.0 || self.sprint > 0.6 || self.swimming() {
             return;
         }
-        if st.mag > 0 && self.ammo[s] == 0 {
+        if st.ammo.is_some() && self.mag[s] == 0 {
             self.cooldown = 0.3;
             ev.push(SimEvent::DryFire);
             return;
@@ -291,28 +736,36 @@ impl PlayerSim {
         self.cooldown = 60.0 / st.rpm;
         self.shots = self.shots.wrapping_add(1);
         let origin = self.eye();
-        if id == WeaponId::Frag {
-            self.ammo[s] -= 1;
+        if id.throwable() {
+            if id == WeaponId::Frag {
+                self.frags = self.frags.saturating_sub(1);
+            } else {
+                self.smokes = self.smokes.saturating_sub(1);
+            }
             let dir = (look_dir(self.yaw, self.pitch) + Vec3::Y * 0.12).normalize();
-            ev.push(SimEvent::Throw { origin: origin + dir * 0.3, vel: dir * 15.0 + self.vel * 0.5 });
+            ev.push(SimEvent::Throw { weapon: id, origin: origin + dir * 0.3, vel: dir * 17.0 + self.vel * 0.5 });
+            self.sort_throw();
             return;
         }
-        if st.mag > 0 {
-            self.ammo[s] -= 1;
+        if st.ammo.is_some() {
+            self.mag[s] -= 1;
         }
         let spread = self.spread_deg().to_radians();
-        let a = hash(self.shots * 2) * std::f32::consts::TAU;
-        let m = hash(self.shots * 2 + 1).sqrt() * spread;
-        let yaw = self.yaw + self.punch[1] + a.cos() * m;
-        let pitch = self.pitch + self.punch[0] + a.sin() * m;
-        ev.push(SimEvent::Fire { weapon: id, origin, dir: look_dir(yaw, pitch) });
+        for p in 0..st.pellets {
+            let n = self.shots.wrapping_mul(32).wrapping_add(p as u32 * 2);
+            let a = hash(n) * std::f32::consts::TAU;
+            let m = hash(n + 1).sqrt() * spread;
+            let yaw = self.yaw + self.punch[1] + a.cos() * m;
+            let pitch = self.pitch + self.punch[0] + a.sin() * m;
+            ev.push(SimEvent::Fire { weapon: id, origin, dir: look_dir(yaw, pitch), pellet: p });
+        }
 
         self.bloom = (self.bloom + st.spread[2]).min(st.spread[3]);
         // unang ilang putok paakyat, tapos lumilihis pakaliwa't kanan
         let n = self.streak;
         let side = (n * 0.55).sin() * (n / 4.0).min(1.6);
         let up = if n < 9.0 { 1.0 } else { 0.35 };
-        let ease = 1.0 - 0.25 * self.crouch - 0.15 * self.aim;
+        let ease = 1.0 - 0.25 * self.crouch - 0.15 * self.aim - 0.25 * self.prone;
         self.punch[0] = (self.punch[0] + (st.recoil.0 * up * ease).to_radians()).min(0.2);
         self.punch[1] += (st.recoil.1 * side * ease).to_radians();
         self.streak += 1.0 + self.cooldown * 9.0;
@@ -324,6 +777,20 @@ pub struct Pose {
     pub pos: Vec3,
     pub yaw: f32,
     pub crouch: f32,
+    pub prone: f32,
+    /// Gaano kataas o kababa ang paa ng nakadapa kumpara sa ulo.
+    pub tail: f32,
+}
+pub fn height(crouch: f32, prone: f32) -> f32 {
+    let c = STAND_H + (CROUCH_H - STAND_H) * crouch;
+    c + (PRONE_H - c) * prone
+}
+/// Haba ng katawan ng nakadapa mula sa ulo.
+pub const LYING: f32 = 1.45;
+/// Taas ng tinutuntungan sa paanan ng nakadapa, kumpara sa ulo.
+pub fn lying_tail(w: &World, pos: Vec3, yaw: f32) -> f32 {
+    let p = pos - look_dir(yaw, 0.0) * LYING;
+    (w.floor(p, 0.05, pos.y + 0.9) - pos.y).clamp(-0.9, 0.9)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -352,15 +819,19 @@ fn ray_capsule(o: Vec3, d: Vec3, a: Vec3, b: Vec3, r: f32) -> Option<f32> {
 }
 
 pub fn hit_player(o: Vec3, d: Vec3, p: &Pose) -> Option<(f32, Part)> {
-    let h = STAND_H + (CROUCH_H - STAND_H) * p.crouch;
+    let h = height(p.crouch, 0.0);
     let y = |v: f32| p.pos + Vec3::Y * v;
     let fwd = look_dir(p.yaw, 0.0);
     let mut best: Option<(f32, Part)> = None;
-    for (t, part) in [
+    // nakadapa: pahiga ang mga kapsula, nakasunod sa libis
+    let lie = |back: f32, up: f32| p.pos - fwd * back + Vec3::Y * (up + p.tail * back / LYING);
+    let flat = [(ray_capsule(o, d, lie(-0.06, 0.33), lie(0.02, 0.33), 0.135), Part::Head), (ray_capsule(o, d, lie(0.2, 0.22), lie(0.62, 0.2), 0.21), Part::Body), (ray_capsule(o, d, lie(0.8, 0.14), lie(1.5, 0.1), 0.15), Part::Legs)];
+    let tall = [
         (ray_capsule(o, d, y(h - 0.17) + fwd * 0.03, y(h - 0.1) + fwd * 0.03, 0.135), Part::Head),
         (ray_capsule(o, d, y(h * 0.53), y(h - 0.46), 0.25), Part::Body),
         (ray_capsule(o, d, y(0.15), y(h * 0.45), 0.2), Part::Legs),
-    ] {
+    ];
+    for (t, part) in if p.prone > 0.6 { flat } else { tall } {
         if let Some(t) = t
             && best.is_none_or(|b| t < b.0)
         {
@@ -410,48 +881,117 @@ mod tests {
         e
     }
     #[test]
-    fn spawns_are_free_and_walls_hold() {
-        let w = World::bodega();
-        for t in [Team::Alpha, Team::Bravo] {
-            for s in &w.spawns[t.index()] {
-                for k in 0..16 {
-                    let mut p = PlayerSim::spawn(*s, t, WeaponId::Ar4);
-                    let (a, b) = p.bounds();
-                    assert!(!w.overlaps(a, b), "spawn {s} blocked");
-                    p.yaw = k as f32 * 0.39;
-                    run(&mut p, &w, btn::FWD | if k % 2 == 0 { btn::JUMP } else { 0 }, 1500);
-                    let (a, b) = p.bounds();
-                    assert!(!w.overlaps(a, b), "stuck in a wall at {}", p.pos);
-                    assert!(p.pos.x.abs() < 32.0 && p.pos.z.abs() < 24.0 && p.pos.y > -0.1, "escaped {}", p.pos);
-                }
+    fn drops_and_lands_everywhere() {
+        let w = World::isla();
+        for k in 0..60 {
+            let a = k as f32 * 0.7;
+            let from = Vec3::new(a.cos() * 900.0, PLANE_Y, a.sin() * 900.0);
+            let mut p = PlayerSim::spawn(from, -from.with_y(0.0).normalize() * PLANE_V, Mode::Plane);
+            run(&mut p, &w, 0, 60 * (3 + k % 22));
+            let e = run(&mut p, &w, btn::JUMP, 1);
+            assert!(e.iter().any(|e| matches!(e, SimEvent::Exit)));
+            let mut n = 0;
+            while p.mode != Mode::Walk {
+                run(&mut p, &w, btn::FWD, 1);
+                n += 1;
+                assert!(n < 60 * 90, "hindi lumapag: {:?}", p.pos);
+            }
+            p.slots[0] = Some(WeaponId::Ar4);
+            for j in 0..40 {
+                p.yaw = j as f32 * 1.3 + a;
+                run(&mut p, &w, btn::FWD | btn::SPRINT | if j % 3 == 0 { btn::JUMP } else { 0 }, 90);
+                let g = w.height(p.pos.x, p.pos.z).max(SWIM);
+                assert!(p.pos.y >= g - 0.02, "lumubog sa lupa {} vs {g}", p.pos);
+                let (a, b) = p.bounds();
+                assert!(p.vault.is_some() || !w.overlaps(a + Vec3::splat(0.004), b - Vec3::splat(0.004)), "nasa loob ng pader {}", p.pos);
             }
         }
     }
+    /// Subukan ang lahat ng bintana at railing na malapit sa bawat gusali: may malusutan ba at hindi ba lumulubog sa pader?
     #[test]
-    fn climbs_stairs_to_catwalk() {
-        let w = World::bodega();
-        let mut p = PlayerSim::spawn(Vec3::new(-9.6, 0.0, -6.8), Team::Alpha, WeaponId::Ar4);
-        let mut top: f32 = 0.0;
-        for _ in 0..150 {
-            run(&mut p, &w, btn::FWD, 1);
-            top = top.max(p.pos.y);
+    fn vaults_through_windows_and_rails() {
+        let w = World::isla();
+        let mut stat = std::collections::BTreeMap::<String, (u32, u32)>::new();
+        let mut seen = std::collections::HashSet::new();
+        for o in &w.objects {
+            if !seen.insert(o.prefab.clone()) {
+                continue;
+            }
+            let e = w.extents[&o.prefab];
+            let (a, b) = turn_box(e.0, e.1, o.rot);
+            let s = stat.entry(o.prefab.clone()).or_default();
+            for side in 0..4 {
+                let len = if side % 2 == 0 { b.x - a.x } else { b.z - a.z };
+                for k in 0..(len / 0.35) as i32 {
+                    let u = k as f32 * 0.35 + 0.2;
+                    let (p, yaw) = match side {
+                        0 => (Vec3::new(a.x + u, 0.0, b.z + 1.2), 0.0),
+                        1 => (Vec3::new(b.x + 1.2, 0.0, a.z + u), std::f32::consts::FRAC_PI_2),
+                        2 => (Vec3::new(a.x + u, 0.0, a.z - 1.2), std::f32::consts::PI),
+                        _ => (Vec3::new(a.x - 1.2, 0.0, a.z + u), -std::f32::consts::FRAC_PI_2),
+                    };
+                    let p = p + o.pos.with_y(0.0);
+                    let p = p.with_y(w.floor(p.with_y(0.0), RADIUS, o.pos.y + 0.6) + 0.02);
+                    let mut s_ = PlayerSim::spawn(p, Vec3::ZERO, Mode::Walk);
+                    s_.yaw = yaw;
+                    if w.overlaps(p - Vec3::new(0.3, -0.05, 0.3), p + Vec3::new(0.3, 1.8, 0.3)) {
+                        continue;
+                    }
+                    s.1 += 1;
+                    let mut done = false;
+                    for n in 0..150 {
+                        let e = run(&mut s_, &w, btn::FWD | if n % 12 == 0 { btn::JUMP } else { 0 }, 1);
+                        done |= e.iter().any(|e| matches!(e, SimEvent::Vault));
+                        if s_.vault.is_none() {
+                            let (a, b) = s_.bounds();
+                            assert!(!w.overlaps(a + Vec3::splat(0.004), b - Vec3::new(0.004, 0.08, 0.004)), "nasa loob ng pader {} {}", o.prefab, s_.pos);
+                        }
+                    }
+                    let far = (s_.pos - p).with_y(0.0).dot(look_dir(yaw, 0.0));
+                    s.0 += (done || far > 1.7) as u32;
+                }
+            }
         }
-        assert!(top > 2.9, "only reached {top} at {}", p.pos);
+        println!("{stat:?}");
+        // walang makakalusot sa mga ito kung sira ang vault
+        assert!(stat["bahay1"].0 > 4, "{stat:?}");
     }
     #[test]
-    fn mag_empties_then_reloads() {
-        let w = World::bodega();
-        let mut p = PlayerSim::spawn(w.spawns[0][0], Team::Alpha, WeaponId::Ar4);
-        run(&mut p, &w, 0, 30);
-        let e = run(&mut p, &w, btn::FIRE, 200);
-        let shots = e.iter().filter(|e| matches!(e, SimEvent::Fire { .. })).count();
-        assert_eq!(shots, 30);
-        run(&mut p, &w, 0, 160);
-        assert_eq!((p.ammo[0], p.reserve[0]), (30, 60));
+    fn prone_lowers_and_stands_up() {
+        let w = World::isla();
+        let y = w.height(0.0, 0.0) + 0.5;
+        let mut p = PlayerSim::spawn(Vec3::new(0.0, y, 0.0), Vec3::ZERO, Mode::Walk);
+        run(&mut p, &w, btn::PRONE, 90);
+        assert!(p.height() < 0.6 && p.grounded);
+        let pose = Pose { pos: p.pos, yaw: p.yaw, crouch: p.crouch, prone: p.prone, tail: lying_tail(&w, p.pos, p.yaw) };
+        // ang putok sa taas ng dibdib ng nakatayo ay lalampas sa nakadapa
+        assert!(hit_player(p.pos + Vec3::new(0.0, 1.2, 5.0), -Vec3::Z, &pose).is_none());
+        run(&mut p, &w, 0, 90);
+        assert!(p.height() > 1.7);
+    }
+    #[test]
+    fn inventory_and_reload() {
+        let w = World::isla();
+        let y = w.height(0.0, 0.0) + 40.0;
+        let mut p = PlayerSim::spawn(Vec3::new(0.0, y, 0.0), Vec3::ZERO, Mode::Walk);
+        assert!(p.take(Item::Gun(WeaponId::Ar4), 30).is_empty());
+        p.take(Item::Ammo(Ammo::A556), 60);
+        assert_eq!((p.slot, p.mag[0], p.pool[0]), (0, 30, 60));
+        run(&mut p, &w, 0, 60);
+        let e = run(&mut p, &w, btn::FIRE, 160);
+        assert_eq!(e.iter().filter(|e| matches!(e, SimEvent::Fire { .. })).count(), 30);
+        run(&mut p, &w, 0, 200);
+        assert_eq!((p.mag[0], p.pool[0]), (30, 30));
+        p.take(Item::Gun(WeaponId::Lr7), 5);
+        let left = p.take(Item::Gun(WeaponId::Sm9), 30);
+        assert_eq!(left, vec![(Item::Gun(WeaponId::Ar4), 30)]);
+        p.take(Item::Vest(2), 150);
+        assert_eq!(p.take(Item::Vest(1), 100), vec![(Item::Vest(1), 100)]);
+        assert_eq!(p.vest, (2, 150));
     }
     #[test]
     fn hitboxes() {
-        let p = Pose { pos: Vec3::ZERO, yaw: 0.0, crouch: 0.0 };
+        let p = Pose { pos: Vec3::ZERO, yaw: 0.0, crouch: 0.0, prone: 0.0, tail: 0.0 };
         let hit = |y: f32, x: f32| hit_player(Vec3::new(x, y, 10.0), Vec3::NEG_Z, &p).map(|h| h.1);
         assert_eq!(hit(1.68, 0.0), Some(Part::Head));
         assert_eq!(hit(1.2, 0.0), Some(Part::Body));

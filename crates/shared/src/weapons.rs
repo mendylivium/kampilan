@@ -1,27 +1,38 @@
+use crate::Ammo;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
 pub enum WeaponId {
     Ar4,
+    Au5,
     Rk7,
     Sm9,
+    Vk12,
+    Mg5,
+    Dm14,
+    K30,
     Lr7,
     P12,
+    S38,
     Bolo,
     Frag,
+    Smoke,
 }
 
 pub struct Weapon {
     pub name: &'static str,
+    /// Pangalan ng modelo at tunog.
+    pub file: &'static str,
+    pub ammo: Option<Ammo>,
     pub auto: bool,
     pub damage: f32,
+    pub pellets: u8,
     pub head_mult: f32,
     /// Layo kung saan nagsisimulang humina, at ang pinakamababang multiplier.
     pub falloff: (f32, f32),
     pub rpm: f32,
     pub mag: u16,
-    pub reserve: u16,
     pub reload: f32,
     pub draw: f32,
     /// Degrees: nakatayo, dagdag kapag gumagalaw, dagdag bawat putok, maximum bloom.
@@ -30,69 +41,93 @@ pub struct Weapon {
     /// Degrees bawat putok: pataas, patagilid.
     pub recoil: (f32, f32),
     pub aim_fov: f32,
+    /// May teleskopyo na tumatakip sa buong screen kapag nakatutok.
+    pub scope: bool,
+    /// Kailangang ikasa pagkatapos ng bawat putok.
+    pub bolt: bool,
     pub move_mult: f32,
     pub range: f32,
+    pub desc: &'static str,
 }
 
 impl WeaponId {
-    pub const ALL: [WeaponId; 7] = [Self::Ar4, Self::Rk7, Self::Sm9, Self::Lr7, Self::P12, Self::Bolo, Self::Frag];
-    pub const PRIMARIES: [WeaponId; 4] = [Self::Ar4, Self::Rk7, Self::Sm9, Self::Lr7];
+    pub const ALL: [WeaponId; 14] = [
+        Self::Ar4, Self::Au5, Self::Rk7, Self::Sm9, Self::Vk12, Self::Mg5, Self::Dm14, Self::K30, Self::Lr7, Self::P12, Self::S38, Self::Bolo, Self::Frag, Self::Smoke,
+    ];
+    /// Slot na kinalalagyan: 0 mahabang baril (dalawa ang lagayan), 2 pistola, 3 bolo, 4 ibinabato.
+    pub const fn class(self) -> u8 {
+        match self {
+            Self::P12 | Self::S38 => 2,
+            Self::Bolo => 3,
+            Self::Frag | Self::Smoke => 4,
+            _ => 0,
+        }
+    }
+    pub fn throwable(self) -> bool {
+        self.class() == 4
+    }
 
     /// Dito binabalanse ang mga armas.
     pub const fn stats(self) -> &'static Weapon {
         const BASE: Weapon = Weapon {
-            name: "",
-            auto: true,
-            damage: 0.0,
-            head_mult: 3.0,
-            falloff: (25.0, 0.7),
-            rpm: 600.0,
-            mag: 30,
-            reserve: 90,
-            reload: 2.3,
-            draw: 0.6,
-            spread: [0.35, 1.6, 0.16, 2.2],
-            aim_spread_mult: 0.55,
-            recoil: (0.55, 0.22),
-            aim_fov: 0.8,
-            move_mult: 1.0,
-            range: 200.0,
+            name: "", file: "", ammo: None, auto: true, damage: 0.0, pellets: 1, head_mult: 2.3, falloff: (60.0, 0.7), rpm: 600.0, mag: 30, reload: 2.3, draw: 0.6,
+            spread: [0.9, 1.7, 0.16, 2.2], aim_spread_mult: 0.12, recoil: (0.55, 0.22), aim_fov: 0.72, scope: false, bolt: false, move_mult: 1.0, range: 500.0, desc: "",
         };
         match self {
-            Self::Ar4 => &const { Weapon { name: "AR-4", damage: 27.0, rpm: 720.0, ..BASE } },
+            Self::Ar4 => &const { Weapon { name: "AR-4", file: "ar4", ammo: Some(Ammo::A556), damage: 24.0, rpm: 750.0, desc: "Assault rifle, balanse", ..BASE } },
+            Self::Au5 => &const {
+                Weapon { name: "AU-5", file: "au5", ammo: Some(Ammo::A556), damage: 23.0, rpm: 690.0, falloff: (80.0, 0.75), recoil: (0.45, 0.16), reload: 2.8, draw: 0.5, move_mult: 1.02, desc: "Bullpup, kalmado ang recoil", ..BASE }
+            },
             Self::Rk7 => &const {
-                Weapon { name: "RK-7", damage: 35.0, rpm: 600.0, recoil: (0.8, 0.34), spread: [0.45, 1.9, 0.22, 2.8], reload: 2.6, move_mult: 0.96, ..BASE }
+                Weapon { name: "RK-7", file: "rk7", ammo: Some(Ammo::A762), damage: 30.0, rpm: 600.0, recoil: (0.78, 0.34), spread: [1.0, 1.9, 0.22, 2.8], reload: 2.6, move_mult: 0.97, desc: "Assault rifle, malakas", ..BASE }
             },
             Self::Sm9 => &const {
+                Weapon { name: "SM-9", file: "sm9", ammo: Some(Ammo::A9), damage: 19.0, rpm: 880.0, falloff: (18.0, 0.5), recoil: (0.36, 0.2), spread: [0.8, 0.8, 0.12, 2.0], reload: 1.9, draw: 0.45, move_mult: 1.05, desc: "SMG, pangmalapitan", ..BASE }
+            },
+            Self::Vk12 => &const {
                 Weapon {
-                    name: "SM-9", damage: 21.0, rpm: 860.0, falloff: (12.0, 0.5), recoil: (0.36, 0.2),
-                    spread: [0.7, 0.8, 0.14, 2.4], reload: 1.9, draw: 0.45, move_mult: 1.08, reserve: 120, ..BASE
+                    name: "VK-12", file: "vk12", ammo: Some(Ammo::A12), auto: false, damage: 13.0, pellets: 9, head_mult: 1.5, falloff: (9.0, 0.15), rpm: 66.0, mag: 6, reload: 3.2, draw: 0.6,
+                    spread: [2.6, 0.7, 0.0, 0.0], aim_spread_mult: 0.7, recoil: (3.0, 0.6), aim_fov: 0.85, bolt: true, range: 70.0, desc: "Shotgun, 9 na bola bawat putok", ..BASE
+                }
+            },
+            Self::Mg5 => &const {
+                Weapon {
+                    name: "MG-5", file: "mg5", ammo: Some(Ammo::A762), damage: 28.0, rpm: 720.0, mag: 100, reload: 5.2, draw: 1.0, spread: [1.6, 3.0, 0.10, 2.0], recoil: (0.62, 0.36), falloff: (90.0, 0.8), move_mult: 0.86,
+                    desc: "Machine gun, 100 bala", ..BASE
+                }
+            },
+            Self::Dm14 => &const {
+                Weapon {
+                    name: "DM-14", file: "dm14", ammo: Some(Ammo::A762), auto: false, damage: 46.0, rpm: 300.0, mag: 10, reload: 2.6, draw: 0.75, spread: [2.2, 2.6, 0.5, 2.0], aim_spread_mult: 0.03, recoil: (1.5, 0.35),
+                    aim_fov: 0.24, scope: true, falloff: (150.0, 0.85), move_mult: 0.94, range: 700.0, desc: "Marksman rifle, may scope", ..BASE
+                }
+            },
+            Self::K30 => &const {
+                Weapon {
+                    name: "K-30", file: "k30", ammo: Some(Ammo::A762), auto: false, damage: 79.0, head_mult: 2.5, rpm: 48.0, mag: 5, reload: 3.0, draw: 0.85, spread: [2.8, 2.8, 0.0, 0.0], aim_spread_mult: 0.015, recoil: (2.6, 0.5),
+                    aim_fov: 0.30, scope: true, bolt: true, falloff: (150.0, 0.85), move_mult: 0.95, range: 700.0, desc: "Lumang riple, isa-isa ang putok", ..BASE
                 }
             },
             Self::Lr7 => &const {
                 Weapon {
-                    name: "LR-7", auto: false, damage: 95.0, head_mult: 2.5, falloff: (80.0, 0.9), rpm: 45.0, mag: 5, reserve: 25,
-                    reload: 3.1, draw: 0.9, spread: [3.5, 3.0, 0.0, 0.0], aim_spread_mult: 0.01, recoil: (2.6, 0.5), aim_fov: 0.25,
-                    move_mult: 0.9, ..BASE
+                    name: "LR-7", file: "lr7", ammo: Some(Ammo::A338), auto: false, damage: 118.0, head_mult: 2.5, rpm: 40.0, mag: 5, reload: 3.4, draw: 1.0, spread: [3.5, 3.2, 0.0, 0.0], aim_spread_mult: 0.006, recoil: (3.2, 0.5),
+                    aim_fov: 0.15, scope: true, bolt: true, falloff: (250.0, 0.9), move_mult: 0.88, range: 900.0, desc: "Sniper, pinakamalakas", ..BASE
                 }
             },
             Self::P12 => &const {
-                Weapon {
-                    name: "P-12", auto: false, damage: 26.0, falloff: (14.0, 0.55), rpm: 420.0, mag: 12, reserve: 48, reload: 1.6,
-                    draw: 0.35, spread: [0.5, 1.0, 0.3, 2.0], recoil: (0.9, 0.25), move_mult: 1.08, ..BASE
-                }
+                Weapon { name: "P-12", file: "p12", ammo: Some(Ammo::A9), auto: false, damage: 24.0, falloff: (18.0, 0.55), rpm: 420.0, mag: 15, reload: 1.6, draw: 0.35, spread: [0.8, 1.0, 0.3, 2.0], aim_spread_mult: 0.3, recoil: (0.9, 0.25), move_mult: 1.05, desc: "Pistola", ..BASE }
+            },
+            Self::S38 => &const {
+                Weapon { name: "S-38", file: "s38", ammo: Some(Ammo::A9), auto: false, damage: 33.0, falloff: (24.0, 0.55), rpm: 300.0, mag: 8, reload: 1.7, draw: 0.35, spread: [0.7, 1.0, 0.4, 2.0], aim_spread_mult: 0.25, recoil: (1.3, 0.3), move_mult: 1.05, desc: "Lumang pistola, mas malakas", ..BASE }
             },
             Self::Bolo => &const {
-                Weapon {
-                    name: "BOLO", auto: true, damage: 60.0, head_mult: 2.0, falloff: (99.0, 1.0), rpm: 110.0, mag: 0, reserve: 0,
-                    draw: 0.4, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, move_mult: 1.15, range: 2.1, ..BASE
-                }
+                Weapon { name: "BOLO", file: "bolo", damage: 55.0, head_mult: 1.8, falloff: (99.0, 1.0), rpm: 100.0, mag: 0, draw: 0.4, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, move_mult: 1.08, range: 2.2, desc: "Laging dala", ..BASE }
             },
             Self::Frag => &const {
-                Weapon {
-                    name: "FRAG", auto: false, damage: 130.0, rpm: 60.0, mag: 1, reserve: 1, reload: 0.7, draw: 0.5, spread: [0.0; 4],
-                    recoil: (0.0, 0.0), aim_fov: 1.0, move_mult: 1.05, ..BASE
-                }
+                Weapon { name: "GRANADA", file: "frag", auto: false, damage: 130.0, rpm: 60.0, mag: 0, draw: 0.5, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, move_mult: 1.02, desc: "Pampasabog", ..BASE }
+            },
+            Self::Smoke => &const {
+                Weapon { name: "SMOKE", file: "smoke", auto: false, damage: 0.0, rpm: 60.0, mag: 0, draw: 0.5, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, move_mult: 1.02, desc: "Usok na pantakip", ..BASE }
             },
         }
     }
@@ -105,5 +140,7 @@ impl WeaponId {
     }
 }
 
-pub const FRAG_FUSE: f32 = 2.4;
-pub const FRAG_RADIUS: f32 = 6.5;
+pub const FRAG_FUSE: f32 = 3.0;
+pub const FRAG_RADIUS: f32 = 7.0;
+pub const SMOKE_TIME: f32 = 22.0;
+pub const SMOKE_RADIUS: f32 = 5.0;

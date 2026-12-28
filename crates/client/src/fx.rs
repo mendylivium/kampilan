@@ -1,5 +1,6 @@
 //! Panandaliang effects at tunog.
 use crate::assets::{Library, ViewModelRoot};
+use crate::isla::{Kits, spawn_parts};
 use crate::session::Session;
 use crate::settings::Settings;
 use crate::view::MainCam;
@@ -9,7 +10,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use rand::Rng;
-use shared::{Surface, WeaponId};
+use shared::{SMOKE_RADIUS, SMOKE_TIME, Surface, WeaponId};
 use std::collections::{HashMap, VecDeque};
 
 #[derive(Resource)]
@@ -51,6 +52,14 @@ pub struct Puff {
 }
 #[derive(Component)]
 pub struct Glow(f32);
+#[derive(Component)]
+pub struct Cloud {
+    roll: f32,
+    from: Vec3,
+    to: Vec3,
+    size: f32,
+    spin: f32,
+}
 
 pub fn setup(mut commands: Commands, mut m: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
     let glow = |r: f32, g: f32, b: f32| StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(r, g, b)), unlit: true, fog_enabled: false, ..default() };
@@ -82,8 +91,8 @@ impl Fx<'_, '_> {
     pub fn flash_view(&mut self, w: WeaponId, at: Vec3, seed: u32) {
         let size = match w {
             WeaponId::Sm9 => 0.09,
-            WeaponId::P12 => 0.12,
-            WeaponId::Lr7 => 0.26,
+            WeaponId::P12 | WeaponId::S38 => 0.12,
+            WeaponId::Lr7 | WeaponId::K30 | WeaponId::Vk12 => 0.26,
             _ => 0.17,
         };
         let Some((e, _)) = self.vms.iter().find(|v| *v.1 == Visibility::Inherited) else { return };
@@ -116,7 +125,15 @@ impl Fx<'_, '_> {
         self.commands.spawn((Mesh3d(self.m.shell.clone()), MeshMaterial3d(self.m.brass.clone()), NotShadowCaster, Life { t: 0.0, max: 1.6 }, Move { v, g: 9.0, spin: Vec3::new(14.0, 3.0, 9.0), floor: at.y - 1.55 }, Transform { translation: at, rotation: rot * Quat::from_rotation_x(1.57), scale: Vec3::ONE }));
     }
     pub fn puff(&mut self, at: Vec3, v: Vec3, size: f32, grow: f32, life: f32, c: Color) {
-        let mat = self.mats.add(StandardMaterial { base_color: c, base_color_texture: Some(self.lib.smoke.clone()), alpha_mode: AlphaMode::Blend, unlit: true, cull_mode: None, ..default() });
+        let t = self.lib.smoke.clone();
+        self.cloud(t, at, v, size, grow, life, c);
+    }
+    pub fn soot(&mut self, at: Vec3, v: Vec3, size: f32, grow: f32, life: f32, c: Color) {
+        let t = self.lib.usok.clone();
+        self.cloud(t, at, v, size, grow, life, c);
+    }
+    fn cloud(&mut self, tex: Handle<Image>, at: Vec3, v: Vec3, size: f32, grow: f32, life: f32, c: Color) {
+        let mat = self.mats.add(StandardMaterial { base_color: c, base_color_texture: Some(tex), alpha_mode: AlphaMode::Blend, unlit: true, cull_mode: None, ..default() });
         let roll = rand::rng().random_range(0.0..6.28);
         self.commands.spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(mat), NotShadowCaster, Life { t: 0.0, max: life }, Puff { grow, alpha: c.alpha(), roll }, Move { v, g: 0.0, spin: Vec3::ZERO, floor: -99.0 }, Transform::from_translation(at).with_scale(Vec3::splat(size))));
     }
@@ -135,13 +152,18 @@ impl Fx<'_, '_> {
             Surface::Wood => Color::srgba(0.6, 0.48, 0.34, 0.45),
             Surface::Dirt => Color::srgba(0.6, 0.5, 0.36, 0.55),
             Surface::Metal => Color::srgba(0.6, 0.6, 0.6, 0.2),
+            Surface::Water => Color::srgba(0.85, 0.92, 0.95, 0.7),
         };
+        if s == Surface::Water {
+            self.puff(at + Vec3::Y * 0.25, Vec3::Y * 1.6, 0.25, 1.3, 0.5, c);
+            return;
+        }
         self.puff(at + n * 0.05, n * 0.7, 0.12, 1.1, 0.55, c);
         self.bits(at, n, 5, s == Surface::Metal, if s == Surface::Metal { 5.0 } else { 2.6 });
         let roll = rand::rng().random_range(0.0..6.28);
         let e = self
             .commands
-            .spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.hole.clone()), NotShadowCaster, Life { t: 0.0, max: 14.0 }, Transform { translation: at + n * 0.004, rotation: Self::facing(n) * Quat::from_rotation_z(roll), scale: Vec3::splat(0.12) }))
+            .spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.hole.clone()), NotShadowCaster, Life { t: 0.0, max: 14.0 }, Transform { translation: at + n * 0.004, rotation: Self::facing(n) * Quat::from_rotation_z(roll), scale: Vec3::splat(0.085) }))
             .id();
         self.holes.0.push_back(e);
         if self.holes.0.len() > 90
@@ -152,6 +174,21 @@ impl Fx<'_, '_> {
     }
     pub fn blood(&mut self, at: Vec3, dir: Vec3) {
         self.puff(at, dir * 0.8, 0.1, 1.0, 0.3, Color::srgba(0.42, 0.05, 0.04, 0.75));
+    }
+    /// Usok na pantakip: makakapal na ulap na dahan-dahang lumalaki at nawawala.
+    pub fn smoke_cloud(&mut self, at: Vec3) {
+        let mut r = rand::rng();
+        for k in 0..46 {
+            let a = k as f32 * 2.399;
+            let d = (k as f32 / 46.0).sqrt() * SMOKE_RADIUS * 0.85;
+            let p = at + Vec3::new(a.cos() * d, r.random_range(0.4..2.6) * (1.0 - d / SMOKE_RADIUS * 0.45), a.sin() * d);
+            let g = r.random_range(0.52..0.68);
+            let mat = self.mats.add(StandardMaterial { base_color: Color::srgba(g, g, g * 1.02, 0.0), base_color_texture: Some(self.lib.smoke.clone()), alpha_mode: AlphaMode::Blend, unlit: true, cull_mode: None, ..default() });
+            self.commands.spawn((
+                Mesh3d(self.m.quad.clone()), MeshMaterial3d(mat), NotShadowCaster, Life { t: 0.0, max: SMOKE_TIME + r.random_range(-2.0..1.0) }, Cloud { roll: r.random_range(0.0..6.28), from: at + Vec3::Y * 0.3, to: p, size: r.random_range(2.4..3.8), spin: r.random_range(-0.06..0.06) },
+                Transform::from_translation(at).with_scale(Vec3::splat(0.2)),
+            ));
+        }
     }
     pub fn boom(&mut self, at: Vec3) {
         let mut r = rand::rng();
@@ -172,12 +209,12 @@ impl Fx<'_, '_> {
 
 pub fn update(
     mut commands: Commands, time: Res<Time>, cam: Query<&GlobalTransform, With<MainCam>>, mut mats: ResMut<Assets<StandardMaterial>>,
-    mut q: Query<(Entity, &mut Life, &mut Transform, Option<&mut Move>, Option<&mut Puff>, Option<&MeshMaterial3d<StandardMaterial>>, Option<&Glow>, Option<&mut PointLight>), Without<Beam>>,
+    mut q: Query<(Entity, &mut Life, &mut Transform, Option<&mut Move>, Option<&mut Puff>, Option<&MeshMaterial3d<StandardMaterial>>, Option<&Glow>, Option<&mut PointLight>, Option<&Cloud>), Without<Beam>>,
     mut beams: Query<(Entity, &mut Beam, &mut Transform), Without<Life>>,
 ) {
     let dt = time.delta_secs();
     let face = cam.single().map_or(Quat::IDENTITY, |c| c.rotation());
-    for (e, mut l, mut t, mv, puff, mat, glow, light) in &mut q {
+    for (e, mut l, mut t, mv, puff, mat, glow, light, cloud) in &mut q {
         l.t += dt;
         if l.t > l.max {
             commands.entity(e).try_despawn();
@@ -196,6 +233,16 @@ pub fn update(
             if m.g == 0.0 {
                 m.v *= (-2.0 * dt).exp();
             }
+        }
+        if let Some(c) = cloud {
+            let g = 1.0 - (-l.t * 1.1).exp();
+            t.translation = c.from.lerp(c.to, g) + Vec3::Y * l.t * 0.03;
+            t.scale = Vec3::splat(c.size * (0.15 + 0.85 * g) * (1.0 + l.t * 0.012));
+            t.rotation = face * Quat::from_rotation_z(c.roll + c.spin * l.t);
+            if let Some(mut m) = mat.and_then(|m| mats.get_mut(m)) {
+                m.base_color.set_alpha(0.92 * (l.t * 0.9).min(1.0) * ((l.max - l.t) / 5.0).clamp(0.0, 1.0));
+            }
+            continue;
         }
         if let Some(p) = puff {
             t.scale += Vec3::splat(p.grow * dt * (1.0 - k * 0.7));
@@ -219,7 +266,7 @@ pub fn update(
 }
 
 /// Mga granada na lumilipad.
-pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Library>, mut live: Local<HashMap<u16, Entity>>, mut q: Query<&mut Transform>, time: Res<Time>) {
+pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Library>, kits: Res<Kits>, mut live: Local<HashMap<u16, Entity>>, mut q: Query<&mut Transform>, time: Res<Time>) {
     let empty = HashMap::new();
     let now = session.as_ref().map_or(&empty, |s| &s.frags);
     live.retain(|id, e| {
@@ -229,7 +276,7 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
         }
         keep
     });
-    for (id, b) in now {
+    for (id, (smoke, b)) in now {
         let Some((_, p)) = b.back() else { continue };
         match live.get(id) {
             Some(e) => {
@@ -241,7 +288,8 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
                 }
             }
             None => {
-                let e = commands.spawn((WorldAssetRoot(lib.guns[&WeaponId::Frag].clone()), Transform::from_translation(*p))).id();
+                let e = commands.spawn((Transform::from_translation(*p), Visibility::Inherited)).id();
+                spawn_parts(&mut commands, &lib, &kits, if *smoke { "smoke_lo" } else { "frag_lo" }, e, 0);
                 live.insert(*id, e);
             }
         }
@@ -250,17 +298,25 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
 
 #[derive(Resource)]
 pub struct Sounds(HashMap<String, Handle<AudioSource>>);
-const NAMES: [&str; 36] = [
-    "ar4", "rk7", "sm9", "lr7", "p12", "mag_out", "mag_in", "bolt", "draw", "dry", "swing", "throw", "step_c0", "step_c1", "step_c2", "step_c3", "step_m0",
-    "step_m1", "step_m2", "step_m3", "land", "hit", "headshot", "kill", "hurt", "impact0", "impact1", "impact2", "impact_m", "bounce", "boom", "ui", "start",
-    "win", "lose", "ambient",
+const NAMES: [&str; 68] = [
+    "ar4", "rk7", "sm9", "lr7", "p12", "au5", "mg5", "dm14", "k30", "vk12", "s38", "mag_out", "mag_in", "bolt", "draw", "dry", "swing", "throw", "step_c0", "step_c1", "step_c2", "step_c3", "step_m0", "step_m1", "step_m2", "step_m3", "step_d0", "step_d1",
+    "step_d2", "step_d3", "step_w0", "step_w1", "step_w2", "step_w3", "land", "hit", "headshot", "kill", "hurt", "impact0", "impact1", "impact2", "impact_m", "bounce", "boom", "ui", "start", "win", "lose", "ambient", "wind", "hum", "chute", "heal", "pick",
+    "splash", "hiss", "zone", "alarm", "bounce", "preno", "makina_jeep", "makina_trike", "busina_jeep", "bomba1", "bomba2", "arangkada", "busina_trike",
 ];
+impl Sounds {
+    pub fn get(&self, n: &str) -> Handle<AudioSource> {
+        self.0[n].clone()
+    }
+}
 #[derive(Component)]
 pub struct Ambient;
 
 pub fn load_sounds(mut commands: Commands, server: Res<AssetServer>) {
     let map: HashMap<_, _> = NAMES.iter().map(|n| (n.to_string(), server.load(format!("sounds/{n}.wav")))).collect();
     commands.spawn((Ambient, AudioPlayer::new(map["ambient"].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.35))));
+    for n in ["wind", "hum"] {
+        commands.spawn((crate::view::Loop(n), AudioPlayer::new(map[n].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0))));
+    }
     commands.insert_resource(Sounds(map));
 }
 pub fn volume(s: Res<Settings>, mut g: ResMut<GlobalVolume>, mut amb: Query<&mut AudioSink, With<Ambient>>) {
@@ -279,6 +335,30 @@ pub struct Sfx<'w, 's> {
     cam: Query<'w, 's, &'static GlobalTransform, With<MainCam>>,
 }
 impl Sfx<'_, '_> {
+    /// Putok: malayo ang abot, at nahuhuli ang tunog sa malayo.
+    pub fn shot(&mut self, w: WeaponId, at: Vec3) {
+        let (vol, reach) = match w.class() {
+            2 => (0.9, 26.0),
+            _ if w.stats().bolt || w == WeaponId::Dm14 => (1.15, 55.0),
+            _ if w == WeaponId::Sm9 => (0.85, 26.0),
+            _ => (1.0, 40.0),
+        };
+        self.far(w.stats().file, vol, at, reach);
+    }
+    /// Tunog na mas mabagal humina kaysa sa karaniwan.
+    pub fn far(&mut self, name: &str, vol: f32, at: Vec3, reach: f32) {
+        let ear = self.cam.single().map_or(Vec3::ZERO, |c| c.translation());
+        let d = at.distance(ear);
+        let v = vol / (1.0 + (d / reach).powf(1.6));
+        if v < 0.012 {
+            return;
+        }
+        let Some(h) = self.sounds.0.get(name).cloned() else { return };
+        // mas mababa ang tono sa malayo
+        let speed = rand::rng().random_range(0.97..1.03) * (1.0 - (d / 900.0).min(0.25));
+        let near = ear + (at - ear).normalize_or(Vec3::Z);
+        self.commands.spawn((AudioPlayer::new(h), PlaybackSettings::DESPAWN.with_speed(speed).with_volume(Volume::Linear(v)).with_spatial(true).with_spatial_scale(SpatialScale::new(1.0)), Transform::from_translation(near)));
+    }
     pub fn play(&mut self, name: &str, vol: f32, at: Option<Vec3>) {
         let Some(h) = self.sounds.0.get(name).cloned() else { return };
         let speed = rand::rng().random_range(0.96..1.04);
@@ -300,12 +380,20 @@ impl Sfx<'_, '_> {
             }
         }
     }
-    pub fn step(&mut self, at: Option<Vec3>, vol: f32, metal: bool) {
+    pub fn step(&mut self, at: Option<Vec3>, vol: f32, s: Surface) {
         let k = rand::rng().random_range(0..4);
-        self.play(&format!("step_{}{k}", if metal { "m" } else { "c" }), vol, at);
+        let c = match s {
+            Surface::Metal => "m",
+            Surface::Wood => "w",
+            Surface::Dirt | Surface::Water => "d",
+            Surface::Concrete => "c",
+        };
+        self.play(&format!("step_{c}{k}"), vol, at);
     }
     pub fn impact(&mut self, at: Vec3, s: Surface) {
         let k = rand::rng().random_range(0..3);
-        if s == Surface::Metal { self.play("impact_m", 0.4, Some(at)) } else { self.play(&format!("impact{k}"), 0.5, Some(at)) }
+        if s == Surface::Water {
+            self.play("splash", 0.3, Some(at));
+        } else if s == Surface::Metal { self.play("impact_m", 0.4, Some(at)) } else { self.play(&format!("impact{k}"), 0.5, Some(at)) }
     }
 }
