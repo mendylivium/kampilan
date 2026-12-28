@@ -20,7 +20,7 @@ pub fn on_activate(a: On<Activate>, mut w: MessageWriter<Click>) {
 pub struct MenuRoot;
 #[derive(Component, Clone, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Practice(f32), Direct, Login, Register, Logout, Refresh, JoinServer(i64), Sens(f32), Vol(f32), Fov(f32), Qual, Full, Loot, Voice, VoiceVol(f32), Render(f32), Fps, Resume, Look(i8), Squad(i8), Leave, Quit,
+    Go(Page), Practice(f32), Direct, Login, Register, Logout, Refresh, JoinServer(i64), Sens(f32), Vol(f32), Fov(f32), Qual, Full, Loot, Voice, VoiceVol(f32), Render(f32), Fps, Resume, Look(i8), Squad(i8), Sky(i8), Leave, Quit,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Page {
@@ -42,6 +42,8 @@ enum Got {
 #[derive(Resource)]
 pub struct Menu {
     pub page: Page,
+    /// Panahon sa Practice; None = random.
+    pub sky: Option<shared::net::Sky>,
     focus: Option<Field>,
     pass: String,
     account: Option<api::Session>,
@@ -56,7 +58,7 @@ pub struct Menu {
 impl Default for Menu {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Menu { page: Page::Main, focus: None, pass: String::new(), account: None, servers: vec![], busy: false, tx, rx: Mutex::new(rx), dirty: true, was_paused: false, was_loading: true }
+        Menu { page: Page::Main, sky: None, focus: None, pass: String::new(), account: None, servers: vec![], busy: false, tx, rx: Mutex::new(rx), dirty: true, was_paused: false, was_loading: true }
     }
 }
 
@@ -172,7 +174,7 @@ pub fn clicks(
                 m.refresh(&s);
             }
         }
-        Act::Practice(skill) => enter(Join::Practice { bots: 40, skill, squad: s.squad.clamp(1, 4) as usize, lobby: 14.0 }, &mut commands, &mut next, &mut notice, &isla),
+        Act::Practice(skill) => enter(Join::Practice { bots: 40, skill, squad: s.squad.clamp(1, 4) as usize, lobby: 14.0, sky: m.sky }, &mut commands, &mut next, &mut notice, &isla),
         Act::Direct => enter(Join::Direct(s.address.clone()), &mut commands, &mut next, &mut notice, &isla),
         Act::Login | Act::Register => {
             if !m.busy {
@@ -202,6 +204,14 @@ pub fn clicks(
         Act::Fps => s.fps = match s.fps { 0 => 30, 30 => 60, 60 => 90, 90 => 144, _ => 0 },
         Act::Resume => typing.paused = false,
         Act::Look(d) => s.look = (s.look as i8 + d).rem_euclid(LOOKS.len() as i8) as u8,
+        Act::Sky(d) => {
+            use shared::net::Sky;
+            let n = Sky::ALL.len() as i8 + 1;
+            let i = m.sky.and_then(|x| Sky::ALL.iter().position(|y| *y == x)).map_or(0, |i| i as i8 + 1);
+            let i = (i + d).rem_euclid(n);
+            m.sky = if i == 0 { None } else { Some(Sky::ALL[i as usize - 1]) };
+            m.dirty = true;
+        }
         Act::Squad(d) => s.squad = (s.squad as i8 + d).clamp(1, 4) as u8,
         Act::Leave => {
             commands.remove_resource::<Session>();
@@ -286,6 +296,7 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
                 Page::Practice => {
                     text(p, "40 players sa isla, bots ang kalaban.".into(), 15.0, DIM);
                     step(p, "Laki ng squad", if s.squad <= 1 { "Solo".into() } else { s.squad.to_string() }, Act::Squad(-1), Act::Squad(1));
+                    step(p, "Panahon", m.sky.map_or("Kahit ano".into(), |x| x.name().to_string()), Act::Sky(-1), Act::Sky(1));
                     text(p, "Gaano kagaling ang bots?".into(), 17.0, PAPER);
                     button(p, "Madali", Act::Practice(0.2), 300.0);
                     button(p, "Katamtaman", Act::Practice(0.5), 300.0);

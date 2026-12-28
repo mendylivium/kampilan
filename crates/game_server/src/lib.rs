@@ -31,6 +31,8 @@ pub struct Config {
     /// Kapag may master, kailangan ng join token para makapasok.
     pub master: Option<String>,
     pub official_key: Option<String>,
+    /// None = pabago-bago bawat laban.
+    pub sky: Option<Sky>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -43,6 +45,7 @@ impl Default for Config {
             lobby: 30.0,
             skill: 0.5,
             master: None,
+            sky: None,
             official_key: None,
         }
     }
@@ -110,7 +113,7 @@ struct Parked {
     car: Car,
     paint: u8,
     hp: f32,
-    seats: [Option<u8>; 8],
+    seats: [Option<u8>; SEATS],
     /// Tick kung kailan huling gumalaw o may sakay.
     awake: u32,
     /// Sino ang huling nanakit, at kailan sasabog kapag nasusunog na.
@@ -125,7 +128,10 @@ struct Game {
     world: World,
     nav: Nav,
     players: [Option<Player>; MAX_PLAYERS],
-    frags: Vec<(u16, u8, bool, Frag)>,
+    frags: Vec<(u16, u8, WeaponId, Frag)>,
+    /// Apoy: gitna, hanggang anong tick, at kung sino ang bumato.
+    fires: Vec<(Vec3, u32, u8)>,
+    sky: Sky,
     smokes: Vec<(Vec3, u32)>,
     next_frag: u16,
     loot: Vec<Option<Loot>>,
@@ -137,6 +143,16 @@ struct Game {
     plane: Option<ServerMsg>,
     out: Vec<(To, bool, ServerMsg)>,
     results: Vec<api::MatchResult>,
+}
+
+/// Mas madalas ang maaraw kaysa sa ulan.
+fn pick_sky(fixed: Option<Sky>) -> Sky {
+    fixed.unwrap_or_else(|| match rand::rng().random_range(0..100) {
+        0..=37 => Sky::Araw,
+        38..=64 => Sky::Hamog,
+        65..=82 => Sky::Kulimlim,
+        _ => Sky::Ulan,
+    })
 }
 
 enum To {
@@ -279,9 +295,10 @@ impl Game {
     fn new(cfg: Config) -> Game {
         let world = World::isla();
         let nav = Nav::new(&world);
+        let cfg_sky = pick_sky(cfg.sky);
         let idle = Zone { from: (Vec2::ZERO, 1400.0), to: (Vec2::ZERO, 1400.0), start: 0, end: 1, stage: 0, dps: 0.0 };
         Game {
-            left: cfg.lobby, cfg, world, nav, players: std::array::from_fn(|_| None), frags: vec![], smokes: vec![], next_frag: 0, loot: vec![], cars: vec![], tick: 0, phase: Phase::Lobby, zone: idle, plane: None, out: vec![], results: vec![],
+            left: cfg.lobby, cfg, world, nav, players: std::array::from_fn(|_| None), frags: vec![], fires: vec![], sky: cfg_sky, smokes: vec![], next_frag: 0, loot: vec![], cars: vec![], tick: 0, phase: Phase::Lobby, zone: idle, plane: None, out: vec![], results: vec![],
         }
     }
 
@@ -395,6 +412,7 @@ impl Game {
         self.roster(&[]);
         self.match_state();
         self.out.push((To::One(id), true, ServerMsg::Zone(self.zone)));
+        self.out.push((To::One(id), true, ServerMsg::Sky(self.sky)));
         if let Some(p) = &self.plane {
             self.out.push((To::One(id), true, p.clone()));
         }
@@ -551,8 +569,8 @@ impl Game {
         let mut rng = rand::rng();
         self.cars.clear();
         for (kind, at, yaw) in self.world.cars.clone() {
-            if self.cars.len() < 60 && rng.random_bool(0.8) {
-                self.cars.push(Parked { car: Car::park(kind, at.x, at.z, yaw, &self.world), paint: rng.random_range(0..PAINTS), hp: kind.stats().hp, seats: [None; 8], awake: 0, by: None, burn: None, crash: 0 });
+            if self.cars.len() < 90 && rng.random_bool(0.8) {
+                self.cars.push(Parked { car: Car::park(kind, at.x, at.z, yaw, &self.world), paint: rng.random_range(0..kind.stats().paints), hp: kind.stats().hp, seats: [None; SEATS], awake: 0, by: None, burn: None, crash: 0 });
             }
         }
     }
@@ -565,20 +583,29 @@ impl Game {
             }
             return;
         }
-        let Some(c) = self.cars.get_mut(car).filter(|c| c.hp > 0.0) else { return };
-        let near = c.car.kind.stats().hull.iter().map(|(x, z)| c.car.at(*x, 0.0, *z).distance(p.sim.pos)).fold(f32::MAX, f32::min);
-        if !p.alive || p.sim.mode != Mode::Walk || p.sim.vault.is_some() || near > 3.2 {
-            log::info!("#{id} hindi nakasakay: buhay {} {:?} layo {near:.1}", p.alive, p.sim.mode);
+        let (alive, sim, sq) = (p.alive, p.sim, p.squad);
+        let Some(c) = self.cars.get(car).filter(|c| c.hp > 0.0) else { return };
+        let near = c.car.kind.stats().hull.iter().map(|(x, z)| c.car.at(*x, 0.0, *z).distance(sim.pos)).fold(f32::MAX, f32::min);
+        if !alive || sim.mode != Mode::Walk || sim.vault.is_some() || near > 3.2 {
+            log::info!("#{id} hindi nakasakay: buhay {} {:?} layo {near:.1}", alive, sim.mode);
             return;
         }
         // huwag sumakay sa sasakyan ng kalaban
-        let sq = p.squad;
         let riders: Vec<u8> = c.seats.iter().flatten().copied().collect();
         if riders.iter().any(|r| self.players[*r as usize].as_ref().is_some_and(|q| q.squad != sq)) {
             return;
         }
         let c = &mut self.cars[car];
-        let Some(seat) = (0..c.car.kind.stats().seats.len()).find(|i| c.seats[*i].is_none()) else { return };
+        // galing sa likod ng jeep na may driver: sumabit; kung hindi, unang bakanteng upuan
+        let at = c.car.rot().inverse() * (sim.pos - c.car.pos);
+        let n = c.car.kind.stats().seats.len();
+        let mut order: Vec<usize> = (0..n).collect();
+        if n > HANG as usize && at.z > 2.9 && c.seats[0].is_some() {
+            let side = HANG as usize + (at.x < 0.0) as usize;
+            order.retain(|i| *i < HANG as usize);
+            order.splice(0..0, [side, HANG as usize * 2 + 1 - side]);
+        }
+        let Some(seat) = order.into_iter().find(|i| c.seats[*i].is_none()) else { return };
         c.seats[seat] = Some(id as u8);
         c.awake = self.tick;
         self.sit(id, car, seat as u8);
@@ -795,7 +822,9 @@ impl Game {
                     36..=59 => (Item::Bandage, rng.random_range(2..=4)),
                     60..=70 => (Item::Medkit, 1),
                     71..=80 => (Item::Frag, 1),
-                    81..=88 => (Item::Smoke, 1),
+                    81..=86 => (Item::Smoke, 1),
+                    87..=92 => (Item::Molotov, rng.random_range(1..=2)),
+                    93..=95 => (Item::Gun(WeaponId::Balisong), 0),
                     _ => { let a = Ammo::ALL[rng.random_range(0..4)]; (Item::Ammo(a), a.pack() * 2) }
                 };
                 self.lay(at, i, n);
@@ -858,6 +887,7 @@ impl Game {
         self.fill_cars();
         self.frags.clear();
         self.smokes.clear();
+        self.fires.clear();
         let a = rng.random_range(0.0..std::f32::consts::TAU);
         let dir = Vec3::new(a.cos(), 0.0, a.sin());
         let from = Vec3::new(-dir.z, 0.0, dir.x) * rng.random_range(-260.0..260.0) - dir * MAP * 0.46 + Vec3::Y * PLANE_Y;
@@ -938,6 +968,8 @@ impl Game {
     fn to_lobby(&mut self) {
         self.phase = Phase::Lobby;
         self.left = self.cfg.lobby;
+        self.sky = pick_sky(self.cfg.sky);
+        self.out.push((To::All, true, ServerMsg::Sky(self.sky)));
         self.plane = None;
         self.loot.clear();
         self.cars.clear();
@@ -1049,7 +1081,12 @@ impl Game {
                 SimEvent::Fire { weapon, origin, dir, pellet } => self.shoot(id, view, weapon, origin, dir, pellet),
                 SimEvent::Throw { weapon, origin, vel } => {
                     self.next_frag = self.next_frag.wrapping_add(1);
-                    self.frags.push((self.next_frag, id as u8, weapon == WeaponId::Smoke, Frag { pos: origin, vel, fuse: if weapon == WeaponId::Smoke { 1.8 } else { FRAG_FUSE } }));
+                    let fuse = match weapon {
+                        WeaponId::Smoke => 1.8,
+                        WeaponId::Molotov => 7.0,
+                        _ => FRAG_FUSE,
+                    };
+                    self.frags.push((self.next_frag, id as u8, weapon, Frag { pos: origin, vel, fuse }));
                 }
                 SimEvent::Horn => {
                     if let Some(s) = self.players[id].as_ref().and_then(|p| p.sim.seat) {
@@ -1062,20 +1099,7 @@ impl Game {
                         self.out.push((To::Near(p.sim.pos, 260.0, 255), true, ServerMsg::Rev { car: s.car }));
                     }
                 }
-                SimEvent::Crash(v) => {
-                    if let Some(s) = self.players[id].as_ref().and_then(|p| p.sim.seat) {
-                        let c = &mut self.cars[s.car as usize];
-                        if v > 5.0 && self.tick >= c.crash + 30 {
-                            c.crash = self.tick;
-                            self.hurt_car(s.car as usize, (v - 4.0) * 14.0, None);
-                        }
-                        if v > 9.0 && self.cars[s.car as usize].crash == self.tick {
-                            for r in self.cars[s.car as usize].seats.into_iter().flatten() {
-                                self.damage(None, r as usize, (v - 8.0) * 5.0, Cause::Fall, Part::Body, None);
-                            }
-                        }
-                    }
-                }
+                SimEvent::Crash(v) => self.crashed(id, v),
                 SimEvent::Healed(k) => {
                     let (_, top, plus) = HEALS[k as usize];
                     let p = self.players[id].as_mut().unwrap();
@@ -1090,15 +1114,28 @@ impl Game {
         self.step_cars();
         self.auto_loot();
         let mut booms = vec![];
-        for (_, owner, smoke, f) in &mut self.frags {
-            f.step(&self.world);
+        for (_, owner, kind, f) in &mut self.frags {
+            let hit = f.step(&self.world);
+            // ang molotov ay nababasag sa unang tama, pati sa sasakyan
+            let v = f.vel.length();
+            if *kind == WeaponId::Molotov && (hit.is_some() || v < 1.0 || self.cars.iter().any(|c| c.car.pos.distance_squared(f.pos) < 40.0 && c.car.ray(f.pos, f.vel / v, v * DT + 0.1).is_some())) {
+                f.fuse = 0.0;
+            }
             if f.fuse <= 0.0 {
-                booms.push((*owner, *smoke, f.pos));
+                booms.push((*owner, *kind, f.pos));
             }
         }
         self.frags.retain(|f| f.3.fuse > 0.0);
-        for (owner, smoke, pos) in booms {
-            if smoke {
+        for (owner, kind, pos) in booms {
+            if kind == WeaponId::Molotov {
+                let g = self.world.floor(pos, 0.1, pos.y + 0.3);
+                if g < 0.02 {
+                    continue; // sa tubig: walang apoy
+                }
+                let pos = pos.with_y(g);
+                self.fires.push((pos, self.tick + (FIRE_TIME * TICK_HZ as f32) as u32, owner));
+                self.out.push((To::Near(pos, 700.0, 255), true, ServerMsg::Fire { pos }));
+            } else if kind == WeaponId::Smoke {
                 self.smokes.push((pos, self.tick + (SMOKE_TIME * TICK_HZ as f32) as u32));
                 self.out.push((To::Near(pos, 700.0, 255), true, ServerMsg::Smoke { pos }));
             } else {
@@ -1106,6 +1143,8 @@ impl Game {
             }
         }
         self.smokes.retain(|s| s.1 > self.tick);
+        self.fires.retain(|f| f.1 > self.tick);
+        self.burn();
         // sakit sa labas ng zone, bawat segundo
         if live && self.tick % 60 == 30 {
             let (c, r) = self.zone.now(self.tick as f32);
@@ -1175,7 +1214,7 @@ impl Game {
             }
             let hit = hit_player(origin, dir, &pose).or_else(|| {
                 // mas maluwag ang bolo: sapat na ang nakaharap at malapit
-                (weapon == WeaponId::Bolo && c.length() < range && c.normalize().dot(dir) > 0.75).then_some((c.length(), Part::Body))
+                (weapon.melee() && c.length() < range && c.normalize().dot(dir) > 0.75).then_some((c.length(), Part::Body))
             });
             if let Some((t, part)) = hit
                 && best.is_none_or(|b| t < b.0)
@@ -1187,7 +1226,7 @@ impl Game {
         // bakal ng mga sasakyan; hindi tinatamaan ng nakasakay ang sarili niyang sasakyan
         let mine = self.players[id].as_ref().and_then(|p| p.sim.seat).map(|s| s.car as usize);
         let limit = wall.or(best.map(|b| b.0)).unwrap_or(range);
-        let steel = if weapon == WeaponId::Bolo { None } else { self.cars.iter().enumerate().filter(|c| Some(c.0) != mine).filter_map(|(k, c)| Some((c.car.ray(origin, dir, limit)?, k))).min_by(|a, b| a.0.total_cmp(&b.0)) };
+        let steel = if weapon.melee() { None } else { self.cars.iter().enumerate().filter(|c| Some(c.0) != mine).filter_map(|(k, c)| Some((c.car.ray(origin, dir, limit)?, k))).min_by(|a, b| a.0.total_cmp(&b.0)) };
         if let Some((t, k)) = steel {
             self.hurt_car(k, weapon.damage_at(t) * 1.1, Some(id as u8));
         }
@@ -1199,7 +1238,7 @@ impl Game {
         if pellet < 4 || best.is_some() {
             self.out.push((To::Near(origin, 750.0, id as u8), false, ServerMsg::Shot { id: id as u8, weapon, origin, end, flesh: best.is_some() }));
         }
-        if weapon != WeaponId::Bolo && pellet == 0 {
+        if !weapon.melee() && pellet == 0 {
             self.alert(squad, origin);
         }
         if let Some((t, j, part)) = best {
@@ -1208,6 +1247,9 @@ impl Game {
                 Part::Body => 1.0,
                 Part::Legs => 0.75,
             };
+            // balisong mula sa likod
+            let behind = weapon == WeaponId::Balisong && self.players[j].as_ref().is_some_and(|p| look_dir(p.sim.yaw, 0.0).dot(dir) > 0.4);
+            let mult = if behind { mult * 2.0 } else { mult };
             self.hurt(id, j, weapon.damage_at(t) * mult, weapon, part, origin);
         }
     }
@@ -1220,6 +1262,53 @@ impl Game {
                 let d = p.sim.pos.distance(at);
                 if d < 26.0 || (d < 130.0 && rng.random_bool(0.004)) {
                     b.alert = Some(at);
+                }
+            }
+        }
+    }
+
+    /// Bumangga ang minamaneho ng player na ito.
+    fn crashed(&mut self, id: usize, v: f32) {
+        if let Some(s) = self.players[id].as_ref().and_then(|p| p.sim.seat) {
+            let c = &mut self.cars[s.car as usize];
+            if v > 5.0 && self.tick >= c.crash + 30 {
+                c.crash = self.tick;
+                self.hurt_car(s.car as usize, (v - 4.0) * 14.0, None);
+            }
+            if v > 9.0 && self.cars[s.car as usize].crash == self.tick {
+                for r in self.cars[s.car as usize].seats.into_iter().flatten() {
+                    self.damage(None, r as usize, (v - 8.0) * 5.0, Cause::Fall, Part::Body, None);
+                    // tumitilapon ang sakay ng motor at ang nakasabit
+                    let hang = self.players[r as usize].as_ref().and_then(|p| p.sim.seat).is_some_and(|x| x.seat >= HANG);
+                    if self.cars[s.car as usize].car.kind == Ride::Motor || hang {
+                        self.alight(r as usize, true);
+                        if let Some(p) = &mut self.players[r as usize] {
+                            p.sim.vel += Vec3::Y * 3.0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    /// Sinusunog ng molotov ang nakatayo o dumadaan sa apoy, pati ang mga sasakyan.
+    fn burn(&mut self) {
+        if self.tick % 15 != 0 {
+            return;
+        }
+        for (at, _, by) in self.fires.clone() {
+            for j in 0..MAX_PLAYERS {
+                let Some(p) = self.players[j].as_ref().filter(|p| p.alive && p.sim.mode == Mode::Walk) else { continue };
+                let d = p.sim.pos - at;
+                if d.with_y(0.0).length() < FIRE_RADIUS && d.y.abs() < 1.6 && self.world.line_of_sight(at + Vec3::Y * 0.5, p.sim.pos + Vec3::Y * 0.5) {
+                    let mate = j != by as usize && self.players[by as usize].as_ref().is_some_and(|b| b.squad == p.squad);
+                    if !mate {
+                        self.hurt(by as usize, j, FIRE_DPS * 0.25, WeaponId::Molotov, Part::Legs, at);
+                    }
+                }
+            }
+            for k in 0..self.cars.len() {
+                if self.cars[k].car.kind.stats().hull.iter().any(|(x, z)| self.cars[k].car.at(*x, 0.0, *z).distance(at) < FIRE_RADIUS + 0.6) {
+                    self.hurt_car(k, 22.0, Some(by));
                 }
             }
         }
@@ -1311,6 +1400,7 @@ impl Game {
         v.alive = false;
         v.hp = 0.0;
         v.watch = by.filter(|k| *k != to).map(|k| k as u8);
+        let at = v.sim.pos;
         let squad = v.squad;
         let kills = v.kills;
         self.alight(to, true);
@@ -1320,7 +1410,7 @@ impl Game {
         {
             p.kills += 1;
         }
-        self.out.push((To::All, true, ServerMsg::Kill { killer: by.map(|b| b as u8), victim: to as u8, cause, head: part == Part::Head }));
+        self.out.push((To::All, true, ServerMsg::Kill { killer: by.map(|b| b as u8), victim: to as u8, cause, head: part == Part::Head, at }));
         // tapos na ang squad: ibigay ang pwesto
         if !self.players.iter().flatten().any(|p| p.alive && p.squad == squad) {
             for (i, p) in self.players.iter_mut().enumerate().filter_map(|(i, p)| p.as_mut().map(|p| (i, p))) {
@@ -1479,6 +1569,68 @@ mod tests {
         assert_eq!(g.cars[0].hp, 0.0);
         g.message(1, ClientMsg::Board(0));
         assert!(g.players[a].as_ref().unwrap().sim.seat.is_none(), "sumakay sa sunog");
+    }
+    #[test]
+    fn people_hang_on_the_back() {
+        let (mut g, a, b) = two_people();
+        g.message(1, ClientMsg::Board(0));
+        let c = g.cars[0].car;
+        // mula sa likod, sa kanang gilid
+        g.players[b].as_mut().unwrap().sim = PlayerSim::spawn(c.at(0.7, 0.1, -4.4), Vec3::ZERO, Mode::Walk);
+        g.message(2, ClientMsg::Board(0));
+        assert_eq!(g.players[b].as_ref().unwrap().sim.seat, Some(Seat { car: 0, seat: HANG }));
+        hold(&mut g, a, btn::FWD, 200);
+        hold(&mut g, b, 0, 1);
+        let p = &g.players[b].as_ref().unwrap().sim;
+        assert!(p.crouch == 0.0 && p.pos.distance(g.cars[0].car.seat(HANG)) < 0.6);
+        g.message(2, ClientMsg::Shift(HANG + 1));
+        assert_eq!(g.cars[0].seats[HANG as usize + 1], Some(b as u8));
+        g.message(2, ClientMsg::Board(255));
+        assert_eq!(g.players[b].as_ref().unwrap().sim.mode, Mode::Walk);
+    }
+    #[test]
+    fn motor_throws_riders_in_a_crash() {
+        let (mut g, a, _) = two_people();
+        let k = g.cars.iter().position(|c| c.car.kind == Ride::Motor).expect("walang motor sa mapa");
+        let c = g.cars[k].car;
+        g.players[a].as_mut().unwrap().sim = PlayerSim::spawn(c.exit(0, &g.world).unwrap(), Vec3::ZERO, Mode::Walk);
+        g.message(1, ClientMsg::Board(k as u8));
+        assert!(g.players[a].as_ref().unwrap().sim.car.is_some());
+        hold(&mut g, a, btn::FWD, 60);
+        assert!(g.cars[k].car.speed > 3.0);
+        // tuluyang bangga
+        g.crashed(a, 14.0);
+        let p = g.players[a].as_ref().unwrap();
+        assert!(p.sim.mode == Mode::Walk && p.hp < 100.0 && p.hp > 0.0, "{}", p.hp);
+    }
+    #[test]
+    fn molotov_burns_and_goes_out() {
+        let (mut g, a, _) = two_people();
+        let foe = 2;
+        let at = g.players[a].as_ref().unwrap().sim.pos;
+        let there = (0..16).map(|k| { let d = Vec2::from_angle(k as f32 * 0.4) * 9.0; let q = at + Vec3::new(d.x, 0.0, d.y); q.with_y(g.world.height(q.x, q.z)) }).find(|q| g.world.line_of_sight(at + Vec3::Y * 1.5, *q + Vec3::Y * 0.4)).unwrap();
+        g.players[foe].as_mut().unwrap().sim = PlayerSim::spawn(there, Vec3::ZERO, Mode::Walk);
+        let p = &mut g.players[a].as_mut().unwrap().sim;
+        p.take(Item::Molotov, 2);
+        assert_eq!((p.slots[4], p.molos), (Some(WeaponId::Molotov), 2));
+        p.take(Item::Frag, 1);
+        p.slot = 4;
+        g.frags.push((1, a as u8, WeaponId::Molotov, Frag { pos: there + Vec3::Y * 2.0, vel: Vec3::NEG_Y * 5.0, fuse: 7.0 }));
+        hold(&mut g, foe, 0, 60);
+        assert_eq!(g.fires.len(), 1);
+        assert!(g.out.iter().any(|m| matches!(m.2, ServerMsg::Fire { .. })));
+        let hp = g.players[foe].as_ref().unwrap().hp;
+        assert!(hp < 95.0 && hp > 60.0, "{hp}");
+        for _ in 0..(FIRE_TIME as usize + 1) * 60 { g.step(); }
+        assert!(g.fires.is_empty());
+    }
+    #[test]
+    fn balisong_replaces_the_bolo_only_when_asked() {
+        let (mut g, a, _) = two_people();
+        let p = &mut g.players[a].as_mut().unwrap().sim;
+        assert!(!p.wants(Item::Gun(WeaponId::Balisong), 0));
+        let left = p.take(Item::Gun(WeaponId::Balisong), 0);
+        assert_eq!((p.slots[3], left), (Some(WeaponId::Balisong), vec![(Item::Gun(WeaponId::Bolo), 0)]));
     }
     #[test]
     fn jeep_runs_over_enemies() {

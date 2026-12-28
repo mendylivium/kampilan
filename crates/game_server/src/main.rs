@@ -10,6 +10,7 @@ const HELP: &str = "Kampilan game server
   --skill 0..1        husay ng bots
   --squad N           ilan bawat squad, 1 hanggang 4 (default 1)
   --lobby N           segundo ng paghihintay bago lumipad (default 30)
+  --weather W         araw, hamog, kulimlim o ulan (default: pabago-bago)
   --master URL        hal. https://master.example.com (walang nito = open/LAN server)
 
 Env: KAMPILAN_OFFICIAL_KEY para sa official servers.";
@@ -34,6 +35,15 @@ fn main() {
             "--skill" => c.skill = v.parse().unwrap_or_else(|_| fail(&a)),
             "--squad" => c.squad = v.parse().unwrap_or_else(|_| fail(&a)),
             "--lobby" => c.lobby = v.parse().unwrap_or_else(|_| fail(&a)),
+            "--weather" => {
+                c.sky = Some(match v.as_str() {
+                    "araw" => shared::net::Sky::Araw,
+                    "hamog" => shared::net::Sky::Hamog,
+                    "kulimlim" => shared::net::Sky::Kulimlim,
+                    "ulan" => shared::net::Sky::Ulan,
+                    _ => fail(&a),
+                })
+            }
             "--master" => c.master = Some(v),
             _ => fail(&a),
         }

@@ -6,6 +6,26 @@ pub const CH_RELIABLE: u8 = 1;
 pub const MAX_PLAYERS: usize = 60;
 
 pub type PlayerId = u8;
+/// Panahon sa isla; isa bawat laban.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Sky {
+    #[default]
+    Araw,
+    Hamog,
+    Kulimlim,
+    Ulan,
+}
+impl Sky {
+    pub const ALL: [Sky; 4] = [Sky::Araw, Sky::Hamog, Sky::Kulimlim, Sky::Ulan];
+    pub fn name(self) -> &'static str {
+        match self {
+            Sky::Araw => "Maaraw",
+            Sky::Hamog => "Mahamog",
+            Sky::Kulimlim => "Makulimlim",
+            Sky::Ulan => "Umuulan",
+        }
+    }
+}
 /// Layo (m) kung hanggang saan naririnig ang boses.
 pub const VOICE_R: f32 = 45.0;
 
@@ -37,7 +57,7 @@ pub struct Snapshot {
     /// Kung patay na: sino ang pinapanood.
     pub watch: Option<PlayerId>,
     pub players: Vec<NetPlayer>,
-    pub frags: Vec<(u16, bool, [i32; 3])>,
+    pub frags: Vec<(u16, WeaponId, [i32; 3])>,
     pub cars: Vec<NetCar>,
 }
 
@@ -183,7 +203,8 @@ pub enum ServerMsg {
     /// Mga gamit sa paligid: idagdag at alisin.
     Loot { add: Vec<Loot>, del: Vec<u16> },
     Spawned { id: PlayerId },
-    Kill { killer: Option<PlayerId>, victim: PlayerId, cause: Cause, head: bool },
+    /// `at` = kung saan natumba.
+    Kill { killer: Option<PlayerId>, victim: PlayerId, cause: Cause, head: bool, at: Vec3 },
     /// Para sa bumaril: hit marker.
     Hit { part: Part, killed: bool, damage: u8 },
     /// Para sa tinamaan: direksyon ng pinanggalingan.
@@ -194,6 +215,9 @@ pub enum ServerMsg {
     Horn { car: u8 },
     /// Bomba ng makina ng jeep.
     Rev { car: u8 },
+    /// Kumalat ang apoy ng molotov dito.
+    Fire { pos: Vec3 },
+    Sky(Sky),
     /// Boses ng malapit na player.
     Voice { id: PlayerId, seq: u16, data: Vec<u8> },
     /// May napulot nang kusa.

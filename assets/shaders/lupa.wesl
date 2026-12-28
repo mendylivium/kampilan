@@ -13,6 +13,8 @@ import bevy_pbr::render::{
 @group(3) @binding(104) var splat_s: sampler;
 @group(3) @binding(105) var macro_t: texture_2d<f32>;
 @group(3) @binding(106) var shape_t: texture_2d<f32>;
+// x = basa (0 tuyo, 1 umuulan)
+@group(3) @binding(107) var<uniform> air: vec4<f32>;
 
 const MAP: f32 = 2048.0;
 
@@ -116,13 +118,23 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let wet = 1.0 - smoothstep(0.25, 0.75, h + (n1 - 0.5) * 0.25);
     c *= 1.0 - 0.45 * wet;
     rough = mix(rough, 0.22, wet * 0.8);
+    // ulan: mas madilim ang basang lupa, may mga sanaw sa mga daan at patag
+    var pool = 0.0;
+    if air.x > 0.0 {
+        let hard = clamp(asph + dirt, 0.0, 1.0);
+        let dip = noise(p * 0.33 + 3.0) * 0.6 + noise(p * 1.1 + 9.0) * 0.4;
+        pool = smoothstep(0.56, 0.66, dip) * (0.35 + 0.65 * hard) * (1.0 - smoothstep(0.02, 0.06, slope)) * air.x;
+        c *= mix(1.0, 0.62, air.x * (0.55 + 0.45 * hard));
+        c = mix(c, c * 0.55, pool);
+        rough = mix(mix(rough, 0.42, air.x * (0.45 + 0.4 * hard)), 0.07, pool);
+    }
 
     pbr.material.base_color = vec4(c, 1.0);
-    pbr.material.perceptual_roughness = clamp(max(rough, 0.62 - 0.45 * wet), 0.18, 1.0);
+    pbr.material.perceptual_roughness = clamp(max(rough, 0.62 - 0.45 * max(wet, air.x * 1.25)), mix(0.18, 0.06, air.x), 1.0);
     pbr.material.metallic = 0.0;
-    pbr.material.reflectance = vec3(mix(0.16, 0.45, max(wet, asph * 0.7)));
+    pbr.material.reflectance = vec3(mix(0.16, 0.45, max(max(wet, pool), asph * 0.7)));
     pbr.diffuse_occlusion *= m.g;
-    pbr.N = normalize(vec3(N.x + tn.x, N.y, N.z - tn.y));
+    pbr.N = normalize(vec3(N.x + tn.x * (1.0 - pool), N.y, N.z - tn.y * (1.0 - pool)));
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(pbr, apply_pbr_lighting(pbr));
     return out;

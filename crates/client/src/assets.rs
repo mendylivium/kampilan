@@ -37,6 +37,9 @@ pub struct Library {
     pub smoke: Handle<Image>,
     /// Makapal at maitim: tambutso at sunog.
     pub usok: Handle<Image>,
+    pub flame: Handle<Image>,
+    /// Apoy sa basahan ng molotov.
+    pub wick: Handle<StandardMaterial>,
     pub hole: Handle<StandardMaterial>,
     pub blob: Handle<StandardMaterial>,
     pub map: Handle<Image>,
@@ -75,10 +78,15 @@ impl Library {
     }
 }
 
+/// Modelo at pintura ng sasakyan. May dalawang disenyo ang jeep: ang una (0-3) at ang may bilog na likod (4 pataas).
+pub fn body(k: shared::Ride, paint: u8) -> (&'static str, u8) {
+    let p = paint % k.stats().paints;
+    if k == shared::Ride::Jeep && p >= 4 { ("jeepb", p - 4) } else { (k.stats().file, p) }
+}
 impl Library {
     pub fn car(&self, k: shared::Ride, paint: u8, burnt: bool) -> Handle<StandardMaterial> {
-        let f = k.stats().file;
-        self.materials[&if burnt { format!("{f}_sunog") } else if paint == 0 { f.to_string() } else { format!("{f}{}", paint % shared::PAINTS) }].clone()
+        let (f, i) = body(k, paint);
+        self.materials[&if burnt { format!("{f}_sunog") } else if i == 0 { f.to_string() } else { format!("{f}{i}") }].clone()
     }
 }
 
@@ -99,19 +107,20 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     let mut materials = HashMap::new();
     let names: Vec<String> = [
         "asphalt", "floor", "concrete", "container0", "container1", "container2", "container3", "metal", "steel", "bark", "rail", "wood", "burlap", "paint", "wallin", "hollow", "bamboo", "roof", "yero", "tiles", "planks", "pawid", "bato1", "bato2",
-        "k30_acc", "trapal", "graba", "jeep", "jeep1", "jeep2", "jeep3", "jeep4", "trike", "trike1", "trike2", "trike3", "trike4",
+        "k30_acc", "trapal", "graba", "tinda", "korte",
     ]
     .into_iter()
-    .chain(WeaponId::ALL.iter().map(|w| w.stats().file))
-    .chain(LOOKS.iter().map(|l| l.0))
-    // mga props na na-scan; galing sa mga modelo ng gusali
-    .chain(include_str!("../../../assets/textures/props.txt").lines().filter(|l| !l.is_empty()))
     .map(String::from)
+    .chain([("jeep", 4), ("jeepb", 6), ("trike", 6), ("motor", 5)].into_iter().flat_map(|(k, n)| (0..n).map(move |i| if i == 0 { k.to_string() } else { format!("{k}{i}") })))
+    .chain(WeaponId::ALL.iter().map(|w| w.stats().file.to_string()))
+    .chain(LOOKS.iter().map(|l| l.0.to_string()))
+    // mga props na na-scan; galing sa mga modelo ng gusali
+    .chain(include_str!("../../../assets/textures/props.txt").lines().filter(|l| !l.is_empty()).map(String::from))
     .collect();
     let mut maps: HashMap<&str, (Handle<Image>, Handle<Image>)> = HashMap::new();
     let lm = crate::knob("LM", 330.0);
     for n in &names {
-        let shared = ["container", "jeep", "trike"].into_iter().find(|k| n.starts_with(k)).unwrap_or(n);
+        let shared = ["container", "jeepb", "jeep", "trike", "motor"].into_iter().find(|k| n.starts_with(k)).unwrap_or(n);
         let (orm, normal) = maps.entry(shared).or_insert_with(|| (img(format!("{shared}_orm.jpg"), false), img(format!("{shared}_n.jpg"), false))).clone();
         let m = StandardMaterial {
             base_color_texture: Some(img(format!("{n}_c.jpg"), true)),
@@ -126,7 +135,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
         };
         // balat na kayumanggi: mas malalim kaysa sa orihinal na litrato
         let m = if LOOKS.iter().any(|l| l.0 == n.as_str()) { StandardMaterial { base_color: Color::linear_rgb(0.80, 0.735, 0.70), reflectance: 0.32, ..m } } else { m };
-        if n == "jeep" || n == "trike" {
+        if ["jeep", "jeepb", "trike", "motor"].contains(&n.as_str()) {
             // sunog na sasakyan
             let t = StandardMaterial { base_color: Color::linear_rgb(0.07, 0.06, 0.055), metallic: 0.3, reflectance: 0.15, ..m.clone() };
             materials.insert(format!("{n}_sunog"), mats.add(t));
@@ -187,6 +196,8 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     let flash = mats.add(sprite(server.load("textures/flash.png"), AlphaMode::Add, Color::LinearRgba(LinearRgba::rgb(7.0, 6.2, 5.0))));
     let hole = mats.add(StandardMaterial { depth_bias: 50.0, ..sprite(server.load("textures/hole.png"), AlphaMode::Blend, Color::WHITE) });
     let blob = mats.add(StandardMaterial { depth_bias: 40.0, ..sprite(server.load("textures/blob.png"), AlphaMode::Blend, Color::WHITE) });
+    let flame = server.load("textures/apoy.png");
+    let wick = mats.add(sprite(flame.clone(), AlphaMode::Add, Color::LinearRgba(LinearRgba::rgb(2.6, 1.7, 0.9))));
     let scene = |f: String| server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{f}.glb")));
     let (grass, wave, zone) = (img("damo.png".into(), true), img("alon.png".into(), false), img("zone.png".into(), true));
 
@@ -201,6 +212,8 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
         flash,
         smoke: server.load("textures/smoke.png"),
         usok: server.load("textures/usok.png"),
+        flame,
+        wick,
         hole,
         blob,
         map: server.load("textures/mapa.png"),
@@ -281,7 +294,7 @@ pub struct Sun;
 pub fn dress(mut commands: Commands, q: Query<(Entity, &GltfMaterialName), Added<GltfMaterialName>>, parents: Query<&ChildOf>, vm: Query<(), With<ViewModelRoot>>, lib: Res<Library>) {
     for (e, name) in &q {
         // sa cars.rs pinipinturahan ang mga sasakyan
-        if name.0 == "jeep" || name.0 == "trike" {
+        if ["jeep", "jeepb", "trike", "motor"].contains(&name.0.as_str()) {
             continue;
         }
         let mut ec = commands.entity(e);

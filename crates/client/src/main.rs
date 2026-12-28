@@ -10,6 +10,7 @@ mod hud;
 mod isla;
 mod menu;
 mod nettest;
+mod panahon;
 mod rig;
 mod session;
 mod settings;
@@ -72,7 +73,7 @@ fn main() {
         ..default()
     }))
     .init_state::<Screen>()
-    .add_plugins(isla::IslaPlugin)
+    .add_plugins((isla::IslaPlugin, panahon::PanahonPlugin))
     .insert_resource(ClearColor(Color::srgb(0.10, 0.11, 0.12)))
     .insert_resource(settings)
     .init_resource::<Typing>()
@@ -97,7 +98,7 @@ fn main() {
             (view::controls, session::predict).chain(),
             (cars::sync, cars::index, cars::animate, cars::sounds, voice::update).chain(),
             (soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::dummies, soldiers::blobs, soldiers::loot).chain(),
-            (view::camera, view::index_nodes, view::viewmodel, view::own_effects, view::own_steps, soldiers::events, fx::frags).chain(),
+            (view::camera, view::index_nodes, view::viewmodel, view::own_effects, view::own_steps, soldiers::events, fx::frags, fx::fires, fx::wicks).chain(),
             (hud::events, hud::expire, hud::texts, hud::marks, hud::maps, hud::tags, hud::board, hud_visible).chain(),
             menu::draw,
             menu::cover,

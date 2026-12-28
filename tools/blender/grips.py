@@ -127,10 +127,12 @@ def main(only=None):
     f = ROOT + "/assets/grips.json"; R = json.load(open(f)) if os.path.exists(f) and only else {}
     for sex, who in (("m", "lakan"), ("f", "tala")):
         HR, HL = Hand(who, "r"), Hand(who, "l"); D = R.setdefault(sex, {})
-        for g in only or [*TRIG, "bolo", "frag", "smoke"]:
+        for g in only or [*TRIG, "bolo", "frag", "smoke", "balisong", "molotov"]:
             reset(); bpy.ops.import_scene.gltf(filepath=f"{MODELS}/{g}.glb"); O = [o for o in bpy.data.objects if o.type == "MESH"]; bpy.context.view_layer.update(); S = Solid(O); mag = [o for o in O if o.name.startswith("mag")]; E = {}
             if g in TRIG: r = right(HR, g, S)
             elif g == "bolo": r = fist(HR, S, (0, -.085, 0), (-.12, .48, -.86), (1, .05, -.05), (-1, 0, 0))
+            elif g == "balisong": r = fist(HR, S, (0, -.062, 0), (-.10, .40, -.90), (1, .05, -.05), (-1, 0, 0), th=(-.012, -.018, .004))
+            elif g == "molotov": r = fist(HR, S, (0, 0, -.020), (-.30, .94, .10), (.90, .30, .10), (-1, 0, 0), sp=2)
             else: r = fist(HR, S, (0, 0, 0), (-.12, .42, .90), (.30, -.86, .36), (-.25, .9, -.1), sp=3)
             E["r"] = out(HR, *r[:2])
             if g in CUP: l = left_cup(HL, g, S)

@@ -7,6 +7,9 @@ import bevy_pbr::render::{
     mesh_view_bindings::view,
 };
 
+// x = basa (0 tuyo, 1 umuulan)
+@group(3) @binding(100) var<uniform> air: vec4<f32>;
+
 fn hash(p: vec2<f32>) -> f32 {
     var q = fract(vec3(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
@@ -55,6 +58,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     pbr.material.base_color = vec4(c, pbr.material.base_color.a);
     pbr.material.perceptual_roughness = clamp(pbr.material.perceptual_roughness + 0.22 * max(mud, max(dust, drip * 0.5)), 0.05, 1.0);
+    // basang bubong at labas na dingding
+    let soak = air.x * max(smoothstep(2.2, 2.6, h) * (1.0 - wall), 0.45 * wall * drip);
+    pbr.material.base_color = vec4(pbr.material.base_color.rgb * (1.0 - 0.30 * soak), pbr.material.base_color.a);
+    pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, 0.24, soak * 0.8);
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(pbr, apply_pbr_lighting(pbr));
     return out;

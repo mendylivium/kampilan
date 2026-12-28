@@ -46,6 +46,9 @@ pub struct LupaExt {
     macro_: Handle<Image>,
     #[texture(106)]
     shape: Handle<Image>,
+    /// x = basa ng ulan
+    #[uniform(107)]
+    pub air: Vec4,
 }
 impl MaterialExtension for LupaExt {
     fn fragment_shader() -> ShaderRef {
@@ -191,7 +194,7 @@ fn begin(mut commands: Commands, server: Res<AssetServer>, isla: Res<Isla>, mut 
     let (c, n) = (images.reserve_handle(), images.reserve_handle());
     let lupa = lupa.add(LupaMat {
         base: StandardMaterial { perceptual_roughness: 0.95, reflectance: 0.32, ..default() },
-        extension: LupaExt { color: c.clone(), normal: n.clone(), splat: linear_image(&server, "terrain/isla_s.png"), macro_: linear_image(&server, "terrain/isla_m.png"), shape: shape.clone() },
+        extension: LupaExt { color: c.clone(), normal: n.clone(), splat: linear_image(&server, "terrain/isla_s.png"), macro_: linear_image(&server, "terrain/isla_m.png"), shape: shape.clone(), air: Vec4::ZERO },
     });
     let dagat = dagat.add(DagatMat {
         base: StandardMaterial { alpha_mode: AlphaMode::Blend, reflectance: 0.38, cull_mode: None, double_sided: true, ..default() },

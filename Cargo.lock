@@ -2362,7 +2362,7 @@ dependencies = [
 
 [[package]]
 name = "client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bevy",
  "cpal",
@@ -3257,7 +3257,7 @@ dependencies = [
 
 [[package]]
 name = "game_server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "env_logger",
  "log",
@@ -4363,7 +4363,7 @@ dependencies = [
 
 [[package]]
 name = "master"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "axum",
@@ -5971,7 +5971,7 @@ dependencies = [
 
 [[package]]
 name = "shared"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "miniz_oxide 0.8.9",

@@ -2,7 +2,7 @@
 
 <p align="center">
   A battle royale built with Rust and Bevy, set on a Philippine island.<br>
-  <b>Windows and Linux · 40 players · bots · jeepneys · voice chat · host your own server</b>
+  <b>Windows and Linux · 40 players · bots · jeepneys and motorcycles · weather · voice chat · host your own server</b>
 </p>
 
 <p align="center"><img src="docs/screenshots/banner.jpg" alt="Players fighting on the main street of San Pedro" width="100%"></p>
@@ -14,6 +14,9 @@
 | | |
 |---|---|
 | ![Driving a jeepney](docs/screenshots/jeep.jpg) | ![A jeepney blowing black smoke](docs/screenshots/bomba.jpg) |
+| ![Two players hanging on the back of a jeepney](docs/screenshots/sabit.jpg) | ![Riding a Rider 150 motorcycle](docs/screenshots/motor.jpg) |
+| ![Fog over the rice fields](docs/screenshots/hamog.jpg) | ![A molotov burning on a wet street in the rain](docs/screenshots/ulan.jpg) |
+| ![An abandoned sari-sari store](docs/screenshots/sarisari.jpg) | ![Red marks on the map and compass show gunfire](docs/screenshots/marka.jpg) |
 | ![A tricycle with two riders](docs/screenshots/trike.jpg) | ![Lying prone](docs/screenshots/dapa.jpg) |
 | ![A road still under construction, with its project sign](docs/screenshots/gawaan.jpg) | ![Rice fields](docs/screenshots/bukid.jpg) |
 | ![Parachuting onto the island](docs/screenshots/parachute.jpg) | ![Aiming down a sight](docs/screenshots/tutok.jpg) |
@@ -27,13 +30,15 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Battle royale**: jump from the plane, find weapons, stay inside the shrinking zone, be the last one standing
 - **Solo or squads** of up to 4
 - **A 2 × 2 km island** with ten named places: towns, a pier, a school, a military camp, a resort, a mine, rice fields and a radio tower on a mountain
-- **Jeepneys and tricycles** you can drive or ride with your squad, in five colors each. Passengers can shoot
+- **Jeepneys, tricycles and motorcycles** you can drive or ride with your squad. There are two jeepney designs and ten liveries, each with its own name. Two people can hang on the back of a jeepney and still shoot
+- **Weather** that changes from match to match: sunny, foggy, overcast or rain with thunder
+- **See where the shooting is**: gunfire near you shows as red marks on the map and the compass, before you get hit
 - **Vault** over railings and fences and through windows, **crouch** or **go prone**
 - **Auto pickup** for ammo, healing items and better armor. It never swaps the gun you are holding
 - **Proximity voice chat**: players within 45 m hear you, louder the closer they are
 - **Most buildings can be entered**, and loot is placed inside and around them
-- **Fourteen weapons**, plus vests, helmets, bandages and first aid kits
-- **Eight characters**, four women and four men, in everyday clothes
+- **Sixteen weapons**, plus vests, helmets, bandages and first aid kits
+- **Ten characters**, five women and five men, in everyday clothes or a basketball jersey
 - **Bots** that parachute, loot, heal, fight and run from the zone, so you can play alone
 - **Server-authoritative** movement, hits and loot, with client prediction and lag compensation
 - **Accounts, EXP and a server list** through a master server
@@ -43,7 +48,7 @@ A match lasts about 7 to 8 minutes with 40 players.
 
 ### Characters
 
-![The eight characters](docs/screenshots/characters.jpg)
+![The ten characters](docs/screenshots/characters.jpg)
 
 ### Weapons
 
@@ -64,6 +69,8 @@ A match lasts about 7 to 8 minutes with 40 players.
 | S-38 | Heavy pistol | 9 mm | 33 | 300 | 8 |
 | BOLO | Melee, always carried | – | 55 | 100 | – |
 | GRANADA | Frag grenade | – | 130 | – | – |
+| BALISONG | Fast melee, double damage from behind | – | 34 | 190 | – |
+| MOLOTOV | Fire that burns for 9 seconds | – | 16 per second | – | – |
 | SMOKE | Smoke grenade | – | – | – | – |
 
 Damage is for a body hit at close range without armor. Players have 100 HP.
@@ -72,8 +79,9 @@ Damage is for a body hit at close range without armor. Players have 100 HP.
 
 | | Seats | Top speed | Horn | Extra |
 |---|---:|---:|---|---|
-| Jeepney | 8 | about 75 km/h | yes | rev the engine for black smoke; alarm while braking |
+| Jeepney | 8 + 2 hanging on the back | about 75 km/h | yes | rev the engine for black smoke; alarm while braking |
 | Tricycle | 4 | about 58 km/h | yes | smaller and quicker to turn |
+| Rider 150 | 2 | about 108 km/h | yes | the fastest, but a hard crash throws the riders off |
 
 Vehicles take damage from bullets, grenades and crashes. A burning one explodes after a few seconds, so get out.
 
@@ -89,8 +97,8 @@ The in-game text is in Taglish (Tagalog and English).
 | Key | Action | Key | Action |
 |---|---|---|---|
 | WASD | move, swim, steer in the air | 1 2 | main weapons |
-| Shift | sprint | 3 4 | pistol, bolo |
-| Space | jump, vault, leave the plane, open the parachute | 5 or G | grenade or smoke |
+| Shift | sprint | 3 4 | pistol, bolo or balisong |
+| Space | jump, vault, leave the plane, open the parachute | 5 or G | grenade, molotov or smoke; press again to switch |
 | Ctrl or C | crouch | 6 7 | bandage, first aid kit |
 | Z | go prone, stand up | V | hold to talk |
 | N | mute or unmute everyone's voice | E | change seats in a vehicle |
@@ -101,6 +109,10 @@ The in-game text is in Taglish (Tagalog and English).
 | Tab | player list | Esc | menu |
 
 Driving: WASD to steer, Space to brake, Mouse 1 for the horn, Mouse 2 to rev the jeepney.
+
+To hang on the back of a jeepney, walk up to its rear step while someone is driving and press F.
+
+On the map, a red dot is gunfire, a yellow dot is an explosion and a red cross is where someone fell.
 
 Voice chat opens the microphone only while you are in a match. In Settings you can switch between push to talk, open mic and off.
 
@@ -113,7 +125,7 @@ The game picks a preset for your GPU on first launch. You can change it in Setti
 | Preset | For | Includes |
 |---|---|---|
 | Low | old PCs, integrated GPUs | baked light, shadows close to you, no grass, half-size textures |
-| Medium | entry-level GPUs | longer shadows, grass, bloom, half-size textures |
+| Medium | entry-level GPUs | longer shadows, grass, bloom, ground mist, denser rain, half-size textures |
 | High | gaming GPUs | full textures, more grass, SSAO, sharpening |
 | Ultra | powerful GPUs | farthest grass, shadows and detail, highest SSAO |
 
@@ -136,6 +148,10 @@ sudo apt install libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-
 
 To build the `.exe` from Linux, run `tools/build_windows.sh` (requires `mingw-w64`).
 
+### Releases
+
+Pushing a tag such as `v0.2.0` runs [`release.yml`](.github/workflows/release.yml). GitHub builds the Windows and Linux versions and puts them straight on the Releases page. It keeps no Actions artifacts or caches.
+
 ## Host a server
 
 ### LAN, no accounts
@@ -152,6 +168,7 @@ Open UDP port 27100 in your firewall. In the game, choose **Direct connect (LAN)
 | `--bots N` | fill the match with bots up to N players, 0 for none | 40 |
 | `--skill 0..1` | how good the bots are | 0.5 |
 | `--lobby N` | seconds to wait before the plane takes off | 30 |
+| `--weather W` | `araw` (sunny), `hamog` (fog), `kulimlim` (overcast) or `ulan` (rain) | changes every match |
 
 ### Online, with accounts and a server list
 

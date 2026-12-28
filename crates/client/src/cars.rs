@@ -31,12 +31,12 @@ pub struct CarBody {
 }
 
 #[derive(Resource)]
-pub struct CarScenes([Handle<WorldAsset>; 2]);
+pub struct CarScenes(HashMap<&'static str, Handle<WorldAsset>>);
 pub fn load(mut commands: Commands, server: Res<AssetServer>) {
-    commands.insert_resource(CarScenes([Ride::Jeep, Ride::Trike].map(|k| server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{}.glb", k.stats().file))))));
+    commands.insert_resource(CarScenes(["jeep", "jeepb", "trike", "motor"].into_iter().map(|f| (f, server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{f}.glb"))))).collect()));
 }
 pub fn spawn_car(commands: &mut Commands, scenes: &CarScenes, id: u8, kind: Ride, paint: u8, at: Transform) -> Entity {
-    commands.spawn((CarBody { id, kind, paint, wheels: vec![], skin: vec![], burnt: false, roll: 0.0, steer: 0.0, smoke: 0.0, dead: 0.0, soot: 0.0, puff: 0.0 }, WorldAssetRoot(scenes.0[kind as usize].clone()), at, Visibility::Inherited)).id()
+    commands.spawn((CarBody { id, kind, paint, wheels: vec![], skin: vec![], burnt: false, roll: 0.0, steer: 0.0, smoke: 0.0, dead: 0.0, soot: 0.0, puff: 0.0 }, WorldAssetRoot(scenes.0[crate::assets::body(kind, paint).0].clone()), at, Visibility::Inherited)).id()
 }
 
 pub fn sync(mut commands: Commands, session: Option<Res<Session>>, scenes: Res<CarScenes>, kits: Res<Kits>, q: Query<(Entity, &CarBody), Without<Parade>>) {
@@ -104,7 +104,7 @@ pub fn animate(mut commands: Commands, session: Option<Res<Session>>, time: Res<
             c.steer += (n.now.steer - c.steer) * (1.0 - (-14.0 * dt).exp());
             for (e, k) in &c.wheels {
                 if let Ok(mut w) = nodes.get_mut(*e) {
-                    w.rotation = Quat::from_rotation_y(if *k < st.steers { c.steer } else { 0.0 }) * Quat::from_rotation_x(c.roll);
+                    w.rotation = Quat::from_rotation_y(if *k >= st.steers { 0.0 } else if c.kind == Ride::Motor { c.steer * 0.3 } else { c.steer }) * Quat::from_rotation_x(c.roll);
                 }
             }
         }
@@ -126,7 +126,11 @@ pub fn animate(mut commands: Commands, session: Option<Res<Session>>, time: Res<
         if c.smoke > 0.0 || far > 160.0 {
             continue;
         }
-        let hood = n.now.at(if c.kind == Ride::Jeep { 0.0 } else { -0.3 }, 1.0, if c.kind == Ride::Jeep { 2.2 } else { 0.2 });
+        let hood = match c.kind {
+            Ride::Jeep => n.now.at(0.0, 1.0, 2.2),
+            Ride::Trike => n.now.at(-0.3, 1.0, 0.2),
+            Ride::Motor => n.now.at(0.0, 0.6, 0.1),
+        };
         let up = Vec3::Y * 1.6 + Vec3::new(0.35, 0.0, 0.15);
         if burnt && c.dead < 45.0 {
             c.smoke = 0.12;
@@ -185,7 +189,7 @@ pub fn sounds(mut commands: Commands, session: Option<Res<Session>>, set: Res<Se
             revs.push(*car);
         }
         if let GameMsg::Net(ServerMsg::Horn { car }) = m && let Some(c) = s.cars.get(car) {
-            sfx.far(if c.now.kind == Ride::Jeep { "busina_jeep" } else { "busina_trike" }, 0.9, c.now.pos + Vec3::Y, 45.0);
+            sfx.far(["busina_jeep", "busina_trike", "busina_motor"][c.now.kind as usize], 0.9, c.now.pos + Vec3::Y, 45.0);
         }
     }
     let dt = time.delta_secs();
@@ -202,7 +206,7 @@ pub fn sounds(mut commands: Commands, session: Option<Res<Session>>, set: Res<Se
         let at = c.now.pos + Vec3::Y;
         let beside = ear + (at - ear).normalize_or(Vec3::Z);
         let looped = |v: f32| PlaybackSettings::LOOP.with_volume(Volume::Linear(v)).with_spatial(true).with_spatial_scale(bevy::audio::SpatialScale::new(1.0));
-        let v = live.entry(*id).or_insert_with(|| Voices { engine: commands.spawn((AudioPlayer::new(snd.get(if jeep { "makina_jeep" } else { "makina_trike" })), looped(0.0), Transform::from_translation(beside))).id(), alarm: None, rev: 0.0, shot: None, count: 0, still: 1.0 });
+        let v = live.entry(*id).or_insert_with(|| Voices { engine: commands.spawn((AudioPlayer::new(snd.get(["makina_jeep", "makina_trike", "makina_motor"][c.now.kind as usize])), looped(0.0), Transform::from_translation(beside))).id(), alarm: None, rev: 0.0, shot: None, count: 0, still: 1.0 });
         let d = at.distance(ear);
         let fall = |reach: f32| set.volume / (1.0 + (d / reach).powf(1.7));
         // apat na kambyo: tumataas ang ugong tapos bumababa sa bawat lipat
@@ -212,7 +216,11 @@ pub fn sounds(mut commands: Commands, session: Option<Res<Session>>, set: Res<Se
         let rev = if c.now.speed.abs() < 0.3 { 0.0 } else { 0.25 + 0.75 * (k - g[n]) / (g[n + 1] - g[n]) * if n == 0 { 0.8 } else { 1.0 } };
         v.rev += (rev - v.rev) * (1.0 - (-7.0 * dt).exp());
         if let Ok((mut a, mut t)) = sinks.get_mut(v.engine) {
-            a.set_speed(if jeep { 0.8 + 1.15 * v.rev } else { 0.85 + 2.0 * v.rev });
+            a.set_speed(match c.now.kind {
+                Ride::Jeep => 0.8 + 1.15 * v.rev,
+                Ride::Trike => 0.85 + 2.0 * v.rev,
+                Ride::Motor => 0.75 + 2.5 * v.rev,
+            });
             // humihina ang loop habang tumutugtog ang totoong bomba o arangkada
             let duck = if v.shot.is_some() { 0.35 } else { 1.0 };
             a.set_volume(Volume::Linear(duck * (0.30 + 0.45 * v.rev) * fall(if jeep { 16.0 } else { 18.0 })));
@@ -267,17 +275,29 @@ pub fn sounds(mut commands: Commands, session: Option<Res<Session>>, set: Res<Se
     }
 }
 
+/// Paano sasakay kapag pinindot ang F.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Hop {
+    Drive,
+    Ride,
+    /// Sa estribo sa likod ng jeep.
+    Hang,
+}
 /// Sasakyang masasakyan sa tabi mo: ang nasa harap ng tingin.
-pub fn beside(s: &Session, wish: &Wish) -> Option<(u8, Ride, bool)> {
+pub fn beside(s: &Session, wish: &Wish) -> Option<(u8, Ride, Hop)> {
     let me = s.me.filter(|m| m.mode == Mode::Walk && m.vault.is_none())?;
     let dir = look_dir(wish.yaw, 0.0);
     s.cars.iter().filter(|c| c.1.hp > 0).filter_map(|(id, c)| {
         let st = c.now.kind.stats();
         let (d, to) = st.hull.iter().map(|(x, z)| c.now.at(*x, 0.0, *z) - me.pos).map(|v| (v.length() - st.radius, v)).min_by(|a, b| a.0.total_cmp(&b.0))?;
         let face = to.with_y(0.0).normalize_or(dir).dot(dir);
+        let on = || s.remotes.iter().filter_map(|(k, r)| r.now.map(|v| (*k, v))).filter(|(_, v)| v.flags & F_ALIVE != 0 && v.seat.is_some_and(|x| x.car == *id));
         // hindi masasakyan ang may sakay na kalaban
-        let foe = s.remotes.iter().any(|(k, r)| r.now.is_some_and(|v| v.flags & F_ALIVE != 0 && v.seat.is_some_and(|x| x.car == *id)) && !s.mate(*k));
-        (d < 1.5 && face > 0.35 && !foe).then_some((d, (*id, c.now.kind, s.remotes.values().any(|r| r.now.is_some_and(|v| v.seat == Some(Seat { car: *id, seat: 0 }))))))
+        let foe = on().any(|(k, _)| !s.mate(k));
+        let seat = |n: u8| on().any(|(_, v)| v.seat.is_some_and(|x| x.seat == n));
+        let rear = (c.now.rot().inverse() * (me.pos - c.now.pos)).z > 2.9;
+        let hop = if !seat(0) { Hop::Drive } else if st.seats.len() > HANG as usize && rear && !(seat(HANG) && seat(HANG + 1)) { Hop::Hang } else { Hop::Ride };
+        (d < 1.5 && face > 0.35 && !foe).then_some((d, (*id, c.now.kind, hop)))
     }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
 }
 

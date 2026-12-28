@@ -21,7 +21,7 @@ def bahay1(k):
     k.solid(X0 - .1, -.7, Z1, X1 + .1, .10, Z1 + 1.8, "concrete", (.8, .8, .78), low=True)
     for x in (X0 + .15, -1.3, 1.1, X1 - .15): k.solid(x - .09, .10, Z1 + 1.5, x + .09, H + .05, Z1 + 1.68, "paint", low=True)
     for a, b in ((X0 + .15, -1.3), (1.1, X1 - .15)): k.solid(a, .1, Z1 + 1.52, b, .85, Z1 + 1.66, "paint", (.92, .92, .9), low=True); k.cube(a - .02, .85, Z1 + 1.48, b + .02, .91, Z1 + 1.70, "concrete")
-    k.prop("Sofa_01", -3.2, y, 1.55, 0, .95, 1400, solid="w"); k.prop("small_wooden_table_01" if False else "WoodenTable_02", 2.7, y, 1.2, 0, .85, 900, solid="w"); [k.prop("plastic_monobloc_chair_01", x, y, z, r, 1., 900) for x, z, r in ((1.7, 1.2, 1.4), (3.7, 1.3, -1.5))]; k.prop("old_bed_frame", -3.0, y, -2.9, 1.57, .95, 1800, solid="w"); k.prop("drawer_cabinet", -.5, y, -3.3, 0, .9, 900, solid="w"); k.solid(1.4, y, -3.72, 2.5, .95, -3.15, "tiles", (.9, .9, .88)); k.solid(3.9, y, -3.7, 4.3, .95, -1.6, "tiles", (.9, .9, .88))
+    k.prop("Sofa_01", -3.2, y, 1.55, 0, .95, 1400, solid="w"); k.prop("small_wooden_table_01" if False else "WoodenTable_02", 2.7, y, 1.2, 0, tris=900, size=(1.15, .76, .72), solid="w"); [k.prop("plastic_monobloc_chair_01", x, y, z, r, 1., 900) for x, z, r in ((1.7, 1.2, 1.4), (3.7, 1.3, -1.5))]; k.prop("old_bed_frame", -3.0, y, -2.9, 1.57, .95, 1800, solid="w"); k.prop("drawer_cabinet", -.5, y, -3.3, 0, .9, 900, solid="w"); k.solid(1.4, y, -3.72, 2.5, .95, -3.15, "tiles", (.9, .9, .88)); k.solid(3.9, y, -3.7, 4.3, .95, -1.6, "tiles", (.9, .9, .88))
     k.lamp(0, H - .25, 1.); k.lamp(-2.3, H - .25, -2.3, .7); k.lamp(2.3, H - .25, -2.3, .7); k.loot((-1.6, y, 1.2), (1.0, y, .2), (-1.4, y, -2.2), (3.0, y, -2.4), (.8, y, -1.4), (3.4, .1, 3.6))
 @prefab(1024)
 def bahay2(k):
@@ -40,7 +40,7 @@ def bahay2(k):
     k.solid(X0 - .05, H, Z1, X1 + .05, y2 - .03, Z1 + 1.5, "concrete", (.85, .85, .83), low=True); k.rail_((X0, Z1 + 1.42), (X1, Z1 + 1.42), y2 - .03, 1., "dark", (1, 1, 1), .12); k.rail_((X0, Z1), (X0, Z1 + 1.42), y2 - .03, 1., "dark", (1, 1, 1), .12); k.rail_((X1, Z1), (X1, Z1 + 1.42), y2 - .03, 1., "dark", (1, 1, 1), .12)
     for x in (X0 + .1, X1 - .1): k.solid(x - .12, -.3, Z1 + 1.2, x + .12, H, Z1 + 1.44, "paint", low=True)
     k.cube(X0, H2 - .03, Z0, X1, H2, Z1, "wallin", (.9, .9, .88), skip="U"); k.hit(X0, H2 - .03, Z0, X1, H2 + .04, Z1, "w"); k.gable(X0, X1, Z0, Z1, H2, 1.9, .7, wallm="paint", wc=(.93, .92, .88), beams=False)
-    k.prop("Sofa_01", 2.6, y, 3.2, 3.14, .95, 1400, solid="w"); k.prop("WoodenTable_02", 1.0, y, -2.0, 0, .9, 900, solid="w"); [k.prop("plastic_monobloc_chair_01", x, y, z, r, 1., 900) for x, z, r in ((.0, -1.9, 1.4), (2.0, -2.1, -1.5))]; k.solid(3.5, y, -3.9, 4.1, .95, -1.2, "tiles", (.9, .9, .88)); k.prop("old_bed_frame", -1.0, y2, -3.0, 1.57, .95, 1800, solid="w"); k.prop("old_bed_frame", 3.1, y2, -3.0, 1.57, .95, 1800, solid="w"); k.prop("drawer_cabinet", 3.6, y2, 3.5, 3.14, .9, 900, solid="w")
+    k.prop("Sofa_01", 2.6, y, 3.2, 3.14, .95, 1400, solid="w"); k.prop("WoodenTable_02", 1.0, y, -2.0, 0, tris=900, size=(1.15, .76, .72), solid="w"); [k.prop("plastic_monobloc_chair_01", x, y, z, r, 1., 900) for x, z, r in ((.0, -1.9, 1.4), (2.0, -2.1, -1.5))]; k.solid(3.5, y, -3.9, 4.1, .95, -1.2, "tiles", (.9, .9, .88)); k.prop("old_bed_frame", -1.0, y2, -3.0, 1.57, .95, 1800, solid="w"); k.prop("old_bed_frame", 3.1, y2, -3.0, 1.57, .95, 1800, solid="w"); k.prop("drawer_cabinet", 3.6, y2, 3.5, 3.14, .9, 900, solid="w")
     for x, yy, z in ((1, H - .22, 2), (1.5, H - .22, -2), (1, H2 - .22, 2), (-1, H2 - .22, -2.2), (2.6, H2 - .22, -2.2)): k.lamp(x, yy, z, .8)
     k.loot((1., y, 2.), (-1.8, y, -2.8), (2.4, y, -.6), (0, y2, 2.2), (2.4, y2, 1.4), (-1., y2, -1.2), (2., y2, -1.2), (3., y2 - .03, 4.8))
 @prefab()
@@ -56,7 +56,7 @@ def kubo(k):
     for x in (X0, X1): k.cyl((x, H, Z0 - .05), (x, H, Z1 + .05), .05, "bark", (1.1, 1, .85), 6)
     k.gable(X0, X1, Z0, Z1, H, 2.0, .7, "pawid", (1, 1, 1), under="pawid", wallm="bamboo", beams=False)
     for i in range(3): k.solid(-.45, y - .28 * (i + 1) - .05, Z1 + .15 + i * .28, .45, y - .28 * (i + 1) + .0, Z1 + .15 + (i + 1) * .30, "planks", (1.1, 1.05, .9))
-    k.hit(-.45, -.4, Z1 + .15, .45, y - .28, Z1 + .43, "w"); k.hit(-.45, -.4, Z1 + .43, .45, y - .56, Z1 + .73, "w"); k.prop("WoodenTable_02", 1.5, y, -1.4, 0, .75, 700, solid="w"); k.loot((-1.4, y, -1.0), (1.2, y, .6), (-1.6, y, 1.2)); k.lamp(0, H - .1, 0, .3)
+    k.hit(-.45, -.4, Z1 + .15, .45, y - .28, Z1 + .43, "w"); k.hit(-.45, -.4, Z1 + .43, .45, y - .56, Z1 + .73, "w"); k.prop("WoodenTable_02", 1.5, y, -1.4, 0, tris=700, size=(1.15, .76, .72), solid="w"); k.loot((-1.4, y, -1.0), (1.2, y, .6), (-1.6, y, 1.2)); k.lamp(0, H - .1, 0, .3)
 @prefab()
 def tindahan(k):
     X0, X1, Z0, Z1, y, H = -2.6, 2.6, -2., 1.6, .15, 2.8; slab(k, X0, X1, Z0, Z1, y, "floor"); W = dict(mo="paint", co=(1, 1, 1)); k.wall("x", X0, X1, Z1, y, H, holes=[(-2.0, 1.0, y + .95, y + 2.05), (1.4, 2.3, y, y + 2.05)], out=1, **W); k.wall("x", X0, X1, Z0, y, H, holes=[(-.6, .5, y + 1.1, y + 1.9)], out=-1, **W); k.wall("z", Z0, Z1, X0, y, H, holes=[(-.8, .4, y + 1., y + 2.)], out=-1, **W); k.wall("z", Z0, Z1, X1, y, H, out=1, **W)
@@ -67,7 +67,13 @@ def tindahan(k):
     k.sign(0, 0, 2, (0, H + .62, Z1 + .05), 3.8, .92, "S", .02); k.cube(-1.95, H + .14, Z1, 1.95, H + 1.1, Z1 + .05, "wood", (.6, .5, .4), low=True)
     for yy in (.5, 1.05, 1.6): k.solid(-2.4, y + yy, Z0 + .1, 1.9, y + yy + .04, Z0 + .45, "wood", (.8, .7, .55))
     for i in range(26): x = -2.3 + (i % 13) * .32; yy = y + (.54, 1.09)[i // 13]; h = k.r.uniform(.12, .28); k.cube(x, yy, Z0 + .14, x + .2, yy + h, Z0 + .36, "paint", k.r.choice([(.75, .12, .1), (.1, .35, .6), (.85, .65, .1), (.15, .5, .2), (.9, .9, .88)]))
-    k.solid(1.95, y, -1.8, 2.5, 1.95, -1.1, "paint", (.75, .12, .1)); k.prop("plastic_crate_01", -2.0, y, .9, .2, 1., 600); k.prop("wooden_picnic_table", -.5, 0, Z1 + 3.0, 0, 1., 900, solid="w"); k.lamp(0, H - .2, -.2, .7); k.loot((.3, y, -.6), (-1.4, y, .3), (1.7, y, .7), (.6, 0, Z1 + 1.4))
+    k.solid(1.95, y, -1.8, 2.5, 1.95, -1.1, "paint", (.75, .12, .1)); k.prop("plastic_crate_01", -2.0, y, .9, .2, 1., 600); k.prop("wooden_picnic_table", -.5, 0, Z1 + 2.7, 0, .74, 900, solid="w"); k.lamp(0, H - .2, -.2, .7); k.loot((.3, y, -.6), (-1.4, y, .3), (1.7, y, .7), (.6, 0, Z1 + 1.4))
+def kaha(k, x, y, z, w, h):
+    """Kahoy na kahon na may balangkas"""
+    c = [v * k.r.uniform(.8, 1.1) for v in (.95, .82, .62)]; a = w / 2; t = .035; d = [v * .72 for v in c]; k.solid(x - a, y, z - a, x + a, y + h, z + a, "planks", c, low=True)
+    for s_ in (-1, 1):
+        for q in (0, h - .11): k.cube(x - a - t, y + q, z + s_ * a, x + a + t, y + q + .11, z + s_ * (a + t), "wood", d); k.cube(x + s_ * a, y + q, z - a, x + s_ * (a + t), y + q + .11, z + a, "wood", d)
+        for e in (-1, 1): k.cube(x + e * a - .055 * (1 + e) , y, z + s_ * a, x + e * a + .055 * (1 - e), y + h, z + s_ * (a + t), "wood", d); k.cube(x + s_ * a, y, z + e * a - .055 * (1 + e), x + s_ * (a + t), y + h, z + e * a + .055 * (1 - e), "wood", d)
 @prefab(1024)
 def bodega(k):
     """Malaking bodega: hollow block sa baba, yero sa itaas, may entresuwelo"""
@@ -82,8 +88,8 @@ def bodega(k):
     k.gable(X0, X1, Z0, Z1, H, 2.3, .5, "yero", under="yero", wallm="yero", beams=False); n = 14; k.solid(4.2, 2.95, Z0 + .1, X1 - .1, 3.10, -1.4, "planks", low=False); k.stairs(3.95 - n * .27, Z0 + .8, 1, 0, 1.1, n, (3.1 - y) / n, .27 + .02, y, "steel", False); k.rail_((4.2, -1.4), (X1 - .2, -1.4), 3.1); k.rail_((4.2, Z0 + 1.45), (4.2, -1.4), 3.1)
     for x in (4.4, 7.6, 10.7): k.solid(x - .08, y, -1.6, x + .08, 2.95, -1.44, "steel")
     for x, z, h, r in ((-6.5, 3.6, 2, .1), (-5.1, 3.7, 1, -.1), (-6.4, -4.6, 1, 0), (1.5, -4.9, 2, .05), (8.6, 4.2, 1, .1), (9.9, 4.1, 2, 0)):
-        for i in range(h): k.prop("wooden_crate_02", x, y + i * 1.05, z, r + i * .15, tris=700, size=(1.25, 1.05, 1.25), solid="w")
-    k.prop("steel_frame_shelves_01", 6., y, Z0 + .6, 0, 1., 1400, solid="m"); k.prop("steel_frame_shelves_01", 9., 3.1, Z0 + .6, 0, 1., 1400, solid="m"); k.prop("portable_generator", -9.4, y, 4.9, .8, 1., 1400, solid="m"); [k.prop("Barrel_01", x, y, z, x, 1., 700, solid="m") for x, z in ((-9.9, -5.2), (-9.2, -5.6), (-9.3, -4.6))]
+        for i in range(h): kaha(k, x + i * r * .6, y + i * 1.02, z - i * .06, 1.16 - i * .10, 1.02)
+    [k.prop("steel_frame_shelves_01", x, b, Z0 + .50, 0, .1, 700, solid="m") for x, b in ((5.6, y), (6.9, y), (8.2, y), (6.4, 3.1), (7.7, 3.1), (9.6, 3.1))]; k.prop("portable_generator", -9.4, y, 4.9, .8, 1., 1400, solid="m"); [k.prop("Barrel_01", x, y, z, x, 1., 700, solid="m") for x, z in ((-9.9, -5.2), (-9.2, -5.6), (-9.3, -4.6))]
     for x in (-7, 0, 7): k.lamp(x, H - .3, 0, 2.2)
     k.lamp(7.5, 2.7, -4, .8); k.sign(2, 3, 2, (0, 4.9, Z1 + .04), 5.6, 1.35, "S"); k.loot((-3., y, 0), (-8., y, 1.), (-4., y, -4.5), (3.4, y, 3.), (7.4, y, 1.6), (7., y, -4.), (6., 3.1, -3.), (9.4, 3.1, -4.), (8., 3.1, -5.4), (0, y, -2.))
 @prefab(1024)
@@ -132,6 +138,9 @@ def court(k):
     X0, X1, Z0, Z1, H = -14.5, 14.5, -9., 9., 6.5; k.solid(X0 - 1, -.7, Z0 - 1, X1 + 1, .12, Z1 + 1, "floor", (.85, .95, .9), low=True); y = .12; ln = lambda a, b, c, d: k.cube(a, y, b, c, y + .006, d, "paint", (.95, .95, .9), skip="D")
     ln(-14, -7.5, 14, -7.42); ln(-14, 7.42, 14, 7.5); ln(-14, -7.5, -13.92, 7.5); ln(13.92, -7.5, 14, 7.5); ln(-.04, -7.5, .04, 7.5); [ln(s * 8.2 - .04, -2.4, s * 8.2 + .04, 2.4) for s in (-1, 1)]; [ln(min(s * 8.2, s * 14), z - .04, max(s * 8.2, s * 14), z + .04) for s in (-1, 1) for z in (-2.4, 2.4)]
     for i in range(24): a, b = i / 24 * math.tau, (i + 1) / 24 * math.tau; k.quad([(math.cos(q) * r, y + .006, math.sin(q) * r) for q, r in ((b, 1.8), (a, 1.8), (a, 1.72), (b, 1.72))][::-1], "paint", (.95, .95, .9))
+    # bilog na sagisag sa gitna; nakaharap sa mga upuan (hilaga)
+    e_ = lambda q, r: (math.cos(q) * r, y + .004, math.sin(q) * r); u_ = lambda q: (.5 + math.cos(q) * .5, .5 - math.sin(q) * .5)
+    for i in range(0, 32, 2): q = [i / 32 * math.tau, (i + 1) / 32 * math.tau, (i + 2) / 32 * math.tau]; P_ = [e_(q[2], 1.72), e_(q[1], 1.72), e_(q[0], 1.72), (0, y + .004, 0)]; k.quad(P_, "korte", uv=[u_(q[2]), u_(q[1]), u_(q[0]), (.5, .5)])
     for x in (-14.3, -7.2, 0, 7.2, 14.3):
         for z in (Z0, Z1): k.solid(x - .22, y, z - .22, x + .22, H, z + .22, "concrete", (.9, .9, .88), low=True)
         N = 10; pt = [(z_, H + .3 + 2.2 * math.sin(math.pi * i / N)) for i, z_ in enumerate(np.linspace(Z0, Z1, N + 1))]
@@ -158,7 +167,7 @@ def gusali3(k):
         # dalawang takbo ng hagdan
         n = 9; r = F / 18; k.stairs(4.75, 3.05 - .5, 0, -1, 1.4, n, r, .28, a, "concrete", f == 0); k.solid(sx + .06, a + F / 2 - .14, -4.93, X1 - .07, a + F / 2, 2.55 - n * .28, "concrete"); zz = 2.55 - n * .28; k.stairs(6.15, zz, 0, 1, 1.4, n, r, .28, a + F / 2, "concrete", False); k.solid(5.42, a, zz, 5.48, a + F / 2 + .9, 2.4, "wallin")
         t = b; k.solid(X0, t - .16, Z0, sx, t, Z1, "tiles" if f < 2 else "concrete", low=f == 2, mats={"D": ("wallin", (.92, .92, .9))}); k.solid(sx, t - .16, 2.55, X1, t, Z1, "tiles" if f < 2 else "concrete", low=f == 2, mats={"D": ("wallin", (.92, .92, .9))}); k.rail_((sx + .1, 2.55), (5.4, 2.55), t, .95)
-        k.lamp(-4.6, b - .3, 2.4, .9); k.lamp(-4.6, b - .3, -2.6, .9); k.lamp(1.6, b - .3, -2.6, .9); k.lamp(5.5, b - .3, 3.8, .7); k.lamp(-.6, b - .3, 2.6, .8); k.loot((-4., a, 3.), (-5., a, -3.), (.6, a, -3.2), (2.4, a, 2.6), (-.4, a, 1.4)); k.prop("old_bed_frame", -6.0, a, -4.1, 0, .9, 1200, solid="w"); k.prop("Sofa_01", -5.4, a, .6, 0, .95, 1000, solid="w"); k.prop("WoodenTable_02", 2.4, a, 4.1, 0, .8, 700, solid="w"); k.prop("drawer_cabinet", 3.2, a, -4.5, 0, .9, 700, solid="w")
+        k.lamp(-4.6, b - .3, 2.4, .9); k.lamp(-4.6, b - .3, -2.6, .9); k.lamp(1.6, b - .3, -2.6, .9); k.lamp(5.5, b - .3, 3.8, .7); k.lamp(-.6, b - .3, 2.6, .8); k.loot((-4., a, 3.), (-5., a, -3.), (.6, a, -3.2), (2.4, a, 2.6), (-.4, a, 1.4)); k.prop("old_bed_frame", -6.0, a, -4.1, 0, .9, 1200, solid="w"); k.prop("Sofa_01", -5.4, a, .6, 0, .95, 1000, solid="w"); k.prop("WoodenTable_02", 2.4, a, 4.1, 0, tris=700, size=(1.15, .76, .72), solid="w"); k.prop("drawer_cabinet", 3.2, a, -4.5, 0, .9, 700, solid="w")
         k.cube(X0 - .12, t - .22, Z0 - .12, X1 + .12, t - .02, Z1 + .12, "concrete", (.85, .85, .83), skip="UD", low=True)
     T = y + 3 * F; [k.solid(*q, "paint", (.95, .94, .9), low=True) for q in ((X0 - .1, T - .02, Z1 - .08, X1 + .1, T + .95, Z1 + .1), (X0 - .1, T - .02, Z0 - .1, X1 + .1, T + .95, Z0 + .08), (X0 - .1, T - .02, Z0, X0 + .08, T + .95, Z1), (X1 - .08, T - .02, Z0, X1 + .1, T + .95, Z1))]
     k.solid(-6., T, -4., -4.4, T + .5, -2.4, "concrete"); k.cyl((-5.2, T + .5, -3.2), (-5.2, T + 2.3, -3.2), .75, "steel", (.55, .62, .72), 14, low=True); k.hit(-5.9, T + .5, -3.9, -4.5, T + 2.3, -2.5, "m"); k.loot((0, T, 0), (-3., T, 3.), (5.6, T, 3.6)); [k.prop("exterior_aircon_unit", x, T, -3.6, 0, 1., 900, pick=lambda n: n.endswith("_01"), name="ac1", solid="m") for x in (1.2, 2.6)] if False else None
@@ -353,6 +362,48 @@ def poste_k(k, trafo):
 def kuryente(k): poste_k(k, False)
 @prefab(256, 24)
 def kuryente2(k): poste_k(k, True)
+# ---- abandonadong sari-sari store
+def paskil(k, i, x, y, z, w=.42, d=1, tilt=0.):
+    """Isang paskil o (i >= 4) mahabang karatula mula sa tinda_c.jpg, nakaharap sa timog (d=1) o hilaga"""
+    if i < 4: u0, u1, v0, v1, h = i * .25 + .004, i * .25 + .246, .004, .246, w
+    else: j = i - 4; u0, u1, v1, v0, h = .002, .998, 1 - j * .1875 - .003, 1 - (j + 1) * .1875 + .003, w * .1875
+    q = [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)]; c_, s_ = math.cos(tilt), math.sin(tilt); P_ = [(x + d * (a * c_ - b * s_), y + a * s_ + b * c_, z) for a, b in q]; k.quad(P_, "tinda", uv=[(u0, v0), (u1, v0), (u1, v1), (u0, v1)], low=i >= 4)
+def yerobong(k, a, b, m="yero", c=(1, 1, 1), n=5, butas=()):
+    """Bubong na yero, hati-hati; a = harap (x0, y, z, x1), b = likod; ang ilang piraso ay wala na o nakalawit"""
+    for i in range(n):
+        if i in butas: continue
+        f0, f1 = i / n, (i + 1) / n + .01; x = lambda f: a[0] + (a[3] - a[0]) * f; j = k.r.uniform(-.03, .05); sag = .22 if k.r.random() < .18 else 0; cc = [v * k.r.uniform(.75, 1.05) for v in c]; q = [(x(f0), a[1] + j - sag, a[2] + k.r.uniform(-.05, .10)), (x(f1), a[1] + j, a[2]), (x(f1), b[1] + j, b[2]), (x(f0), b[1] + j, b[2])]
+        k.quad(q, m, cc, low=True); k.quad(q[::-1], "yero", [v * .8 for v in cc])
+def sarisari(k, v):
+    X0, X1, Z0, Z1, H = -1.8, 1.8, -1.5, 1.2, 2.45; y = .12; wood = v == 1; c = [(.72, .74, .62), (.80, .62, .52)][v - 1]; k.solid(X0 - .1, -.3, Z0 - .1, X1 + .1, y, Z1 + .1, "concrete", (.85, .84, .8), low=True)
+    W = dict(t=.07, mo="planks", mi="planks", co=c, ci=(.7, .66, .6), k="w") if wood else dict(t=.14, mo="hollow", mi="hollow", co=(.95, .95, .92), ci=(.8, .8, .78)); bk = (-1.45, .75, y + .92, y + 1.95)
+    k.wall("x", X0, X1, Z1, y, H, holes=[bk, (1.0, 1.7, y, y + 2.0)], out=1, **W); k.wall("x", X0, X1, Z0, y, H - .25, holes=[(-.5, .5, y + 1.0, y + 1.75)] if v == 2 else [], out=-1, **W); k.wall("z", Z0, Z1, X0, y, H - .12, holes=[(-.9, .2, y + 1.0, y + 1.8)] if wood else [], out=-1, **W); k.wall("z", Z0, Z1, X1, y, H - .12, holes=[(-1.1, -.2, y, y + 1.95)] if v == 2 else [], out=1, **W)
+    # sirang rehas: kalahati na lang ang natira
+    for i in range(18):
+        x = bk[0] + .05 + i * .122
+        if x > -.35 + k.r.uniform(-.15, .1): break
+        k.cyl((x, bk[2], Z1), (x + k.r.uniform(-.03, .05), bk[3] - (.4 if k.r.random() < .15 else 0), Z1 + k.r.uniform(-.02, .06)), .006, "metal", KALAWANG, 4)
+    k.solid(bk[0] - .1, y + .86, Z1 - .28, bk[1] + .1, y + .92, Z1 + .34, "wood", (.62, .55, .46)); [k.cyl((x, y + .2, Z1 + .05), (x, y + .88, Z1 + .3), .022, "wood", (.6, .5, .4), 4) for x in (bk[0], bk[1])]
+    # bubong na kinakalawang, may butas; nakalaylay na habong
+    yerobong(k, (X0 - .3, H + .05, Z1 + .15, X1 + .3), (0, H - .30, Z0 - .35), "roof", (.62, .42, .32), 6, (4,) if wood else (1,)); yerobong(k, (X0 - .2, H - .42, Z1 + 1.35, X1 + .1), (0, H - .02, Z1 + .05), "yero", (.78, .62, .5), 5, (3,) if v == 2 else ())
+    k.hit(X0 - .3, H - .25, Z0 - .35, X1 + .3, H + .05, Z1 + .15, "m"); [k.solid(x - .035, 0, Z1 + 1.18, x + .035, H - .42, Z1 + 1.25, "wood", (.6, .5, .4), low=True) for x in ((X0 - .05, X1 - .05) if wood else (X0 - .05,))]
+    if v == 2: k.cyl((X1 - .1, 0, Z1 + 1.5), (X1 - .5, 1.1, Z1 + .9), .035, "wood", (.6, .5, .4), 4)   # natumbang poste
+    i = {1: 4, 2: 5}[v]; paskil(k, i, -.1, H + .30, Z1 + .12, 3.5, tilt=[.0, -.035][v - 1]); k.cube(X0, H + .0, Z1 + .06, X1 - .1, H + .60, Z1 + .10, "wood", (.5, .42, .34), low=True); paskil(k, i, -.1, H + .30, Z1 + .045, 3.5, -1) if False else None
+    paskil(k, 0, 1.36, y + 1.45, Z1 + .13, .42, tilt=.12) if False else None; paskil(k, 0, -.95, y + 1.45, Z1 + .06, .40, tilt=-.10); paskil(k, 1, -1.60, y + .50, Z1 + .085, .38, tilt=.05); paskil(k, 2, -.35, y + .46, Z1 + .085, .42, tilt=-.04); paskil(k, 3, .42, y + .50, Z1 + .085, .36, tilt=.09)
+    # loob: mga istanteng halos walang laman
+    for yy in (.45, .95, 1.45):
+        t = k.r.uniform(-.10, .10) if yy == .95 else 0; q0, q1 = y + yy, y + yy + t; k.quad([(X0 + .15, q0, Z0 + .42), (1.0, q1, Z0 + .42), (1.0, q1, Z0 + .10), (X0 + .15, q0, Z0 + .10)], "wood", (.62, .54, .44)); k.quad([(X0 + .15, q0 - .03, Z0 + .10), (1.0, q1 - .03, Z0 + .10), (1.0, q1 - .03, Z0 + .42), (X0 + .15, q0 - .03, Z0 + .42)], "wood", (.5, .44, .36)); k.quad([(X0 + .15, q0 - .03, Z0 + .42), (1.0, q1 - .03, Z0 + .42), (1.0, q1, Z0 + .42), (X0 + .15, q0, Z0 + .42)], "wood", (.6, .52, .42))
+        for n in range(3): x = k.r.uniform(X0 + .3, .8); h = k.r.uniform(.10, .22); k.cyl((x, q0 + t * .5, Z0 + .26), (x, q0 + t * .5 + h, Z0 + .26), .035, "paint", k.r.choice([(.5, .12, .1), (.12, .28, .4), (.55, .45, .15), (.6, .6, .56)]), 7)
+    k.hit(X0 + .12, y, Z0 + .07, 1.02, y + 1.5, Z0 + .44, "w", True)
+    # kalat sa harap at sa loob
+    k.prop("plastic_monobloc_chair_01", -1.3, 0, Z1 + 1.9, 2.2, 1., 900, solid="w") if wood else k.prop("wooden_crate_01", -1.3, 0, Z1 + .75, .3, .9, 500, solid="w"); k.prop("plastic_crate_01", .3, 0, Z1 + .75, .5, 1., 500, solid="w"); k.prop("plastic_crate_02", X0 - .55, 0, .3, 1.2, 1., 500, solid="w"); k.prop("trashbag", X1 + .45, 0, .6, .8, 1., 500); k.prop("cardboard_box_01", 1.2, y, -.9, .7, .8, 300); k.prop("trashbag", -1.0, y, .3, 2., .8, 400)
+    for n in range(9): x, z = k.r.uniform(-1.8, 1.8), Z1 + k.r.uniform(.5, 2.4); a = k.r.uniform(0, 6.28); k.cyl((x, .035, z), (x + math.cos(a) * .22, .035, z + math.sin(a) * .22), .03, "paint", k.r.choice([(.12, .22, .12), (.25, .16, .08), (.5, .5, .48)]), 6)   # bote
+    for n in range(7): x, z = k.r.uniform(-2.2, 2.2), k.r.uniform(Z1 + .4, Z1 + 2.4); a = k.r.uniform(0, 3.1); L, w = k.r.uniform(.4, 1.2), .09; ca, sa = math.cos(a), math.sin(a); q = [(x - ca * L / 2 - sa * w / 2, .03, z - sa * L / 2 + ca * w / 2), (x + ca * L / 2 - sa * w / 2, .04, z + sa * L / 2 + ca * w / 2), (x + ca * L / 2 + sa * w / 2, .04, z + sa * L / 2 - ca * w / 2), (x - ca * L / 2 + sa * w / 2, .03, z - sa * L / 2 - ca * w / 2)]; k.quad(q, "planks", (.6, .54, .46))
+    k.loot((-.6, y, -.5), (.6, y, .4), (0, y + .92, Z1 + .05) if wood else (-1.2, y, .6))
+@prefab(512, 40)
+def sarisari1(k): sarisari(k, 1)
+@prefab(512, 40)
+def sarisari2(k): sarisari(k, 2)
 def main():
     dry = "--dry" in sys.argv; names = [a for a in sys.argv[1:] if a != "--dry"] or list(P); f = "/tmp/isla/prefabs.json"; D = json.load(open(f)) if os.path.exists(f) else {}
     for n in names:

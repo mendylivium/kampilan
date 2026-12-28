@@ -2,7 +2,7 @@
 //! Lahat ay kinukuwenta rito mula sa ilang numero; walang nakaimbak na animation maliban sa siklo ng lakad (gait.rs).
 use crate::gait::{Gait, RUN as JOG, WALK};
 use bevy::prelude::*;
-use shared::{RUN, Ride, WeaponId};
+use shared::{HANG, RUN, Ride, WeaponId};
 use std::collections::HashMap;
 
 pub const N: usize = 59;
@@ -118,6 +118,8 @@ pub fn marks(w: WeaponId) -> Marks {
         WeaponId::K30 => m([0., 0.782, 0.031], [0., 0.01, 0.0688], 0.326, false),
         WeaponId::S38 => m([0., 0.13, 0.040], [0., -0.05, 0.0575], 0.0, false),
         WeaponId::Bolo => m([0., 0.4, 0.], [0., 0., 0.05], 0.0, false),
+        WeaponId::Balisong => m([0., 0.11, 0.], [0., 0., 0.03], 0.0, false),
+        WeaponId::Molotov => m([0., 0., 0.16], [0., 0., 0.05], 0.0, false),
         WeaponId::Frag | WeaponId::Smoke => m([0., 0.05, 0.], [0., 0., 0.05], 0.0, false),
     }
 }
@@ -345,11 +347,20 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
         let a = solve(rest, hold, rifle, &PoseIn { vault: 0.0, air: false, ..*i }, ground);
         return blend(a, over(rest, hold, rifle, i), smooth(i.vault));
     }
-    if let Some((Ride::Jeep | Ride::Trike, 0, _)) = i.ride
+    if let Some((_, 0, _)) = i.ride
         && i.dead <= 0.0
     {
         return driving(rest, rifle, i);
     }
+    // nakasabit sa likod ng jeep: `side` = aling disenyo ng jeep
+    let hang = i.ride.filter(|r| r.1 >= HANG && i.dead <= 0.0).map(|r| (r.1, r.2, i.side));
+    let steady;
+    let i = if hang.is_some() {
+        steady = PoseIn { side: 0.0, fwd: 0.0, crouch: 0.10, ..*i };
+        &steady
+    } else {
+        i
+    };
     let mut b = Build::new(rest);
     let speed = (i.fwd * i.fwd + i.side * i.side).sqrt();
     let run = (speed / RUN).min(1.5);
@@ -400,7 +411,7 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
         pitch = pitch * (1.0 - go) + roll;
         // baluktot ang daliri ng paa kapag tumutulak
         toe = toe * (1.0 - go) + (-roll - 0.25).clamp(0.0, 0.7) * (1.0 - (up / 0.08).min(1.0) * 0.6);
-        let g = ground(foot.x, foot.z);
+        let g = if hang.is_some() { 0.0 } else { ground(foot.x, foot.z) };
         foot.y += g;
         low = low.min(g);
         if i.air {
@@ -412,12 +423,17 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
     }
 
     // nakaupo: nakaturo ang binti sa harap ng upuan kahit nakalingon ang katawan
-    let sit = i.ride.filter(|_| d <= 0.0);
-    let turn = Quat::from_rotation_y(-sit.map_or(0.0, |r| r.2));
+    let sit = i.ride.filter(|r| d <= 0.0 && r.1 < HANG);
+    let turn = Quat::from_rotation_y(-i.ride.map_or(0.0, |r| r.2));
     if let Some((k, _, _)) = sit {
-        let (y, z) = if k == Ride::Jeep { (0.0, -0.42) } else { (0.02, -0.44) };
+        let (y, z, wide) = match k {
+            Ride::Jeep => (0.0, -0.42, 0.15),
+            Ride::Trike => (0.02, -0.44, 0.15),
+            // angkas: nasa apakan sa magkabilang gilid ang paa
+            Ride::Motor => (-0.03, -0.24, 0.215),
+        };
         for (k, m) in [(0usize, 1.0f32), (1, -1.0)] {
-            feet[k] = (turn * Vec3::new(0.15 * m, b.rest(SIDE[k] + FOOT).y + y, z + 0.04 * m), turn * Quat::from_rotation_y(-0.15 * m), 0.0);
+            feet[k] = (turn * Vec3::new(wide * m, b.rest(SIDE[k] + FOOT).y + y, z + 0.04 * m), turn * Quat::from_rotation_y(-0.15 * m), 0.0);
         }
         low = 0.0;
     }
@@ -492,7 +508,7 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
     } else {
         let s = i.phase.sin() * go;
         let k = smooth(i.kick);
-        let (t, q) = if i.weapon == WeaponId::Bolo {
+        let (t, q) = if i.weapon.melee() {
             (Vec3::new(0.22 - 0.24 * k, 0.02 + 0.16 * k + 0.05 * s, -0.30 - 0.16 * k - 0.10 * s), Quat::from_euler(EulerRot::YXZ, 0.25 + 1.0 * k, 0.85 - 1.5 * k, -0.2 - 0.6 * k))
         } else {
             (Vec3::new(0.24, 0.06 + 0.22 * k, -0.22 - 0.22 * k - 0.06 * s), Quat::from_rotation_x(0.2 - 0.8 * k))
@@ -546,8 +562,18 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
         }
     };
     let mut hands = [rw, lw];
+    if let Some((seat, _, kind)) = hang {
+        // kaliwang kamay sa tubo sa tabi ng pinto; binibitawan kapag tumututok o bumabaril
+        let m = if seat == HANG { -1.0 } else { 1.0 };
+        let bar = if kind > 0.5 { Vec3::new(0.12 * m, 1.14, -0.30) } else { Vec3::new(0.18 * m, 1.05, -0.28) };
+        let free = smooth(i.aim.max((i.kick * 4.0).min(1.0)).max(if rl > 0.0 { 1.0 } else { 0.0 }));
+        let g = rail_grip();
+        let (p, q) = (turn * bar + turn * (g.p - Vec3::new(0.0, -0.056, -0.118)), turn * g.q);
+        let l = hands[1];
+        hands[1] = (p.lerp(l.0, free), q.slerp(l.1, free), std::array::from_fn(|k| g.f[k].slerp(l.2[k], free)));
+    }
     // kapag hindi abot ng braso, ilapit ang baril sa halip na maiwan ang kamay
-    if hold.l.is_some() && !i.heal && live > 0.0 {
+    if hold.l.is_some() && !i.heal && live > 0.0 && hang.is_none() {
         for _ in 0..3 {
             for k in 0..2 {
                 let s = SIDE[k];
@@ -589,6 +615,12 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
         b.leg(k, foot, q, toe, pole);
     }
     (b.done(), gun, mag)
+}
+
+/// Kaliwang kamay na nakahawak sa patayong tubo (galing sa kapit sa harapan ng SM-9).
+fn rail_grip() -> Grip {
+    static G: std::sync::OnceLock<Grip> = std::sync::OnceLock::new();
+    *G.get_or_init(|| Grips::default().get(false, WeaponId::Sm9).l.expect("kapit ng sm9"))
 }
 
 /// Halo ng dalawang tindig.
@@ -722,10 +754,11 @@ fn over(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn) -> (Joints, Transfor
 fn driving(rest: &Rest, rifle: &Hold, i: &PoseIn) -> (Joints, Transform, Vec3) {
     let mut b = Build::new(rest);
     let jeep = matches!(i.ride, Some((Ride::Jeep, ..)));
+    let motor = matches!(i.ride, Some((Ride::Motor, ..)));
     let st = i.side.clamp(-0.65, 0.65);
     let hum = (i.time * 23.0).sin() * 0.0015;
     b.p[0] = Vec3::new(0.0, 0.50 + hum, 0.03);
-    let lean = if jeep { 0.10 } else { -0.10 };
+    let lean = if jeep { 0.10 } else if motor { -0.30 } else { -0.10 };
     b.q[0] = Quat::from_rotation_x(lean);
     b.q[1] = Quat::from_rotation_z(-0.08 * st) * Quat::from_rotation_x(lean * 0.3 - 0.06);
     b.q[2] = Quat::from_rotation_z(-0.14 * st) * Quat::from_rotation_x(-0.12);
@@ -744,13 +777,14 @@ fn driving(rest: &Rest, rifle: &Hold, i: &PoseIn) -> (Joints, Transform, Vec3) {
             let on = tilt * Quat::from_rotation_z(a) * Vec3::new(0.185 * m, 0.03, 0.0);
             (c + on + Vec3::new(0.0, -0.01, 0.075), tilt * Quat::from_rotation_z(a) * Quat::from_rotation_z(0.75 * m) * Quat::from_rotation_x(1.75))
         } else {
-            let turn = Quat::from_rotation_y(st);
-            (turn * Vec3::new(0.345 * m, 0.0, 0.085) + Vec3::new(0.0, 0.612, -0.59), turn * Quat::from_rotation_z(1.35 * m) * Quat::from_rotation_x(1.35))
+            let turn = Quat::from_rotation_y(if motor { st * 0.3 } else { st });
+            let (grip, stem) = if motor { (Vec3::new(0.300 * m, 0.0, 0.085), Vec3::new(0.0, 0.655, -0.60)) } else { (Vec3::new(0.345 * m, 0.0, 0.085), Vec3::new(0.0, 0.612, -0.59)) };
+            (turn * grip + stem, turn * Quat::from_rotation_z(1.35 * m) * Quat::from_rotation_x(1.35))
         };
         b.arm(k, w, q, &loose(rifle, k).map(|q| Quat::IDENTITY.slerp(q, 1.7)), Vec3::new(0.7 * m, -0.9, 0.2), Vec3::new(0.0, 0.0, 0.15));
         let foot = b.rest(SIDE[k] + FOOT).y;
-        let (p, fq) = if jeep { (Vec3::new(0.13 * m, foot + 0.09, -0.50 - 0.03 * m), Quat::from_rotation_x(0.35)) } else { (Vec3::new(0.19 * m, foot - 0.16, -0.18), Quat::from_rotation_y(-0.15 * m)) };
-        b.leg(k, p, fq, 0.0, Vec3::new(if jeep { 0.25 } else { 0.35 } * m, 0.5, -1.0));
+        let (p, fq) = if motor { (Vec3::new(0.205 * m, foot - 0.095, -0.12), Quat::from_rotation_y(-0.10 * m)) } else if jeep { (Vec3::new(0.13 * m, foot + 0.09, -0.50 - 0.03 * m), Quat::from_rotation_x(0.35)) } else { (Vec3::new(0.19 * m, foot - 0.16, -0.18), Quat::from_rotation_y(-0.15 * m)) };
+        b.leg(k, p, fq, 0.0, Vec3::new(if jeep { 0.25 } else if motor { 0.12 } else { 0.35 } * m, 0.5, -1.0));
     }
     // nakatago ang baril habang nagmamaneho
     (b.done(), Transform::from_xyz(0.0, 0.4, 0.0).with_scale(Vec3::splat(0.0001)), Vec3::ZERO)

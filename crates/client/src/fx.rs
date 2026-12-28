@@ -10,7 +10,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use rand::Rng;
-use shared::{SMOKE_RADIUS, SMOKE_TIME, Surface, WeaponId};
+use shared::{FIRE_RADIUS, FIRE_TIME, SMOKE_RADIUS, SMOKE_TIME, Surface, WeaponId};
 use std::collections::{HashMap, VecDeque};
 
 #[derive(Resource)]
@@ -50,6 +50,23 @@ pub struct Puff {
     alpha: f32,
     roll: f32,
 }
+#[derive(Component)]
+pub struct Tongue {
+    size: f32,
+    wide: f32,
+    v: Vec3,
+}
+/// Apoy ng molotov sa lupa.
+#[derive(Component)]
+pub struct Blaze {
+    t: f32,
+    puff: f32,
+}
+/// Lalagyan ng apoy sa basahan ang modelong ito.
+#[derive(Component)]
+pub struct WickAt;
+#[derive(Component)]
+pub struct Wick(f32);
 #[derive(Component)]
 pub struct Glow(f32);
 #[derive(Component)]
@@ -190,6 +207,25 @@ impl Fx<'_, '_> {
             ));
         }
     }
+    /// Dila ng apoy: laging nakatayo.
+    pub fn flame(&mut self, at: Vec3, v: Vec3, size: f32, life: f32) {
+        let mut r = rand::rng();
+        let h = r.random_range(0.75..1.25);
+        let mat = self.mats.add(StandardMaterial { base_color: Color::LinearRgba(LinearRgba::new(2.7 * h, 1.75 * h, 0.95 * h, 0.95)), base_color_texture: Some(self.lib.flame.clone()), alpha_mode: AlphaMode::Add, unlit: true, fog_enabled: false, cull_mode: None, ..default() });
+        let wide = if r.random_bool(0.5) { 1.0 } else { -1.0 };
+        self.commands.spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(mat), NotShadowCaster, Life { t: 0.0, max: life }, Tongue { size: size * r.random_range(0.8..1.25), wide, v }, Transform::from_translation(at).with_scale(Vec3::splat(0.01))));
+    }
+    /// Basag na bote at kumalat na apoy.
+    pub fn burst(&mut self, at: Vec3) {
+        self.bits(at + Vec3::Y * 0.1, Vec3::Y, 16, false, 5.0);
+        for k in 0..12 {
+            let a = k as f32 * 2.399;
+            let d = (k as f32 / 12.0).sqrt() * FIRE_RADIUS * 0.8;
+            self.flame(at + Vec3::new(a.cos() * d, 0.0, a.sin() * d), Vec3::new(a.cos(), 0.8, a.sin()) * 0.8, 2.0, 0.7);
+        }
+        // sunog na marka
+        self.commands.spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.blob.clone()), NotShadowCaster, Life { t: 0.0, max: 40.0 }, Transform { translation: at + Vec3::Y * 0.03, rotation: Self::facing(Vec3::Y), scale: Vec3::splat(FIRE_RADIUS * 2.1) }));
+    }
     pub fn boom(&mut self, at: Vec3) {
         let mut r = rand::rng();
         self.commands.spawn((Glow(2_600_000.0), PointLight { color: Color::srgb(1.0, 0.7, 0.4), intensity: 2_600_000.0, range: 22.0, ..default() }, Life { t: 0.0, max: 0.22 }, Transform::from_translation(at + Vec3::Y * 0.6)));
@@ -209,18 +245,30 @@ impl Fx<'_, '_> {
 
 pub fn update(
     mut commands: Commands, time: Res<Time>, cam: Query<&GlobalTransform, With<MainCam>>, mut mats: ResMut<Assets<StandardMaterial>>,
-    mut q: Query<(Entity, &mut Life, &mut Transform, Option<&mut Move>, Option<&mut Puff>, Option<&MeshMaterial3d<StandardMaterial>>, Option<&Glow>, Option<&mut PointLight>, Option<&Cloud>), Without<Beam>>,
+    mut q: Query<(Entity, &mut Life, &mut Transform, Option<&mut Move>, Option<&mut Puff>, Option<&MeshMaterial3d<StandardMaterial>>, Option<&Glow>, Option<&mut PointLight>, Option<&Cloud>, Option<&Tongue>), Without<Beam>>,
     mut beams: Query<(Entity, &mut Beam, &mut Transform), Without<Life>>,
 ) {
     let dt = time.delta_secs();
     let face = cam.single().map_or(Quat::IDENTITY, |c| c.rotation());
-    for (e, mut l, mut t, mv, puff, mat, glow, light, cloud) in &mut q {
+    for (e, mut l, mut t, mv, puff, mat, glow, light, cloud, tongue) in &mut q {
         l.t += dt;
         if l.t > l.max {
             commands.entity(e).try_despawn();
             continue;
         }
         let k = l.t / l.max;
+        if let Some(f) = tongue {
+            // tumataas, kumikitid, saka nawawala; nakaharap sa camera pero laging patayo
+            t.translation += f.v * dt;
+            let up = (k * 5.0).min(1.0) * (1.0 - 0.35 * k);
+            t.scale = Vec3::new(f.size * 0.62 * f.wide * (1.0 - 0.45 * k), f.size * up * (0.75 + 0.55 * k), 1.0);
+            let fwd = (face * Vec3::Z).with_y(0.0).normalize_or(Vec3::Z);
+            t.rotation = Quat::from_rotation_y(fwd.x.atan2(fwd.z)) * Quat::from_rotation_z((l.t * 9.0 + f.size * 40.0).sin() * 0.10);
+            if let Some(mut m) = mat.and_then(|m| mats.get_mut(m)) {
+                m.base_color.set_alpha(0.95 * (1.0 - k * k));
+            }
+            continue;
+        }
         if let Some(mut m) = mv {
             m.v.y -= m.g * dt;
             t.translation += m.v * dt;
@@ -265,6 +313,65 @@ pub fn update(
     }
 }
 
+/// Nasusunog na lupa pagkatapos ng molotov: dila ng apoy, usok, ilaw at tunog.
+pub fn start_fire(commands: &mut Commands, snd: &Sounds, vol: f32, at: Vec3) {
+    commands.spawn((Blaze { t: 0.0, puff: 0.0 }, PointLight { color: Color::srgb(1.0, 0.55, 0.20), intensity: 0.0, range: 11.0, ..default() }, AudioPlayer::new(snd.get("apoy")), PlaybackSettings::LOOP.with_volume(Volume::Linear(vol)).with_spatial(true), Transform::from_translation(at + Vec3::Y * 0.7)));
+}
+pub fn fires(mut q: Query<(Entity, &mut Blaze, &Transform, &mut PointLight, Option<&mut SpatialAudioSink>)>, mut fx: Fx, time: Res<Time>, set: Res<Settings>, isla: Res<crate::isla::Isla>, session: Option<Res<Session>>, cam: Query<&GlobalTransform, With<MainCam>>, photo: Option<Res<crate::demo::Photo>>) {
+    let dt = time.delta_secs().min(0.1);
+    let eye = cam.single().map_or(Vec3::ZERO, |c| c.translation());
+    let mut r = rand::rng();
+    for (e, mut b, t, mut l, sink) in &mut q {
+        b.t += dt;
+        if b.t > FIRE_TIME || session.is_none() && photo.is_none() {
+            fx.commands.entity(e).try_despawn();
+            continue;
+        }
+        let k = (b.t * 5.0).min(1.0) * ((FIRE_TIME - b.t) / 1.6).clamp(0.0, 1.0);
+        let n = b.t * 13.0;
+        l.intensity = 190_000.0 * k * (0.82 + 0.12 * n.sin() + 0.08 * (n * 2.3).cos());
+        let far = t.translation.distance(eye);
+        if let Some(mut s) = sink {
+            s.set_volume(Volume::Linear(set.volume * 0.9 * k / (1.0 + (far / 8.0).powf(1.7))));
+        }
+        if far > 170.0 {
+            continue;
+        }
+        b.puff -= dt;
+        let step = if set.quality == crate::settings::Quality::Low || far > 60.0 { 0.030 } else { 0.015 };
+        while b.puff <= 0.0 {
+            b.puff += step;
+            let (a, d) = (r.random_range(0.0..std::f32::consts::TAU), r.random::<f32>().sqrt() * FIRE_RADIUS * 0.92);
+            let p = t.translation + Vec3::new(a.cos() * d, 0.0, a.sin() * d);
+            let y = isla.0.floor(p, 0.02, p.y + 0.2);
+            if (y - p.y).abs() > 1.6 || y < 0.0 {
+                continue;
+            }
+            let mid = 1.0 - d / FIRE_RADIUS;
+            let size = (0.80 + 1.35 * mid) * (0.35 + 0.65 * k);
+            fx.flame(p.with_y(y + size * 0.36), Vec3::new(0.10, 0.55 + 0.5 * mid, 0.05), size, r.random_range(0.40..0.75));
+            if r.random_bool(0.10) {
+                fx.soot(p.with_y(y + 1.3), Vec3::new(0.35, 1.7, 0.15), 0.55, 1.2, 1.7, Color::srgba(0.07, 0.065, 0.06, 0.34 * k));
+            }
+        }
+    }
+}
+/// Maliit na apoy sa basahan ng molotov, nasa kamay man o lumilipad.
+pub fn wicks(mut commands: Commands, new: Query<Entity, Added<WickAt>>, m: Res<FxMeshes>, lib: Res<Library>, mut q: Query<(&Wick, &mut Transform)>, time: Res<Time>) {
+    for e in &new {
+        for k in 0..2 {
+            commands.spawn((Wick(k as f32), Mesh3d(m.quad.clone()), MeshMaterial3d(lib.wick.clone()), NotShadowCaster, NoFrustumCulling, Transform::from_xyz(0.0, 0.19, 0.0), ChildOf(e)));
+        }
+    }
+    let t = time.elapsed_secs();
+    for (w, mut tf) in &mut q {
+        let f = 1.0 + 0.18 * (t * 23.0 + w.0 * 2.0).sin() + 0.12 * (t * 41.0 + w.0).cos();
+        tf.scale = Vec3::new(0.075 * (2.0 - f), 0.125 * f, 1.0);
+        tf.translation.y = 0.145 + 0.045 * f;
+        tf.rotation = Quat::from_rotation_y(w.0 * std::f32::consts::FRAC_PI_2 + 0.5);
+    }
+}
+
 /// Mga granada na lumilipad.
 pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Library>, kits: Res<Kits>, mut live: Local<HashMap<u16, Entity>>, mut q: Query<&mut Transform>, time: Res<Time>) {
     let empty = HashMap::new();
@@ -276,7 +383,7 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
         }
         keep
     });
-    for (id, (smoke, b)) in now {
+    for (id, (what, b)) in now {
         let Some((_, p)) = b.back() else { continue };
         match live.get(id) {
             Some(e) => {
@@ -289,7 +396,10 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
             }
             None => {
                 let e = commands.spawn((Transform::from_translation(*p), Visibility::Inherited)).id();
-                spawn_parts(&mut commands, &lib, &kits, if *smoke { "smoke_lo" } else { "frag_lo" }, e, 0);
+                spawn_parts(&mut commands, &lib, &kits, &format!("{}_lo", what.stats().file), e, 0);
+                if *what == WeaponId::Molotov {
+                    commands.entity(e).insert(WickAt);
+                }
                 live.insert(*id, e);
             }
         }
@@ -298,10 +408,10 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
 
 #[derive(Resource)]
 pub struct Sounds(HashMap<String, Handle<AudioSource>>);
-const NAMES: [&str; 68] = [
+const NAMES: [&str; 77] = [
     "ar4", "rk7", "sm9", "lr7", "p12", "au5", "mg5", "dm14", "k30", "vk12", "s38", "mag_out", "mag_in", "bolt", "draw", "dry", "swing", "throw", "step_c0", "step_c1", "step_c2", "step_c3", "step_m0", "step_m1", "step_m2", "step_m3", "step_d0", "step_d1",
     "step_d2", "step_d3", "step_w0", "step_w1", "step_w2", "step_w3", "land", "hit", "headshot", "kill", "hurt", "impact0", "impact1", "impact2", "impact_m", "bounce", "boom", "ui", "start", "win", "lose", "ambient", "wind", "hum", "chute", "heal", "pick",
-    "splash", "hiss", "zone", "alarm", "bounce", "preno", "makina_jeep", "makina_trike", "busina_jeep", "bomba1", "bomba2", "arangkada", "busina_trike",
+    "splash", "hiss", "zone", "alarm", "bounce", "preno", "makina_jeep", "makina_trike", "busina_jeep", "bomba1", "bomba2", "arangkada", "busina_trike", "ulan", "ulan_loob", "kulog0", "kulog1", "apoy", "basag", "balisong", "makina_motor", "busina_motor",
 ];
 impl Sounds {
     pub fn get(&self, n: &str) -> Handle<AudioSource> {
@@ -314,7 +424,7 @@ pub struct Ambient;
 pub fn load_sounds(mut commands: Commands, server: Res<AssetServer>) {
     let map: HashMap<_, _> = NAMES.iter().map(|n| (n.to_string(), server.load(format!("sounds/{n}.wav")))).collect();
     commands.spawn((Ambient, AudioPlayer::new(map["ambient"].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.35))));
-    for n in ["wind", "hum"] {
+    for n in ["wind", "hum", "ulan", "ulan_loob"] {
         commands.spawn((crate::view::Loop(n), AudioPlayer::new(map[n].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0))));
     }
     commands.insert_resource(Sounds(map));

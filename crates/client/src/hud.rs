@@ -1,5 +1,6 @@
 //! Lahat ng nasa ibabaw ng laro: buhay, bala, mapa, compass, zone, gamit, balita ng laban at resulta.
 use crate::assets::Library;
+use crate::cars::Hop;
 use crate::isla::Isla;
 use crate::session::{GameMsg, Session, Wish};
 use crate::soldiers::{Soldier, looked_at};
@@ -65,6 +66,23 @@ pub struct Tick(i32);
 pub struct MiniImage;
 #[derive(Component)]
 pub struct BigUi;
+/// Ilang putok at natumba ang sabay na nakikita sa mapa.
+const PINGS: usize = 14;
+const FALLEN: usize = 6;
+/// Hanggang saan (metro) lumalabas sa mapa ang putok ng baril.
+fn loud(w: WeaponId) -> f32 {
+    match w {
+        WeaponId::P12 | WeaponId::S38 => 170.0,
+        WeaponId::Sm9 => 190.0,
+        WeaponId::Lr7 | WeaponId::K30 | WeaponId::Dm14 => 480.0,
+        _ => 330.0,
+    }
+}
+#[derive(Component)]
+pub struct NearMark(usize);
+#[derive(Component)]
+pub struct PingTick(usize);
+
 /// Bagay na iginuguhit sa mapa; `big` = sa malaking mapa.
 #[derive(Component, Clone, Copy)]
 pub struct Pin {
@@ -73,7 +91,7 @@ pub struct Pin {
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum What {
-    Me, Mate(u8), Now, Next, Plane, Path,
+    Me, Mate(u8), Now, Next, Plane, Path, Ping(u8), Down(u8),
 }
 
 #[derive(Resource, Default)]
@@ -84,6 +102,12 @@ pub struct HudState {
     hit: f32,
     hit_kill: bool,
     hurt: [(f32, Vec3); 4],
+    /// Mga putok sa paligid: (natitira 0-1, saan, sino, pagsabog).
+    shots: Vec<(f32, Vec3, u8, bool)>,
+    /// Muntik nang tamaan o malapit ang putok: arko sa gitna ng screen.
+    near: [(f32, Vec3); 4],
+    /// Saan may natumba: (natitirang segundo, saan, kakampi).
+    downs: Vec<(f32, Vec3, bool)>,
     center: (f32, String, String),
     pain: f32,
 }
@@ -106,6 +130,17 @@ fn pins(p: &mut ChildSpawnerCommands, big: bool) {
     p.spawn((Pin { big, what: What::Plane }, Node { width: px(10), height: px(10), border_radius: BorderRadius::all(px(2)), ..abs() }, BackgroundColor(GOLD), UiTransform::from_rotation(Rot2::radians(0.785)), Visibility::Hidden));
     for k in 0..4 {
         p.spawn((Pin { big, what: What::Mate(k) }, Node { width: px(9), height: px(9), border_radius: BorderRadius::all(px(5)), border: UiRect::all(px(1)), ..abs() }, BackgroundColor(GREEN), BorderColor::all(Color::BLACK), Visibility::Hidden));
+    }
+    for k in 0..FALLEN as u8 {
+        // ekis kung saan may natumba
+        p.spawn((Pin { big, what: What::Down(k) }, Node { width: px(0), height: px(0), ..abs() }, Visibility::Hidden)).with_children(|p| {
+            for r in [0.785f32, -0.785] {
+                p.spawn((Node { left: px(-6), top: px(-1), width: px(12), height: px(2.5), ..abs() }, BackgroundColor(RED), UiTransform::from_rotation(Rot2::radians(r))));
+            }
+        });
+    }
+    for k in 0..PINGS as u8 {
+        p.spawn((Pin { big, what: What::Ping(k) }, Node { width: px(10), height: px(10), border_radius: BorderRadius::all(px(6)), border: UiRect::all(px(1.5)), ..abs() }, BackgroundColor(RED), BorderColor::all(Color::BLACK), Visibility::Hidden));
     }
     p.spawn((Pin { big, what: What::Me }, Node { width: px(12), height: px(12), ..abs() }, UiTransform::IDENTITY, Visibility::Hidden)).with_children(|p| {
         p.spawn((Node { left: px(1), top: px(1), width: px(10), height: px(10), border_radius: BorderRadius::all(px(5)), border: UiRect::all(px(1)), ..abs() }, BackgroundColor(GOLD), BorderColor::all(Color::BLACK)));
@@ -147,6 +182,13 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
                 p.spawn((Node { left: px(-45), top: px(-150), width: px(90), height: px(7), border_radius: BorderRadius::all(px(4)), ..abs() }, BackgroundColor(RED)));
             });
         }
+        // saan galing ang mga putok sa malapit
+        for k in 0..4 {
+            root.spawn((NearMark(k), Node { left: percent(50), top: percent(50), width: px(0), height: px(0), ..abs() }, UiTransform::IDENTITY, Visibility::Hidden)).with_children(|p| {
+                p.spawn((Node { left: px(-26), top: px(-196), width: px(52), height: px(4), border_radius: BorderRadius::all(px(3)), ..abs() }, BackgroundColor(GOLD)));
+                p.spawn((Node { left: px(-5), top: px(-206), width: px(10), height: px(10), ..abs() }, BackgroundColor(GOLD), UiTransform::from_rotation(Rot2::radians(0.785))));
+            });
+        }
         // pangalan ng kakampi
         for k in 0..MAX_PLAYERS {
             root.spawn((Tag(k), Text::new(""), lib.text(13.0), TextColor(GREEN), TextShadow { offset: Vec2::ONE, color: Color::BLACK }, abs(), Visibility::Hidden));
@@ -176,6 +218,9 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
                     p.spawn((Tick(deg), Node { width: px(40), justify_content: JustifyContent::Center, top: px(if big { 0 } else { 6 }), ..abs() })).with_children(|p| {
                         p.spawn((Text::new(t), if big { lib.title(22.0) } else { lib.text(13.0) }, TextColor(if big { PAPER } else { PAPER.with_alpha(0.7) }), TextShadow { offset: Vec2::ONE, color: Color::BLACK }));
                     });
+                }
+                for k in 0..PINGS {
+                    p.spawn((PingTick(k), Node { width: px(5), height: px(12), top: px(21), border_radius: BorderRadius::all(px(2)), ..abs() }, BackgroundColor(RED), Visibility::Hidden));
                 }
                 p.spawn((Tick(-1), Node { width: px(8), height: px(8), top: px(24), border_radius: BorderRadius::all(px(4)), ..abs() }, BackgroundColor(BLUE)));
                 p.spawn((Node { left: px(209), top: px(27), width: px(2), height: px(7), ..abs() }, BackgroundColor(GOLD)));
@@ -283,7 +328,12 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
             continue;
         };
         match m {
-            ServerMsg::Kill { killer, victim, cause, head } => {
+            ServerMsg::Kill { killer, victim, cause, head, at } => {
+                // marka sa mapa kung saan may natumba
+                h.downs.push((9.0, *at, s.mate(*victim) || Some(*victim) == s.id));
+                if h.downs.len() > FALLEN {
+                    h.downs.remove(0);
+                }
                 let col = |id: u8| if Some(id) == s.id { GOLD } else if s.mate(id) { GREEN } else { PAPER };
                 let how = match cause {
                     Cause::Gun(w) => w.stats().name.to_string(),
@@ -317,6 +367,37 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
                 sfx.play("pick", 0.45, None);
                 h.got.insert(0, (2.6, if matches!(item, Item::Ammo(_)) { format!("+{n}  {}", item.name()) } else { format!("+  {}", item.name()) }));
                 h.got.truncate(4);
+            }
+            // putok ng kalaban: ipakita agad sa mapa, compass at paligid ng crosshair kahit hindi ka tinatamaan
+            ServerMsg::Shot { id, weapon, origin, end, .. } if !weapon.melee() && Some(*id) != s.id && !s.mate(*id) => {
+                let me = s.me.map_or(*origin, |m| m.pos + Vec3::Y * 1.2);
+                let d = me.distance(*origin);
+                if d < loud(*weapon) {
+                    match h.shots.iter_mut().find(|x| x.2 == *id && !x.3) {
+                        Some(x) => (x.0, x.1) = (1.0, *origin),
+                        None => {
+                            if h.shots.len() >= PINGS {
+                                let k = (0..h.shots.len()).min_by(|a, b| h.shots[*a].0.total_cmp(&h.shots[*b].0)).unwrap();
+                                h.shots.swap_remove(k);
+                            }
+                            h.shots.push((1.0, *origin, *id, false));
+                        }
+                    }
+                }
+                // gaano kalapit dumaan ang bala
+                let v = *end - *origin;
+                let k = ((me - *origin).dot(v) / v.length_squared().max(1e-3)).clamp(0.0, 1.0);
+                let miss = me.distance(*origin + v * k);
+                if s.me.is_some() && (miss < 5.0 && k > 0.02 || d < 70.0) {
+                    let i = (0..4).find(|i| h.near[*i].0 > 0.0 && h.near[*i].1.distance(*origin) < 4.0).unwrap_or_else(|| (0..4).min_by(|a, b| h.near[*a].0.total_cmp(&h.near[*b].0)).unwrap());
+                    h.near[i] = (if miss < 5.0 { 1.0 } else { 0.7 }, *origin);
+                }
+            }
+            ServerMsg::Boom { pos } if s.me.is_none_or(|m| m.pos.distance(*pos) < 380.0) => {
+                if h.shots.len() >= PINGS {
+                    h.shots.remove(0);
+                }
+                h.shots.push((1.0, *pos, 255, true));
             }
             ServerMsg::Hit { killed, .. } => {
                 h.hit = 0.16;
@@ -377,7 +458,11 @@ pub fn expire(mut commands: Commands, time: Res<Time<Real>>, mut q: Query<(Entit
 
 /// Papalitan ba ng baril na ito ang isang dala?
 fn swaps(m: &PlayerSim, i: Item) -> bool {
-    matches!(i, Item::Gun(w) if w.class() == 0 && m.slots[0].is_some() && m.slots[1].is_some())
+    match i {
+        Item::Gun(w) if w.class() == 0 => m.slots[0].is_some() && m.slots[1].is_some(),
+        Item::Gun(w) => w.melee() && m.slots[3].is_some_and(|x| x != w),
+        _ => false,
+    }
 }
 fn clock(s: f32) -> String {
     let s = s.max(0.0).ceil() as u32;
@@ -441,7 +526,7 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
             T::Weapon => me.and_then(|m| m.weapon().stats().ammo).map_or(String::new(), |a| a.name().into()),
             T::Slot(k) => {
                 color = Some(if me.is_some_and(|m| m.slot == *k) { PAPER } else { DIM });
-                me.and_then(|m| m.slots[*k as usize].map(|w| if *k == 4 { format!("{}  x{}", w.stats().name, if w == WeaponId::Frag { m.frags } else { m.smokes }) } else { w.stats().name.into() })).unwrap_or_default()
+                me.and_then(|m| m.slots[*k as usize].map(|w| if *k == 4 { let more = m.throws().iter().filter(|t| t.1 > 0).count() > 1; format!("{}{}  x{}", if more { "< > " } else { "" }, w.stats().name, m.throws().iter().find(|t| t.0 == w).map_or(0, |t| t.1)) } else { w.stats().name.into() })).unwrap_or_default()
             }
             T::Alive => s.alive.to_string(),
             T::Kills => s.id.and_then(|i| s.roster.get(&i)).map_or(0, |p| p.kills).to_string(),
@@ -471,7 +556,11 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
             T::Pick => match (pick, car) {
                 (Some(l), _) if me.is_some_and(|m| swaps(&m, l.item)) => format!("Palitan ng {}", l.item.name()),
                 (Some(l), _) => l.item.name(),
-                (_, Some((_, k, taken))) => format!("{} {}", if taken { "Sumakay sa" } else { "Imaneho ang" }, k.stats().name),
+                (_, Some((_, k, hop))) => match hop {
+                    Hop::Drive => format!("Imaneho ang {}", k.stats().name),
+                    Hop::Ride => format!("Sumakay sa {}", k.stats().name),
+                    Hop::Hang => format!("Sumabit sa likod ng {}", k.stats().name),
+                },
                 _ => String::new(),
             },
             T::PickSub => match (pick, me) {
@@ -482,7 +571,7 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                         Item::Gun(w) => if swaps(&m, l.item) {
                             color = Some(GOLD);
                             // ang hawak ang ibababa; kung hindi mahabang baril ang hawak, ang nasa slot 1
-                            format!("Ibababa ang {}", m.slots[if m.slot < 2 { m.slot as usize } else { 0 }].map_or("", |w| w.stats().name))
+                            format!("Ibababa ang {}", m.slots[if w.melee() { 3 } else if m.slot < 2 { m.slot as usize } else { 0 }].map_or("", |w| w.stats().name))
                         } else {
                             w.stats().desc.to_string()
                         },
@@ -494,6 +583,7 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                         _ => format!("x{}", l.n),
                     }
                 }
+                _ if car.is_some_and(|c| c.2 == Hop::Hang) => "Pwedeng bumaril habang nakasabit".into(),
                 _ if car.is_some() => "WASD   SPACE preno   click busina".into(),
                 _ => String::new(),
             },
@@ -565,6 +655,7 @@ pub fn marks(
     mut vis: ParamSet<(
         Query<&mut Visibility, (With<Dot>, Without<Cross>)>, Query<&mut Visibility, (With<ScopeUi>, Without<Cross>)>,
         Query<(&mut Visibility, &Children), (With<HitMark>, Without<Cross>)>, Query<(&HurtMark, &mut Visibility, &mut UiTransform, &Children), Without<Cross>>,
+        Query<(&NearMark, &mut Visibility, &mut UiTransform, &Children), Without<Cross>>,
     )>,
     mut bg: Query<&mut BackgroundColor>, mut vig: Query<&mut ImageNode, With<Vignette>>,
 ) {
@@ -580,7 +671,7 @@ pub fn marks(
     let height = win.single().map_or(720.0, |w| w.height()) / scale.0;
     let gap = me.map_or(0.0, |m| m.spread_deg().to_radians().tan() / (fov / 2.0).tan() * height / 2.0).clamp(3.0, 90.0);
     let walk = me.is_some_and(|m| m.mode == Mode::Walk && !m.swimming() && m.vault.is_none() || m.mode == Mode::Ride && m.car.is_none());
-    let show = walk && gun.is_some_and(|g| (!g.stats().scope || g == WeaponId::Dm14) && g != WeaponId::Bolo) && aim < 0.5;
+    let show = walk && gun.is_some_and(|g| (!g.stats().scope || g == WeaponId::Dm14) && !g.melee()) && aim < 0.5;
     for (c, mut n, mut v) in &mut cross {
         v.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
         n.margin = match c.0 {
@@ -619,6 +710,18 @@ pub fn marks(
             }
         }
     }
+    for (m, mut v, mut t, kids) in &mut vis.p4() {
+        let e = &mut h.near[m.0];
+        e.0 -= dt * 0.75;
+        v.set_if_neq(on(e.0 > 0.0));
+        let d = e.1 - here;
+        t.rotation = Rot2::radians(d.x.atan2(-d.z) + wish.yaw);
+        for k in kids {
+            if let Ok(mut b) = bg.get_mut(*k) {
+                b.0 = GOLD.with_alpha((e.0 * 1.3).clamp(0.0, 1.0) * 0.75);
+            }
+        }
+    }
     if let Ok(mut b) = vig.single_mut() {
         let low = if me.is_some() && s.hp <= 30 { 0.25 + 0.1 * (time.elapsed_secs() * 5.0).sin() } else { 0.0 };
         b.color = RED.with_alpha((h.pain * 0.26).max(low * 0.8));
@@ -627,14 +730,23 @@ pub fn marks(
 
 /// Compass, maliit at malaking mapa, zone, eroplano at mga kakampi.
 pub fn maps(
-    session: Option<Res<Session>>, wish: Res<Wish>, keys: Res<ButtonInput<KeyCode>>, mut big: ResMut<BigMap>, cam: Query<&GlobalTransform, With<MainCam>>, mut ticks: Query<(&Tick, &mut Node, &mut Visibility), (Without<MiniImage>, Without<Pin>)>,
-    mut mini: Query<&mut Node, (With<MiniImage>, Without<Pin>)>, mut ui: Query<&mut Visibility, (With<BigUi>, Without<Tick>, Without<Pin>)>, mut pins: Query<(&Pin, &mut Node, &mut Visibility, Option<&mut UiTransform>), Without<Tick>>,
+    session: Option<Res<Session>>, wish: Res<Wish>, keys: Res<ButtonInput<KeyCode>>, mut big: ResMut<BigMap>, mut h: ResMut<HudState>, time: Res<Time>, mut pings: Query<(&PingTick, &mut Node, &mut Visibility, &mut BackgroundColor), (Without<Tick>, Without<Pin>, Without<MiniImage>, Without<BigUi>)>, cam: Query<&GlobalTransform, With<MainCam>>, mut ticks: Query<(&Tick, &mut Node, &mut Visibility), (Without<MiniImage>, Without<Pin>)>,
+    mut mini: Query<&mut Node, (With<MiniImage>, Without<Pin>)>, mut ui: Query<&mut Visibility, (With<BigUi>, Without<Tick>, Without<Pin>)>, mut pins: Query<(&Pin, &mut Node, &mut Visibility, Option<&mut UiTransform>, Option<&mut BackgroundColor>), Without<Tick>>,
 ) {
     let Some(s) = session else {
         big.0 = false;
         return;
     };
     let _ = keys;
+    let dt = time.delta_secs();
+    for x in &mut h.shots {
+        x.0 -= dt / if x.3 { 3.5 } else { 2.4 };
+    }
+    h.shots.retain(|x| x.0 > 0.0);
+    for x in &mut h.downs {
+        x.0 -= dt;
+    }
+    h.downs.retain(|x| x.0 > 0.0);
     let on = |b: bool| if b { Visibility::Inherited } else { Visibility::Hidden };
     for mut v in &mut ui {
         v.set_if_neq(on(big.0));
@@ -656,6 +768,19 @@ pub fn maps(
         v.set_if_neq(on(d.abs() < 1.1 && !hide));
         n.left = px(210.0 + d.to_degrees() * 4.0 - half);
     }
+    // pulang guhit sa compass: direksyon ng mga putok
+    for (t, mut n, mut v, mut c) in &mut pings {
+        let Some((left, at, _, boom)) = h.shots.get(t.0).copied() else {
+            v.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        let d = (at.x - here.x).atan2(-(at.z - here.z)) + yaw;
+        let d = d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU;
+        // nasa likod: nakadikit sa dulo ng compass
+        v.set_if_neq(Visibility::Inherited);
+        n.left = px(210.0 + (d.to_degrees() * 4.0).clamp(-205.0, 205.0) - 2.5);
+        c.0 = if boom { GOLD } else { RED }.with_alpha((left * 1.6).min(1.0));
+    }
     let k = MINI / 2.0 / MINI_R;
     for mut n in &mut mini {
         n.left = px(MINI / 2.0 - (here.x + MAP / 2.0) * k);
@@ -664,7 +789,7 @@ pub fn maps(
     let now = s.zone.now(s.now());
     let plane = s.plane_now();
     let mates: Vec<_> = s.roster.values().filter(|p| s.mate(p.id)).filter_map(|p| s.remotes.get(&p.id).and_then(|r| r.now)).filter(|v| v.flags & F_ALIVE != 0).collect();
-    for (p, mut n, mut v, tf) in &mut pins {
+    for (p, mut n, mut v, tf, bg) in &mut pins {
         let active = p.big == big.0 || !p.big;
         // pwesto: metro papunta sa px (maliit) o porsiyento (malaki)
         let at = |x: f32, z: f32| if p.big { (percent((x / MAP + 0.5) * 100.0), percent((z / MAP + 0.5) * 100.0)) } else { (px(MINI / 2.0 + (x - here.x) * k), px(MINI / 2.0 + (z - here.z) * k)) };
@@ -683,6 +808,31 @@ pub fn maps(
             }
             What::Mate(i) => match mates.get(i as usize) {
                 Some(m) => place(&mut n, m.pos.x, m.pos.z, 4.5),
+                None => show = false,
+            },
+            What::Ping(i) => match h.shots.get(i as usize).copied() {
+                Some((left, a, _, boom)) => {
+                    let (mut x, mut z) = (a.x, a.z);
+                    let mut half = 5.0;
+                    // lampas sa maliit na mapa: nasa gilid nito, mas maliit
+                    let (dx, dz) = (x - here.x, z - here.z);
+                    let m = dx.abs().max(dz.abs()) / (MINI_R * 0.95);
+                    if !p.big && m > 1.0 {
+                        (x, z) = (here.x + dx / m, here.z + dz / m);
+                        half = 3.5;
+                    }
+                    // bagong putok: lumalaki saglit
+                    half += (left - 0.86).max(0.0) * 18.0;
+                    (n.width, n.height) = (px(half * 2.0), px(half * 2.0));
+                    place(&mut n, x, z, half);
+                    if let Some(mut c) = bg {
+                        c.0 = if boom { GOLD } else { RED }.with_alpha((left * 1.6).min(1.0));
+                    }
+                }
+                None => show = false,
+            },
+            What::Down(i) => match h.downs.get(i as usize) {
+                Some((_, a, _)) => place(&mut n, a.x, a.z, 0.0),
                 None => show = false,
             },
             What::Now | What::Next => {

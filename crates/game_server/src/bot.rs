@@ -251,7 +251,7 @@ impl Bot {
                 self.burst = if dist > 35.0 { rng.random_range(0.15..0.4) } else { rng.random_range(0.4..1.0) };
             }
             let steady = !st.scope || me.aim > 0.95;
-            let melee = gun == WeaponId::Bolo;
+            let melee = gun.melee();
             if self.seen_for > react && off < if melee { 0.5 } else { (3.0 / dist.max(3.0)).min(0.2) } && (melee || self.burst > -0.3 * (dist / 25.0).min(2.5)) && steady && (!melee || dist < 2.4) {
                 b |= btn::FIRE;
                 if !st.auto && me.trigger {

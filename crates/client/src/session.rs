@@ -68,7 +68,7 @@ pub struct Session {
     tick: Option<f32>,
     last_snap: u32,
     pub remotes: HashMap<u8, Remote>,
-    pub frags: HashMap<u16, (bool, VecDeque<(f32, Vec3)>)>,
+    pub frags: HashMap<u16, (WeaponId, VecDeque<(f32, Vec3)>)>,
     pub cars: HashMap<u8, CarSeen>,
     pub loot: HashMap<u16, Loot>,
     /// Nagbago ba ang mga gamit sa lupa mula noong huling tingin.
@@ -108,7 +108,7 @@ pub struct Eye {
 pub struct Notice(pub String);
 
 pub enum Join {
-    Practice { bots: usize, skill: f32, squad: usize, lobby: f32 },
+    Practice { bots: usize, skill: f32, squad: usize, lobby: f32, sky: Option<Sky> },
     Direct(String),
     Ticket(String),
 }
@@ -124,10 +124,10 @@ pub fn connect(join: Join, world: Arc<World>) -> Result<Session, String> {
     let mut local = None;
     let unsecure = |server_addr| ClientAuthentication::Unsecure { protocol_id: PROTOCOL_ID, client_id: rand::random(), server_addr, user_data: None };
     let auth = match join {
-        Join::Practice { bots, skill, squad, lobby } => {
+        Join::Practice { bots, skill, squad, lobby, sky } => {
             let stop = Arc::new(AtomicBool::new(false));
             let (tx, rx) = std::sync::mpsc::channel();
-            let cfg = game_server::Config { name: "Practice".into(), bind: ([127, 0, 0, 1], 0).into(), fill: bots, skill, squad, lobby, ..Default::default() };
+            let cfg = game_server::Config { name: "Practice".into(), bind: ([127, 0, 0, 1], 0).into(), fill: bots, skill, squad, lobby, sky, ..Default::default() };
             let flag = stop.clone();
             std::thread::spawn(move || {
                 if let Err(e) = game_server::run(cfg, flag, move |a| { tx.send(a).ok(); }) {
@@ -226,8 +226,8 @@ impl Session {
             }
         }
         self.frags.retain(|id, _| s.frags.iter().any(|f| f.0 == *id));
-        for (id, smoke, p) in s.frags {
-            let b = &mut self.frags.entry(id).or_insert((smoke, VecDeque::new())).1;
+        for (id, what, p) in s.frags {
+            let b = &mut self.frags.entry(id).or_insert((what, VecDeque::new())).1;
             b.push_back((t, unpack_pos(p)));
             while b.len() > 20 {
                 b.pop_front();

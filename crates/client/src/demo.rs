@@ -114,7 +114,7 @@ pub fn run(
     if !d.joined {
         d.wait += dt;
         if d.wait > 0.8 {
-            let j = d.connect.clone().map_or(Join::Practice { bots: 40, skill: 0.4, squad: crate::knob("SQUAD", 1.0) as usize, lobby: 9.0 }, Join::Direct);
+            let j = d.connect.clone().map_or(Join::Practice { bots: 40, skill: 0.4, squad: crate::knob("SQUAD", 1.0) as usize, lobby: 9.0, sky: None }, Join::Direct);
             commands.insert_resource(connect(j, isla.0.clone()).expect("connect"));
             next.set(Screen::Playing);
             d.menu = false;
@@ -185,10 +185,13 @@ const TRIP: &[(&str, f32, u16, (f32, f32), Do)] = &[
     ("r4_takbo", 3.5, btn::FWD, (0.0, -0.10), Do::Nothing),
     ("", 2.5, btn::JUMP, (0.0, -0.1), Do::Nothing),
     ("r5_pasahero", 1.0, 0, (0.1, -0.05), Do::Shift(1)),
+    ("r5b_sabit", 1.0, 0, (0.45, -0.12), Do::Shift(8)),
     ("", 0.8, 0, (0.0, 0.0), Do::Leave),
     ("r6_dapa", 1.4, btn::PRONE, (1.0, -0.02), Do::Nothing),
 ];
+#[allow(clippy::too_many_arguments)]
 pub fn trip(
+    mut out: MessageWriter<crate::session::GameMsg>,
     mut d: ResMut<Demo>, mut p: ResMut<Trip>, bodies: Query<&crate::cars::CarBody>, mut menu: ResMut<crate::menu::Menu>, mut notice: ResMut<crate::session::Notice>, time: Res<Time>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, mut commands: Commands, mut wish: ResMut<Wish>, session: Option<ResMut<Session>>, mut next: ResMut<NextState<Screen>>, mut exit: MessageWriter<AppExit>, mut cam: Query<&mut Camera, With<crate::view::MainCam>>,
 ) {
     if let Ok(mut c) = cam.single_mut() {
@@ -214,7 +217,7 @@ pub fn trip(
         if !lib.loading() && kits.ready() {
             game_server::NEAR_CAR.store(true, std::sync::atomic::Ordering::Relaxed);
             game_server::GOD.store(true, std::sync::atomic::Ordering::Relaxed);
-            commands.insert_resource(connect(Join::Practice { bots: 8, skill: 0.0, squad: 1, lobby: 5.0 }, isla.0.clone()).expect("connect"));
+            commands.insert_resource(connect(Join::Practice { bots: 8, skill: 0.0, squad: 1, lobby: 5.0, sky: Some(net::Sky::Araw) }, isla.0.clone()).expect("connect"));
             next.set(Screen::Playing);
             d.joined = true;
         }
@@ -251,6 +254,16 @@ pub fn trip(
     wish.buttons = *press;
     wish.pitch = look.1;
     wish.yaw = if look.0 > 5.0 { let t = car.pos - me.pos; (-t.x).atan2(-t.z) } else { car.yaw + look.0 };
+    // kunwaring putukan sa paligid, para makita ang mga marka sa mapa at compass
+    if *name == "r3_arangkada" || *name == "r5_pasahero" {
+        for (k, (x, z, w)) in [(60.0, -90.0, WeaponId::Ar4), (-150.0, 30.0, WeaponId::Lr7), (20.0, 120.0, WeaponId::Rk7), (260.0, 60.0, WeaponId::K30)].into_iter().enumerate() {
+            let origin = me.pos + Vec3::new(x, 1.4, z);
+            out.write(crate::session::GameMsg::Net(net::ServerMsg::Shot { id: 200 + k as u8, weapon: w, origin, end: me.pos + Vec3::new(3.0, 1.0, 3.0), flesh: false }));
+        }
+        if p.t == 0.0 {
+            out.write(crate::session::GameMsg::Net(net::ServerMsg::Kill { killer: None, victim: 250, cause: net::Cause::Zone, head: false, at: me.pos + Vec3::new(-60.0, 0.0, -50.0) }));
+        }
+    }
     p.t += time.delta_secs().min(0.1);
     if p.t < *long {
         return;
@@ -280,11 +293,13 @@ pub struct Photo {
     n: u32,
     warm: bool,
     set: bool,
+    /// Panahon ng kasalukuyang larawan.
+    pub sky: net::Sky,
 }
 impl Photo {
     pub fn new(dir: String, only: Option<String>) -> Self {
         std::fs::create_dir_all(&dir).ok();
-        Photo { dir, only, i: 0, n: 0, warm: false, set: false }
+        Photo { dir, only, i: crate::knob("START", 0.0) as usize, n: 0, warm: false, set: false, sky: net::Sky::Araw }
     }
 }
 /// Pangalan, camera, tinitingnan (y ay mula sa lupa), at FOV.
@@ -300,7 +315,7 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
     ("loob", Vec3::new(20.6, 1.75, 82.6), Vec3::new(16.0, 1.2, 80.0), 78.0),
     ("bukid", Vec3::new(-250.0, 6.0, 230.0), Vec3::new(-350.0, 0.0, 120.0), 70.0),
     ("bundok", Vec3::new(-205.0, 14.0, -190.0), Vec3::new(-478.0, 10.0, -402.0), 60.0),
-    ("tao", Vec3::new(0.0, 1.25, 6.3), Vec3::new(0.0, 0.98, 0.0), 63.0),
+    ("tao", Vec3::new(0.0, 1.25, 6.3), Vec3::new(0.0, 0.98, 0.0), 72.0),
     ("mukha", Vec3::new(-0.2, 1.62, 1.5), Vec3::new(-0.25, 1.50, 0.0), 52.0),
     ("barilan", Vec3::new(-3.0, 1.5, 13.4), Vec3::new(-0.6, 1.0, 9.6), 60.0),
     ("kamay", Vec3::new(6.35, 1.55, 1.35), Vec3::new(6.05, 1.36, 0.0), 40.0),
@@ -313,17 +328,38 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
     ("dapa", Vec3::new(-6.2, 1.1, -4.4), Vec3::new(-3.6, 0.15, -6.6), 62.0),
     ("dapa_harap", Vec3::new(-5.7, 0.5, -8.6), Vec3::new(-4.6, 0.2, -6.4), 50.0),
     ("tawid", Vec3::new(3.0, 1.4, -4.2), Vec3::new(1.0, 1.0, -7.4), 55.0),
+    ("sabit", Vec3::new(-2.6, 1.75, -40.4), Vec3::new(0.35, 1.15, -34.9), 52.0),
+    ("sabit_gilid", Vec3::new(3.6, 1.7, -37.4), Vec3::new(0.3, 1.25, -35.0), 50.0),
+    ("motor", Vec3::new(-6.6, 1.25, -14.2), Vec3::new(-4.4, 0.75, -11.6), 46.0),
+    ("motor_likod", Vec3::new(-2.6, 1.35, -8.6), Vec3::new(-4.5, 0.75, -11.6), 46.0),
+    ("jersey", Vec3::new(-6.4, 1.45, 5.2), Vec3::new(-6.6, 1.0, 2.0), 46.0),
+    ("molotov", Vec3::new(3.2, 1.5, 21.5), Vec3::new(0.0, 0.7, 16.0), 60.0),
+];
+/// Mga gusali: prefab, camera at tinitingnan sa sariling axes ng gusali (z = harap).
+const PREFABS: &[(&str, &str, Vec3, Vec3, f32)] = &[
+    ("sarisari", "sarisari1", Vec3::new(-3.4, 1.6, 6.4), Vec3::new(0.2, 1.4, 0.0), 66.0),
+    ("sarisari_b", "sarisari2", Vec3::new(3.0, 1.6, 5.6), Vec3::new(-0.2, 1.4, 0.0), 66.0),
+    ("sarisari_loob", "sarisari2", Vec3::new(1.5, 1.7, 0.6), Vec3::new(-1.2, 1.0, -1.4), 80.0),
+    ("korte", "court", Vec3::new(-7.0, 3.4, 6.4), Vec3::new(0.4, 0.0, -0.6), 74.0),
+    ("bodega", "bodega", Vec3::new(1.0, 1.8, 3.4), Vec3::new(7.4, 1.6, -5.5), 80.0),
+    ("bodega_taas", "bodega", Vec3::new(4.8, 4.8, -1.8), Vec3::new(8.6, 4.0, -6.0), 80.0),
+    ("tindahan", "tindahan", Vec3::new(-4.0, 1.7, 7.4), Vec3::new(0.0, 1.4, 0.0), 66.0),
 ];
 /// Mga larawang nakabase sa mapa mismo, hindi sa SPOT.
 const PLACES: &[(&str, Vec3, Vec3, f32)] = &[
     ("gawaan", Vec3::new(92.0, 2.6, 99.0), Vec3::new(112.0, 0.8, 89.0), 74.0),
     ("karatula", Vec3::new(91.5, 1.8, 100.5), Vec3::new(96.5, 2.0, 95.4), 62.0),
     ("kable", Vec3::new(82.0, 2.0, 250.0), Vec3::new(84.0, 5.5, 200.0), 74.0),
+    ("bayan_hamog", Vec3::new(82.0, 1.7, 246.0), Vec3::new(82.0, 2.6, 150.0), 74.0),
+    ("bukid_hamog", Vec3::new(-250.0, 6.0, 230.0), Vec3::new(-350.0, 0.0, 120.0), 70.0),
+    ("bayan_ulan", Vec3::new(82.0, 1.7, 246.0), Vec3::new(82.0, 2.0, 150.0), 74.0),
+    ("nayon_ulan", Vec3::new(-440.0, 1.7, 655.0), Vec3::new(-400.0, 1.9, 622.0), 74.0),
+    ("bayan_kulimlim", Vec3::new(82.0, 1.7, 246.0), Vec3::new(82.0, 2.6, 150.0), 74.0),
 ];
 /// Pinagtayuan ng mga modelo sa larawan: patag na daan sa loob ng bayan.
 const SPOT: Vec3 = Vec3::new(82.0, 0.0, 218.0);
 
-pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, scenes: Res<crate::cars::CarScenes>, mut commands: Commands, mut cam: Query<(&mut Transform, &mut Camera, &mut Projection), With<crate::view::MainCam>>, mut exit: MessageWriter<AppExit>, frames: Res<bevy::diagnostic::FrameCount>, q: Query<Entity, With<crate::menu::MenuRoot>>) {
+pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, scenes: Res<crate::cars::CarScenes>, snd: Res<crate::fx::Sounds>, mut commands: Commands, mut cam: Query<(&mut Transform, &mut Camera, &mut Projection), With<crate::view::MainCam>>, mut exit: MessageWriter<AppExit>, frames: Res<bevy::diagnostic::FrameCount>, q: Query<Entity, With<crate::menu::MenuRoot>>) {
     for e in &q {
         commands.entity(e).despawn();
     }
@@ -340,8 +376,8 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
             commands.entity(e).insert((Dummy(p, gear), Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw))));
         };
         let pi = std::f32::consts::PI;
-        for (i, (l, w)) in [(0, W::Ar4), (4, W::Sm9), (1, W::Rk7), (5, W::Au5), (2, W::Vk12), (6, W::K30), (3, W::Mg5), (7, W::Dm14)].into_iter().enumerate() {
-            put(i, l, (i as f32 - 3.5) * 0.92, 0.12 * (i % 2) as f32, pi - 0.35 + 0.1 * (i % 3) as f32, 0, PoseIn { weapon: w, ..b }, 0.0);
+        for (i, (l, w)) in [(0, W::Ar4), (4, W::Sm9), (1, W::Rk7), (5, W::Au5), (2, W::Vk12), (6, W::K30), (3, W::Mg5), (7, W::Dm14), (8, W::S38), (9, W::Lr7)].into_iter().enumerate() {
+            put(if i < 8 { i } else { i + 20 }, l, (i as f32 - 4.5) * 0.80, 0.12 * (i % 2) as f32, pi - 0.35 + 0.1 * (i % 3) as f32, 0, PoseIn { weapon: w, ..b }, 0.0);
         }
         // eksenang barilan
         put(8, 0, 0.6, 9.4, 2.2, 0b1010, aim(W::Ar4), 0.0);
@@ -372,10 +408,22 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
             }
         };
         ride(0, Ride::Jeep, 0, 0.0, -21.0, pi + 0.15, &[(0, 0, 0.0, W::Ar4), (1, 5, 0.6, W::Sm9), (2, 1, 0.0, W::Rk7), (3, 6, -0.9, W::Ar4), (6, 2, 0.0, W::Vk12)]);
-        ride(1, Ride::Jeep, 1, 0.4, -29.5, pi, &[]);
-        ride(2, Ride::Jeep, 3, 0.2, -38.0, pi, &[]);
+        ride(1, Ride::Jeep, 4, 0.4, -31.5, pi, &[(0, 3, 0.0, W::Ar4), (4, 7, 0.0, W::Sm9), (8, 8, 0.0, W::Ar4), (9, 9, -1.1, W::Rk7)]);
+        ride(2, Ride::Jeep, 6, 0.2, -51.0, pi, &[]);
         ride(3, Ride::Trike, 2, 2.6, -14.0, pi - 0.5, &[(0, 3, 0.0, W::P12), (1, 7, 0.0, W::Au5), (3, 4, 0.3, W::Ar4)]);
         ride(4, Ride::Trike, 4, 4.6, -18.0, pi - 0.2, &[]);
+        ride(5, Ride::Motor, 0, -4.2, -11.4, pi - 0.75, &[(0, 8, 0.0, W::Ar4), (1, 4, 0.0, W::Sm9)]);
+        ride(6, Ride::Motor, 1, -5.6, -9.6, pi - 0.55, &[]);
+        let mut put = |i: usize, look: u8, x: f32, z: f32, yaw: f32, p: PoseIn| {
+            let at = up(SPOT + Vec3::new(x, 0.0, z));
+            let e = spawn_soldier(&mut commands, &lib, 100 + i as u8, look, at);
+            commands.entity(e).insert((Dummy(p, 0), Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw))));
+        };
+        put(22, 8, -6.0, 2.0, pi - 0.1, PoseIn { weapon: W::Balisong, ..b });
+        put(23, 9, -7.0, 2.1, pi + 0.25, PoseIn { weapon: W::Sm9, ..b });
+        put(24, 8, -7.9, 1.6, 0.35, PoseIn { weapon: W::Ar4, ..b });
+        put(25, 1, 1.9, 17.6, 1.1, PoseIn { weapon: W::Molotov, ..b });
+        crate::fx::start_fire(&mut commands, &snd, 0.0, up(SPOT + Vec3::new(-0.4, 0.0, 14.8)));
     }
     let wait = !ready || frames.0 < 90;
     // huwag munang mag-render habang naglo-load: CPU lang ang gamit sa test
@@ -386,7 +434,7 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
         return;
     }
     // mga hawak sa unang-taong view: fp_<baril>, fpa_ (nakatutok), fpr_ (reload), fps_ (takbo)
-    let guns = PHOTOS.len() + PLACES.len();
+    let guns = PHOTOS.len() + PLACES.len() + PREFABS.len();
     let hands = p.i.checked_sub(guns).filter(|k| *k < WeaponId::ALL.len() * 5).map(|k| (WeaponId::ALL[k / 5], ["fp", "fpa", "fpr", "fpq", "fps"][k % 5]));
     let hand_name = hands.map(|(w, k)| format!("{k}_{}", w.stats().file));
     if let Some((w, k)) = hands {
@@ -402,7 +450,12 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
         }
         commands.insert_resource(crate::view::FpShow(m));
     }
-    let all: Vec<_> = PHOTOS.iter().chain(PLACES).map(|x| (x.0, x.1, x.2, x.3)).collect();
+    let all: Vec<_> = PHOTOS.iter().chain(PLACES).map(|x| (x.0, x.1, x.2, x.3)).chain(PREFABS.iter().map(|x| {
+        // ang pinakamalapit sa bayan na gusali ng ganitong uri
+        let o = isla.0.objects.iter().filter(|o| o.prefab == x.1).min_by(|a, b| a.pos.distance(SPOT).total_cmp(&b.pos.distance(SPOT)));
+        let at = |v: Vec3| o.map_or(v, |o| { let p = o.pos + Quat::from_rotation_y(o.rot as f32 * std::f32::consts::FRAC_PI_2) * v; p.with_y(p.y - isla.0.height(p.x, p.z).max(0.0)) });
+        (x.0, at(x.2), at(x.3), x.4)
+    })).collect();
     let hand_shot = hand_name.as_deref().map(|n| (n, Vec3::new(-2.0, 260.0, 24.0), Vec3::new(9.0, 266.0, 10.0), 62.0));
     let Some((name, a, b, fov)) = all.get(p.i).copied().or(hand_shot) else {
         p.n += 1;
@@ -420,6 +473,7 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
         let g = if near { SPOT } else { Vec3::ZERO };
         let base = if near { isla.0.height(SPOT.x, SPOT.z) } else { 0.0 };
         let (a, b) = if near { (a + g + Vec3::Y * base, b + g + Vec3::Y * base) } else { (up(a), up(b)) };
+        p.sky = net::Sky::ALL.into_iter().zip(["_araw", "_hamog", "_kulimlim", "_ulan"]).find(|x| name.ends_with(x.1)).map_or(net::Sky::Araw, |x| x.0);
         *t = Transform::from_translation(a).looking_at(b, Vec3::Y);
         if let Projection::Perspective(p) = pr.as_mut() {
             p.fov = 2.0 * ((fov.to_radians() / 2.0).tan() / 1.778).atan();

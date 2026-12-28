@@ -115,6 +115,7 @@ pub struct PlayerSim {
     pub pool: [u16; 5],
     pub frags: u8,
     pub smokes: u8,
+    pub molos: u8,
     pub heals: [u8; 2],
     /// (antas, natitirang tibay)
     pub vest: (u8, u16),
@@ -171,7 +172,7 @@ impl PlayerSim {
     pub fn spawn(pos: Vec3, vel: Vec3, mode: Mode) -> Self {
         PlayerSim {
             pos, vel, yaw: (-vel.x).atan2(-vel.z), pitch: 0.0, crouch: 0.0, prone: 0.0, vault: None, seat: None, car: None, aim: 0.0, sprint: 0.0, grounded: mode == Mode::Walk, mode, slots: [None, None, None, Some(WeaponId::Bolo), None],
-            slot: 3, mag: [0; 3], pool: [0; 5], frags: 0, smokes: 0, heals: [0; 2], vest: (0, 0), helmet: (0, 0), cooldown: 0.4, reload: 0.0, heal: 0.0, heal_kind: 0, trigger: true, jump_held: true,
+            slot: 3, mag: [0; 3], pool: [0; 5], frags: 0, smokes: 0, molos: 0, heals: [0; 2], vest: (0, 0), helmet: (0, 0), cooldown: 0.4, reload: 0.0, heal: 0.0, heal_kind: 0, trigger: true, jump_held: true,
             bloom: 0.0, punch: [0.0; 2], streak: 0.0, shots: 0,
         }
     }
@@ -188,7 +189,9 @@ impl PlayerSim {
         height(self.crouch, self.prone)
     }
     pub fn eye(&self) -> Vec3 {
-        self.pos + Vec3::Y * (self.height() - 0.16 + 0.04 * self.prone)
+        // nakasabit sa jeep: nakaangat ang ulo para makita ang ibabaw ng bubong
+        let up = if self.seat.is_some_and(|s| s.seat >= HANG) { 0.34 } else { 0.0 };
+        self.pos + Vec3::Y * (self.height() - 0.16 + 0.04 * self.prone + up)
     }
     /// Kabuuang spread sa degrees; ito rin ang laki ng crosshair.
     pub fn spread_deg(&self) -> f32 {
@@ -204,14 +207,15 @@ impl PlayerSim {
 
     // ---- imbentaryo (server lang ang tumatawag) ----
 
+    /// Mga ibinabato at bilang ng bawat isa.
+    pub fn throws(&self) -> [(WeaponId, u8); 3] {
+        [(WeaponId::Frag, self.frags), (WeaponId::Molotov, self.molos), (WeaponId::Smoke, self.smokes)]
+    }
     /// Ayusin ang slot ng ibinabato ayon sa dala.
     pub fn sort_throw(&mut self) {
-        self.slots[4] = match self.slots[4] {
-            Some(WeaponId::Smoke) if self.smokes > 0 => Some(WeaponId::Smoke),
-            _ if self.frags > 0 => Some(WeaponId::Frag),
-            _ if self.smokes > 0 => Some(WeaponId::Smoke),
-            _ => None,
-        };
+        // manatili sa hawak kung mayroon pa; kung wala, ang una sa listahan
+        let have = self.throws();
+        self.slots[4] = have.iter().find(|t| Some(t.0) == self.slots[4] && t.1 > 0).or(have.iter().find(|t| t.1 > 0)).map(|t| t.0);
         if self.slots[self.slot as usize].is_none() {
             self.slot = self.best();
             self.cooldown = self.weapon().stats().draw;
@@ -231,6 +235,7 @@ impl PlayerSim {
             Item::Medkit => n.min((MAX_MEDKIT - self.heals[1].min(MAX_MEDKIT)) as u16),
             Item::Frag => n.min((MAX_THROW - self.frags.min(MAX_THROW)) as u16),
             Item::Smoke => n.min((MAX_THROW - self.smokes.min(MAX_THROW)) as u16),
+            Item::Molotov => n.min((MAX_THROW - self.molos.min(MAX_THROW)) as u16),
         }
     }
     /// Dapat bang kusang pulutin? Hindi kailanman pinapalitan ang hawak na baril.
@@ -240,6 +245,8 @@ impl PlayerSim {
         }
         match i {
             Item::Gun(w) if w.class() == 2 => self.slots[2].is_none(),
+            // patalim: ikaw ang pipili
+            Item::Gun(w) if w.melee() => false,
             Item::Gun(w) => (self.slots[0].is_none() || self.slots[1].is_none()) && !self.slots.contains(&Some(w)),
             // bala lang ng dala mong baril
             Item::Ammo(a) => self.slots.iter().flatten().any(|w| w.stats().ammo == Some(a)),
@@ -256,6 +263,8 @@ impl PlayerSim {
             Item::Gun(w) => {
                 let s = if w.class() == 2 {
                     2
+                } else if w.melee() {
+                    3
                 } else if self.slots[0].is_none() {
                     0
                 } else if self.slots[1].is_none() {
@@ -264,11 +273,13 @@ impl PlayerSim {
                     (self.slot as usize).min(1)
                 };
                 if let Some(old) = self.slots[s] {
-                    left.push((Item::Gun(old), self.mag[s]));
+                    left.push((Item::Gun(old), self.mag.get(s).copied().unwrap_or(0)));
                 }
                 self.slots[s] = Some(w);
-                self.mag[s] = n.min(w.stats().mag);
-                if self.slot >= 3 || self.slot as usize == s {
+                if s < 3 {
+                    self.mag[s] = n.min(w.stats().mag);
+                }
+                if self.slot >= 3 && s < 3 || self.slot as usize == s {
                     self.slot = s as u8;
                     self.draw();
                 }
@@ -293,6 +304,7 @@ impl PlayerSim {
             Item::Medkit => self.heals[1] += k as u8,
             Item::Frag => self.frags += k as u8,
             Item::Smoke => self.smokes += k as u8,
+            Item::Molotov => self.molos += k as u8,
             _ => {}
         }
         self.sort_throw();
@@ -326,6 +338,10 @@ impl PlayerSim {
         v.push((Item::Medkit, self.heals[1] as u16));
         v.push((Item::Frag, self.frags as u16));
         v.push((Item::Smoke, self.smokes as u16));
+        v.push((Item::Molotov, self.molos as u16));
+        if self.slots[3] == Some(WeaponId::Balisong) {
+            v.push((Item::Gun(WeaponId::Balisong), 0));
+        }
         v.retain(|(i, n)| *n > 0 || matches!(i, Item::Gun(_)));
         v
     }
@@ -359,7 +375,8 @@ impl PlayerSim {
     }
 
     fn riding(&mut self, i: &Input, w: &World, ev: &mut Vec<SimEvent>) {
-        self.crouch = 1.0;
+        // nakatayo ang nakasabit
+        self.crouch = if self.seat.is_some_and(|s| s.seat >= HANG) { 0.0 } else { 1.0 };
         (self.prone, self.sprint, self.vault, self.grounded) = (0.0, 0.0, None, true);
         let seat = self.seat.map_or(0, |s| s.seat);
         let Some(mut c) = self.car else {
@@ -686,8 +703,10 @@ impl PlayerSim {
 
         if i.slot < 5 && (i.slot != self.slot || i.slot == 4) && self.slots[i.slot as usize].is_some() {
             if i.slot == 4 && self.slot == 4 {
-                // pindutin ulit: palitan ang granada at smoke
-                self.slots[4] = Some(if self.slots[4] == Some(WeaponId::Frag) && self.smokes > 0 { WeaponId::Smoke } else if self.frags > 0 { WeaponId::Frag } else { WeaponId::Smoke });
+                // pindutin ulit: ang susunod na dala
+                let t = self.throws();
+                let at = t.iter().position(|x| Some(x.0) == self.slots[4]).unwrap_or(0);
+                self.slots[4] = (1..=3).map(|k| t[(at + k) % 3]).find(|x| x.1 > 0).map(|x| x.0);
             }
             self.slot = i.slot;
             self.draw();
@@ -737,11 +756,12 @@ impl PlayerSim {
         self.shots = self.shots.wrapping_add(1);
         let origin = self.eye();
         if id.throwable() {
-            if id == WeaponId::Frag {
-                self.frags = self.frags.saturating_sub(1);
-            } else {
-                self.smokes = self.smokes.saturating_sub(1);
-            }
+            let n = match id {
+                WeaponId::Frag => &mut self.frags,
+                WeaponId::Molotov => &mut self.molos,
+                _ => &mut self.smokes,
+            };
+            *n = n.saturating_sub(1);
             let dir = (look_dir(self.yaw, self.pitch) + Vec3::Y * 0.12).normalize();
             ev.push(SimEvent::Throw { weapon: id, origin: origin + dir * 0.3, vel: dir * 17.0 + self.vel * 0.5 });
             self.sort_throw();

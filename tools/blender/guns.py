@@ -212,7 +212,24 @@ def scan(name, src, parts, moving, k, off, marks, flip=False):
 def k30(): scan("k30", "bolt_action_rifle_7_62", ("main", "scope", "trigger", "wrap"), ("bolt_a", "bolt_b"), .90, (0, .245, -.010), dict(muzzle=(0, .782, .031), sight=(0, .01, .0688), eject=(.02, .04, .03), grip_r=(0, -.045, -.022), grip_l=(0, .235, -.012)))
 def s38(): scan("s38", "service_pistol", ("pistol_a", "trigger_a", "hammer_a"), ("slide_a",), 1., (0, -.045, -.020), dict(muzzle=(0, .13, .040), sight=(0, -.05, .0575), eject=(.016, .03, .05), grip_r=(0, -.030, -.030), grip_l=(-.01, -.012, -.050)))
 
-ALL = dict(ar4=ar4, rk7=rk7, sm9=sm9, lr7=lr7, p12=p12, frag=frag, vk12=vk12, mg5=mg5, dm14=dm14, au5=au5, smoke=smoke); SCAN = dict(k30=k30, s38=s38); SKINS = dict(ar4=L(136, 118, 88), lr7=L(92, 94, 70), p12=L(52, 52, 51), dm14=L(104, 96, 76), au5=L(84, 90, 66))
+def balisong():
+    """Talim sa gitna ng dalawang hawakan; "mag" = ang hawakang umiikot"""
+    bl = plate([(-.006, -.0052), (.012, -.0074), (.070, -.0086), (.098, -.0060), (.118, .0040), (.104, .0066), (.080, .0072), (.012, .0066), (-.006, .0056)], .0030, BR, bevel=.0010, seg=2); bl = cut(bl, *[cyl((-.01, .020 + i * .012, .0005), (.01, .020 + i * .012, .0005), r, DK, seg=14, bevel=0) for i, r in enumerate((.0022, .0022, .0022))]); b, m = [bl, text("KAMPILAN", (.00155, .076, -.0012), .0040, 1, DK)], []
+    for sg, out in ((-1, b), (1, m)):
+        z = sg * .0088; out += [cyl((-.0072, 0, z), (.0072, 0, z), .0068, BR, seg=20, bevel=.0008), cyl((-.0078, 0, z), (.0078, 0, z), .0030, "brass", seg=12, bevel=.0004)]
+        for x in (-.0045, .0045):
+            h = plate([(.004, z - .0062), (.004, z + .0062), (-.020, z + .0070), (-.110, z + .0072), (-.120, z + .0060), (-.124, z), (-.120, z - .0060), (-.110, z - .0072), (-.020, z - .0070)], .0034, BR, x=x, bevel=.0010, seg=2); h = cut(h, *[pill((x, -.030 - i * .026, z), .016, .0060, .012) for i in range(4)]); out.append(h)
+        out += [plate([(-.018, z - .0050), (-.018, z + .0050), (-.112, z + .0052), (-.112, z - .0052)], .0052, WD, bevel=.0008), cyl((-.0066, -.114, z), (.0066, -.114, z), .0030, "brass", seg=12, bevel=.0004)]
+    b.append(plate([(-.120, -.0110), (-.128, -.0100), (-.129, .0060), (-.126, .0100), (-.123, .0100), (-.124, .0060), (-.122, -.0080)], .0050, BR, bevel=.0010)); return b, m, dict(muzzle=(0, .11, 0), sight=(0, 0, .03), eject=(0, 0, 0), grip_r=(0, -.070, 0), grip_l=(0, 0, 0))
+def molotov():
+    """Bote ng serbesa na may basahan"""
+    pr = [(.004, -.092), (.026, -.092), (.0305, -.089), (.0312, -.084), (.0312, .010), (.0300, .024), (.0240, .046), (.0165, .064), (.0140, .078), (.0136, .110), (.0158, .112), (.0158, .120), (.0132, .122)]; b = [lathe(pr, "bote", 36), lathe([(.0315, -.060), (.0315, -.004)], "white", 36)]; tt = [text(t, (sg * .0317, 0, z), h, sg, m) for sg in (1, -1) for t, z, h, m in (("ISLA", -.020, .0125, "red"), ("INUMIN NG BAYAN", -.040, .0036, DK), ("350 ML", -.050, .0036, DK))]; [o.data.transform(Matrix.Rotation(math.radians(-82), 4, "Z")) for o in tt]; b += tt
+    r = [(.012, .104), (.0128, .124), (.0205, .131), (.0220, .126), (.0195, .110), (.0215, .092), (.0205, .078), (.0190, .080), (.0192, .092), (.0172, .110), (.0165, .121)]; bm = bmesh.new(); R = []; n = 26
+    for k, (q, z) in enumerate(r): R.append([bm.verts.new((math.cos(a) * q * (1 + .16 * math.sin(a * 5 + k * .7) * (k > 1)) , math.sin(a) * q * (1 + .16 * math.sin(a * 5 + k * .7) * (k > 1)), z - (.014 * math.sin(a * 3 + 1) if k in (6, 7) else 0))) for a in [i / n * math.tau for i in range(n)]])
+    for a, c in zip(R, R[1:] + R[:1]): [bm.faces.new((a[i], a[(i + 1) % n], c[(i + 1) % n], c[i])) for i in range(n)]
+    b.append(obj_from_bm(bm, "tela", "tela", 60)); b.append(lathe([(.002, .100), (.0105, .104), (.0115, .126), (.0090, .148), (.0040, .160), (.001, .163)], "tela", 16)); b.append(lathe([(.0165, .083), (.0225, .086), (.0225, .089), (.0165, .092)], "tela", 20))
+    return b, [], dict(muzzle=(0, 0, .160), sight=(0, 0, .05), eject=(0, 0, 0), grip_r=(0, 0, 0), grip_l=(0, 0, 0))
+ALL = dict(balisong=balisong, molotov=molotov, ar4=ar4, rk7=rk7, sm9=sm9, lr7=lr7, p12=p12, frag=frag, vk12=vk12, mg5=mg5, dm14=dm14, au5=au5, smoke=smoke); SCAN = dict(k30=k30, s38=s38); SKINS = dict(ar4=L(136, 118, 88), lr7=L(92, 94, 70), p12=L(52, 52, 51), dm14=L(104, 96, 76), au5=L(84, 90, 66))
 def define(name, gun):
     n = Nodes(mat(name)); bev = n("Bevel", samples=6); bev.inputs["Radius"].default_value = .0011; e = n("Bevel", samples=6); e.inputs["Radius"].default_value = .0016; dt = n("VectorMath", operation="DOT_PRODUCT"); n.t.links.new(e.outputs[0], dt.inputs[0]); n.t.links.new(n.g.outputs["Normal"], dt.inputs[1]); edge = n.ramp(dt.outputs["Value"], .995, .90)
     cav = n.ramp(n.ao(.012), .3, .95); big, mid, fine = n.noise(18, 5), n.noise(75, 5, .65), n.noise(1400, 2); scr = n("TexNoise"); mp = n("Mapping"); mp.inputs["Scale"].default_value = (900, 28, 900); n.t.links.new(n.pos, mp.inputs[0]); n.t.links.new(mp.outputs[0], scr.inputs["Vector"]); scr.inputs["Scale"].default_value = 1; sc = n.math("MULTIPLY", n.ramp(scr.outputs[0], .72, .80), n.ramp(n.noise(22, 3), .5, .62)); wear = n.math("MULTIPLY", edge, n.ramp(mid, .36, .60)); dust = L(120, 104, 80)
@@ -229,6 +246,8 @@ def define(name, gun):
     if name == MK: return L(188, 186, 178), .6, 0., None, 0, None
     if name == "shell": return fin(n.mix(n.math("MULTIPLY", wear, .5), L(150, 30, 24), L(190, 80, 70)), n.ramp(mid, .3, .7, .38, .52), 0.)
     if name == "brass": return fin(n.mix(n.math("MULTIPLY", n.ramp(mid, .5, .7), .4), L(196, 152, 78), L(120, 86, 44)), n.ramp(mid, .3, .7, .22, .38), 1.)
+    if name == "bote": return fin(n.mix(n.math("MULTIPLY", n.ramp(big, .3, .7), .6), (.060, .022, .006), (.130, .050, .012)), n.ramp(mid, .3, .7, .10, .22), 0., d=.12)
+    if name == "tela": return fin(n.mix(n.ramp(mid, .35, .7), L(188, 178, 158), L(120, 92, 62)), .92, 0., n.math("ADD", fine, n.math("MULTIPLY", mid, .5)), .0005)
     if name == "white": return fin(L(196, 194, 186), .6, 0.)
     if name == "red": return L(200, 40, 24), .5, 0., None, 0, None
     raise SystemExit(name)

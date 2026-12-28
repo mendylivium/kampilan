@@ -68,6 +68,85 @@ WHO = dict(
     liwayway=dict(t=F, h=1.61, skin=A + "female", tone=(.80, .66, .55), outfit="male_casualsuit03", tex=lambda: hue("outfit_male_casualsuit03.jpg", "liwayway.png", stripes((96, 150, 158))), shoes="shoes06", hair="toigo_inverted_bob", dye=(24, 20, 20), stubble=0, brow="eyebrow009", face=dict(zip(FACE, (0, .5, .2, .2, .2, 0, 0, .4, .4, .3, .3)))),
     bituin=dict(t=F, h=1.63, skin=A + "female", tone=(.90, .77, .66), outfit="female_casualsuit02", tex=lambda: tee("outfit_female_casualsuit02.jpg", TEE_S, (186, 134, 44), (60, 52, 46), "bituin.png"), shoes="shoes04", hair="braid01", dye=(66, 34, 24), stubble=0, brow="eyebrow008", face=dict(zip(FACE, (.4, .1, .1, .1, .4, 0, 0, .2, .2, .4)))),
 )
+# ---- jersey: itim, may habing gilid, pangalan at numero sa likod
+APELYIDO, NUMERO = "MENDIOLA", "27"
+WHO |= dict(
+    kidlat=dict(t=M, h=1.79, skin=A + "male", tone=(.82, .68, .57), outfit="male_casualsuit04", jersey=True, tex=lambda: tee("outfit_male_casualsuit04.jpg", TEE_M, (30, 30, 32), (30, 30, 32), "kidlat.png", (70, 58, 46)), shoes="shoes06", hair="short01", dye=(18, 15, 14), stubble=.25, brow="eyebrow003", face=dict(zip(FACE, (.3, .3, .25, .35, .1, .5, .2, .2)))),
+    sinag=dict(t=F, h=1.66, skin=A + "female", tone=(.88, .75, .64), outfit="male_casualsuit04", jersey=True, tex=lambda: tee("outfit_male_casualsuit04.jpg", TEE_M, (30, 30, 32), (30, 30, 32), "sinag.png", (70, 58, 46)), shoes="shoes05", hair="ponytail01", dye=(24, 18, 16), stubble=0, brow="eyebrow009", face=dict(zip(FACE, (.5, .1, .1, .1, .2, 0, 0, .3, .3, .2)))),
+)
+def hiwa(h):
+    """Mga hiwa ng jersey: (d ng braso, d ng leeg); positibo = labas, walang tela"""
+    a = np.abs(np.array(h.bones["upperarm01.R"][0])); n0 = np.array(h.bones["neck01"][0]); c, s_ = math.cos(math.radians(9)), math.sin(math.radians(9)); xa, za = a[0] - .030, a[2]
+    return (c, s_, xa * c + za * s_, a[2] - .165), (.45, 7., n0[2] - .040 + .45 * n0[1])   # braso: |x| c + z s - d;  leeg: z + a y - b x^2 - d
+def jersey(o, h):
+    (c, s_, d, zb), (ky, kz, dn) = hiwa(h); bm = bmesh.new(); bm.from_mesh(o.data)
+    for sg in (1, -1):
+        f = [f for f in bm.faces if f.calc_center_median().z > zb and f.calc_center_median().x * sg > .07]; g = list({e for q in f for e in q.edges}) + list({v for q in f for v in q.verts}) + f
+        bmesh.ops.bisect_plane(bm, geom=g, plane_co=(sg * d * c, 0, d * s_), plane_no=(sg * c, 0, s_), clear_outer=True)
+    # leeg: kurbadong hiwa; hatiin ang bawat gilid na tumatawid, saka ang mga mukha
+    G = lambda c: c.z + ky * c.y - kz * c.x * c.x - dn; near = lambda c: abs(c.x) < .16 and c.z > zb; new = set()
+    for e in [e for e in bm.edges if near(e.verts[0].co) and near(e.verts[1].co)]:
+        a, b = G(e.verts[0].co), G(e.verts[1].co)
+        if a * b < 0 and min(abs(a), abs(b)) > 1e-5: new.add(bmesh.utils.edge_split(e, e.verts[0], a / (a - b))[1])
+    for f in list(bm.faces):
+        v = [x for x in f.verts if x in new]
+        if len(v) == 2 and not any(v[1] in e.verts for e in v[0].link_edges): bmesh.utils.face_split(f, v[0], v[1])
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if near(f.calc_center_median()) and G(f.calc_center_median()) > 0], context="FACES")
+    # tanggalin ang naiwang piraso ng manggas
+    seen, best = set(), []
+    for v0 in bm.verts:
+        if v0 in seen: continue
+        q, st = [v0], [v0]; seen.add(v0)
+        while st:
+            for e in st.pop().link_edges:
+                for v in e.verts:
+                    if v not in seen: seen.add(v); st.append(v); q.append(v)
+        c0 = sum((v.co for v in q), Vector()) / len(q)
+        if c0.z > zb - .12 and abs(c0.x) > .19: best += q
+    bmesh.ops.delete(bm, geom=best, context="VERTS"); bm.to_mesh(o.data); bm.free()
+def balat(h, dele):
+    """Ibalik ang balat na hindi na natatakpan"""
+    (c, s_, d, zb), (ky, kz, dn) = hiwa(h); X = h.co; a = (np.abs(X[:, 0]) * c + X[:, 2] * s_ - d > -.022) & (X[:, 2] > zb - .01); b = (X[:, 2] + ky * X[:, 1] - kz * X[:, 0] ** 2 - dn > -.022) & (np.abs(X[:, 0]) < .14) & (X[:, 2] > zb); return {i for i in dele if not (a[i] or b[i])}
+def larawan(name):
+    """Harap (kaliwa) at likod (kanan) ng jersey, 0.66 m bawat panig; may habing disenyo na halos kakulay ng tela"""
+    import cairocffi as C; S = 2048; H = S // 2; u = H / .66; sf = C.ImageSurface(C.FORMAT_RGB24, S, H); c = C.Context(sf); K, W_ = (.022, .022, .025), (.93, .93, .92); c.set_source_rgb(*K); c.paint(); G = (.050, .050, .056)
+    for ox in (0, H):   # habi: hanay ng tatsulok, diyamante at guhit
+        for col, kind in ((-.16, 0), (-.075, 1), (0, 0), (.075, 1), (.16, 0)):
+            for i in range(9):
+                x, y, r = ox + H / 2 + col * u, (i + .5) * H / 9, H / 18 * .8; c.set_source_rgb(*G); c.set_line_width(2.6)
+                for k in (1, .68, .36):
+                    if kind: c.move_to(x, y - r * k); c.line_to(x + r * .62 * k, y); c.line_to(x, y + r * k); c.line_to(x - r * .62 * k, y); c.close_path()
+                    else: c.move_to(x - r * k, y + r * .7 * k); c.line_to(x, y - r * .8 * k); c.line_to(x + r * k, y + r * .7 * k); c.close_path()
+                    c.stroke()
+            for dx in (-.040, .040): c.move_to(ox + H / 2 + (col + dx) * u, 0); c.line_to(ox + H / 2 + (col + dx) * u, H); c.set_dash([5, 5]); c.stroke(); c.set_dash([])
+    def T(t, x, z, hh, f, w, skew=0., it=False):
+        c.save(); c.select_font_face(f, C.FONT_SLANT_NORMAL, C.FONT_WEIGHT_NORMAL if f == "Anton" else C.FONT_WEIGHT_BOLD); c.set_font_size(100); xb, yb, tw, th, xa, _ = c.text_extents(t); Hh = c.text_extents("H")[3]; k = hh * u / Hh; kx = min(k, w * u / tw); c.translate(x, z * u); c.transform(C.Matrix(1, 0, -skew, 1, 0, 0)); c.scale(kx, k); c.move_to(-xb - tw / 2, Hh / 2); c.set_source_rgb(*W_); c.show_text(t); c.restore()
+    x = H / 2; T("Zone 2", x, .205, .024, "Fira Sans", .15, .2); T("Basketball", x, .240, .024, "Fira Sans", .22, .2)
+    # sariling titik na 3X3 at maliit na sagisag na Z2
+    y0, hh, w = .285, .078, .070; c.new_path()
+    for sx in (-1, 1):
+        c.save(); c.translate(x + sx * .088 * u, (y0 + hh / 2) * u); c.scale(u * w / 2, u * hh / 2); P_ = [(-1, -1), (.55, -1), (1, -.62), (1, -.22), (.72, 0), (1, .22), (1, .62), (.55, 1), (-1, 1), (-1, .52), (.30, .52), (.30, .24), (-.45, .24), (-.45, -.24), (.30, -.24), (.30, -.52), (-1, -.52)]; [c.line_to(px, py) for px, py in P_]; c.close_path(); c.set_source_rgb(*W_); c.fill(); c.restore()
+    c.new_path(); c.save(); c.translate(x, (y0 + hh / 2) * u); c.scale(u * .038, u * hh / 2)
+    for P_ in ([(-1, -1), (-.35, -1), (1, 1), (.35, 1)], [(1, -1), (.35, -1), (.06, -.55), (.40, -.08)], [(-1, 1), (-.35, 1), (-.06, .55), (-.40, .08)]): [c.line_to(*q) for q in P_]; c.close_path(); c.set_source_rgb(*W_); c.fill()
+    c.restore(); T("Z2", x + .095 * u, .165, .026, "Anton", .05, .25)
+    x = H * 1.5; T(APELYIDO, x, .150, .044, "Anton", .27); T(NUMERO, x, .300, .165, "Anton", .22)
+    a = np.ndarray((H, S, 4), np.uint8, bytes(sf.get_data()))[..., :3]; cv2.imwrite(TMP + name + "_jersey.png", a)
+    # habing gilid: puting baytang-baytang na diyamante
+    n = 16; b = np.zeros((n * 2, n, 3), np.uint8); 
+    for j in range(n * 2):
+        for i in range(n): q = abs((j % n) - n / 2 + .5) + abs(i - n / 2 + .5); b[j, i] = 232 if (q < n * .62 and int(q) % 4 != 3) or (i in (0, n - 1) and j % 2) else 10
+    cv2.imwrite(TMP + name + "_gilid.png", cv2.resize(b, (n * 24, n * 48), interpolation=cv2.INTER_NEAREST)); m = np.zeros((1024, 1024), np.uint8); yy, xx = np.mgrid[0:1024, 0:1024] / 1024; m[TEE_M(xx, yy)] = 255; cv2.imwrite(TMP + name + "_tee.png", m)
+def damit_jersey(n, name, h, base, x, y, z):
+    larawan(name); (c, s_, d, zb), (ky, kz, dn) = hiwa(h); zn = h.bones["neck01"][0][2] + .035; M_ = lambda op, a, b: n.math(op, a, b); ax = M_("ABSOLUTE", x, 0) if False else n.math("ABSOLUTE", x)
+    nrm = n("SeparateXYZ"); n.t.links.new(n.g.outputs["Normal"], nrm.inputs[0]); front = n.ramp(nrm.outputs[1], -.02, .02)
+    v = n.math("ADD", n.math("MULTIPLY", n.math("SUBTRACT", z, zn), 1 / .66), 1.)
+    def im(f, uu, vv, cs="sRGB"): t = n("TexImage"); t.image = bpy.data.images.load(TMP + name + f, check_existing=True); t.image.colorspace_settings.name = cs; k = n("CombineXYZ"); [n.t.links.new(q, k.inputs[i]) for i, q in enumerate((uu, vv))]; n.t.links.new(k.outputs[0], t.inputs[0]); return t.outputs[0]
+    uf = n.math("ADD", n.math("MULTIPLY", x, -.5 / .66), .25); ub = n.math("ADD", n.math("MULTIPLY", x, .5 / .66), .75); c0 = n.mix(front, im("_jersey.png", ub, v), im("_jersey.png", uf, v))
+    side = n.ramp(n.math("ABSOLUTE", nrm.outputs[0]), .80, .84); side = n.math("MULTIPLY", side, n.ramp(z, zb - .005, zb - .012)); c0 = n.mix(side, c0, im("_gilid.png", n.math("MULTIPLY", y, 1 / .055), n.math("MULTIPLY", z, 1 / .11)))
+    # tahi sa braso at leeg: puti, itim, puti
+    da = n.math("SUBTRACT", d, n.math("ADD", n.math("MULTIPLY", ax, c), n.math("MULTIPLY", z, s_))); da = n.math("ADD", da, n.math("MULTIPLY", n.ramp(z, zb + .004, zb), 1.)); db = n.math("SUBTRACT", n.math("ADD", dn, n.math("MULTIPLY", n.math("MULTIPLY", x, x), kz)), n.math("ADD", z, n.math("MULTIPLY", y, ky))); e = n.math("MINIMUM", da, db)
+    band = lambda a, b: n.math("MULTIPLY", n.ramp(e, a - .0006, a + .0006), n.ramp(e, b + .0006, b - .0006)); w_ = n.math("MAXIMUM", band(-.05, .009), band(.0155, .0215)); k_ = n.ramp(e, .0305, .0290); c0 = n.mix(k_, c0, (.022, .022, .025)); c0 = n.mix(w_, c0, (.90, .90, .89))
+    t = n("TexImage"); t.image = bpy.data.images.load(TMP + name + "_tee.png", check_existing=True); t.image.colorspace_settings.name = "Non-Color"; t.interpolation = "Closest"; q = n("UVMap", uv_map="UVMap"); n.t.links.new(q.outputs[0], t.inputs[0]); return n.mix(t.outputs[0], base, c0)
 def imgnode(n, path, cs="sRGB", ext="REPEAT"): t = n("TexImage"); t.image = bpy.data.images.load(path, check_existing=True); t.image.colorspace_settings.name = cs; u = n("UVMap", uv_map="UVMap"); n.t.links.new(u.outputs[0], t.inputs[0]); return t.outputs[0]
 def define(name, w, h):
     """-> kulay, roughness, metallic, height, laki ng bump, normal"""
@@ -76,6 +155,7 @@ def define(name, w, h):
     if name in ("outfit", "shoes"):
         it = item("outfits" if name == "outfit" else "shoes", w[name])["material"]; c = imgnode(n, w["tex"]() if name == "outfit" else TX + it["diffuse"])
         if it.get("normal"): nm = nmap(TX + it["normal"], 1.25 if name == "outfit" else .8)
+        if name == "outfit" and w.get("jersey"): c = damit_jersey(n, next(k for k, q in WHO.items() if q is w), h, c, x, y, z)
         # habi: dalawang direksyon ng sinulid
         thr = n.math("ADD", n.math("MULTIPLY", n.math("SINE", n.math("MULTIPLY", n.math("ADD", x, z), 5200.)), .5), n.math("MULTIPLY", n.math("SINE", n.math("MULTIPLY", n.math("SUBTRACT", x, z), 5200.)), .3)); ht = n.math("ADD", thr, n.math("ADD", n.math("MULTIPLY", n.noise(70, 4, .6), 5.), n.math("MULTIPLY", n.noise(17, 3), 12.)))
         c = n.mix(.22, c, n.mix(n.ramp(big_, .35, .65), (.68, .68, .68), (1.2, 1.18, 1.14)), "MULTIPLY"); c = n.mix(n.ramp(cav, 0, 1, .55, 0), c, (.12, .11, .10), "MULTIPLY"); c = n.mix(n.ramp(fine, .3, .7, 0, .16), c, (.5, .5, .5), "MULTIPLY")
@@ -136,7 +216,8 @@ def dec(o, n):
 def assemble(name):
     w = WHO[name]; T = dict(w["t"]); T |= {f"expression/units/asian/eyebrows-{q}": v for q, v in (("left-inner-up", .45), ("right-inner-up", .45), ("left-up", .25), ("right-up", .25))}; T |= {q: v for k, v in w["face"].items() for q in {k, k.replace("/r-", "/l-"), k.replace("/l-", "/r-")}}; h = Human(T, w["h"])
     dele = set(); P = []
-    for part, kind in (("outfit", "outfits"), ("shoes", "shoes")): o, d = fit(h, item(kind, w[part])["file"], part, part); dele |= d; P.append(o)
+    for part, kind in (("outfit", "outfits"), ("shoes", "shoes")): o, d = fit(h, item(kind, w[part])["file"], part, part); dele |= balat(h, d) if w.get("jersey") and part == "outfit" else d; P.append(o)
+    if w.get("jersey"): jersey(P[0], h)
     # talampakan sa z=0
     z = min(v.co.z for v in P[1].data.vertices); h.co[:, 2] -= z; h.bones = {n: (a - np.array([0, 0, z]), b - np.array([0, 0, z]), p) for n, (a, b, p) in h.bones.items()}; [o.data.transform(Matrix.Translation((0, 0, -z))) for o in P]
     b = h.mesh("body", "skin", "skin"); src = list(b.data["src"]); trim(b, lambda f: not all(src[v.index] in dele for v in f.verts)); al = cv2.imread(TX + "eyes_darkbrown.png", -1)[..., 3]; _, EA = pack(CAT["eyeMesh"]); st = np.r_[0, np.cumsum(EA["faceSizes"].astype(int))]; EU = EA["uvs"].reshape(-1, 2)

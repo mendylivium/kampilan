@@ -104,9 +104,13 @@ pub fn setup(mut commands: Commands, server: Res<AssetServer>, lib: Res<Library>
         .with_children(|p| {
             p.spawn((GunPivot, Transform::default(), Visibility::default())).with_children(|p| {
                 for w in WeaponId::ALL {
-                    p.spawn((ViewModelRoot, ViewModel { w, mag: None, found: false }, Transform::default(), Visibility::Hidden)).with_children(|p| {
+                    let mut e = p.spawn((ViewModelRoot, ViewModel { w, mag: None, found: false }, Transform::default(), Visibility::Hidden));
+                    e.with_children(|p| {
                         p.spawn(WorldAssetRoot(lib.guns[&w].clone()));
                     });
+                    if w == WeaponId::Molotov {
+                        e.insert(crate::fx::WickAt);
+                    }
                 }
             });
             p.spawn((MuzzleLight, PointLight { color: Color::srgb(1.0, 0.8, 0.5), intensity: 0.0, range: 9.0, ..default() }, Transform::from_xyz(0.1, 0.0, -0.7)));
@@ -408,10 +412,14 @@ pub fn camera(
                     }
                     Mode::Ride => {
                         let c = m.seat.and_then(|x| s.cars.get(&x.car)).map_or(eye.pos, |c| c.now.pos);
-                        let jeep = m.car.is_some_and(|c| c.kind == Ride::Jeep);
+                        let (up, off) = match m.car.map(|c| c.kind) {
+                            Some(Ride::Jeep) => (2.15, Vec3::new(0.0, 0.25, 8.8)),
+                            Some(Ride::Motor) => (1.35, Vec3::new(0.0, 0.15, 3.9)),
+                            _ => (1.45, Vec3::new(0.0, 0.2, 5.4)),
+                        };
                         let pull = m.car.map_or(0.0, |c| c.speed.abs()) * 0.035;
                         t.rotation = look;
-                        t.translation = behind(c + Vec3::Y * if jeep { 2.15 } else { 1.45 }, look, if jeep { Vec3::new(0.0, 0.25, 8.8 + pull) } else { Vec3::new(0.0, 0.2, 5.4 + pull) });
+                        t.translation = behind(c + Vec3::Y * up, look, off + Vec3::Z * pull);
                         zoom = 1.0 + pull * 0.12;
                     }
                     Mode::Plane => {
@@ -554,7 +562,9 @@ pub fn viewmodel(
         let hip = match v.w {
             WeaponId::P12 | WeaponId::S38 => Vec3::new(0.085, -0.115, -0.40),
             WeaponId::Bolo => Vec3::new(0.17, -0.10, -0.42),
+            WeaponId::Balisong => Vec3::new(0.135, -0.088, -0.36),
             WeaponId::Frag | WeaponId::Smoke => Vec3::new(0.13, -0.12, -0.34),
+            WeaponId::Molotov => Vec3::new(0.15, -0.125, -0.40),
             WeaponId::Mg5 => Vec3::new(0.115, -0.165, -0.40),
             WeaponId::Au5 => Vec3::new(0.105, -0.155, -0.36),
             WeaponId::Lr7 | WeaponId::K30 | WeaponId::Dm14 => Vec3::new(0.11, -0.148, -0.40),
@@ -587,6 +597,7 @@ pub fn viewmodel(
         p += Vec3::new(0.02, -0.26, 0.06) * dr;
         r = Quat::from_rotation_x(-0.9 * dr) * r;
         let mut mag = Vec3::ZERO;
+        let mut flip = 0.0f32;
         let mut i = FpIn { gun: Transform::IDENTITY, mag: 0.0, mag_at: Vec3::ZERO, bolt: 0.0, slide: Vec3::ZERO, free: Vec3::new(-0.20, -0.30, -0.26) + Vec3::new(0.0, f.bob.sin() * 0.02 * run, 0.03 * f.bob.cos() * run) };
         if m.reload > 0.0 {
             let x = 1.0 - m.reload / st.reload;
@@ -636,7 +647,20 @@ pub fn viewmodel(
                 r = Quat::from_euler(EulerRot::YXZ, 0.35 + 1.25 * sw, 0.75 - 1.1 * sw, -0.35 - 0.7 * sw) * r;
                 p += Vec3::new(-0.2, 0.03, -0.14) * sw;
             }
-            WeaponId::Frag | WeaponId::Smoke => {
+            WeaponId::Balisong => {
+                let s = 1.0 - f.swing;
+                let sw = if f.swing > 0.0 { pulse(s, 0.0, 0.18, 0.30, 0.85) } else { 0.0 };
+                r = Quat::from_euler(EulerRot::YXZ, 0.42 - 0.30 * sw, 0.62 - 0.62 * sw, -0.30 + 0.55 * sw) * r;
+                p += Vec3::new(-0.09, 0.055, -0.20) * sw;
+                // pagbukas: iikot ang isang hawakan habang pumipitik ang pulso
+                let o = f.drop;
+                if o > 0.0 {
+                    p += Vec3::new(-0.02, 0.17, -0.02) * dr;
+                    r = Quat::from_rotation_z(0.9 * (o * 9.0).sin() * o) * r;
+                    flip = o * (1.6 - 0.6 * o) * std::f32::consts::TAU * 1.5;
+                }
+            }
+            WeaponId::Frag | WeaponId::Smoke | WeaponId::Molotov => {
                 let sw = if f.swing > 0.0 { pulse(1.0 - f.swing, 0.0, 0.15, 0.2, 0.8) } else { 0.0 };
                 p += Vec3::new(-0.05, 0.1, -0.25) * sw;
                 r = Quat::from_rotation_x(-0.8 * sw) * r;
@@ -653,6 +677,12 @@ pub fn viewmodel(
         }
         if let Some(mut n) = v.mag.and_then(|e| nodes.get_mut(e).ok()) {
             n.translation = mag;
+            if v.w == WeaponId::Balisong {
+                // bisagra ng hawakan
+                let q = Quat::from_rotation_x(flip);
+                let at = Vec3::new(0.0, 0.0088, 0.0);
+                (n.translation, n.rotation) = (at - q * at, q);
+            }
         }
         for (arm, mut av) in &mut arms {
             let Some(b) = &arm.bones else { continue };
@@ -689,7 +719,7 @@ pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session
         match *e {
             SimEvent::Fire { weapon, origin, dir, pellet } => {
                 let st = weapon.stats();
-                if weapon == WeaponId::Bolo {
+                if weapon.melee() {
                     feel.swing = 1.0;
                     sfx.play("swing", 0.7, None);
                     continue;
@@ -776,7 +806,7 @@ pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session
             SimEvent::Draw => {
                 feel.drop = 1.0;
                 reload.clear();
-                sfx.play("draw", 0.7, None);
+                sfx.play(if s.me.is_some_and(|m| m.weapon() == WeaponId::Balisong) { "balisong" } else { "draw" }, 0.7, None);
             }
             SimEvent::Jump => sfx.step(None, 0.5, s.me.map_or(Surface::Dirt, |m| s.world.surface_under(m.pos))),
             SimEvent::Land(v) => {
@@ -836,7 +866,7 @@ pub fn own_steps(session: Option<Res<Session>>, eye: Res<Eye>, time: Res<Time>, 
 /// Hangin sa pagbagsak at ugong ng eroplano: palaging tumutunog, lakas lang ang nagbabago.
 #[derive(Component)]
 pub struct Loop(pub &'static str);
-pub fn loops(session: Option<Res<Session>>, set: Res<Settings>, cam: Query<&GlobalTransform, With<MainCam>>, mut q: Query<(&Loop, &mut AudioSink)>, time: Res<Time>, mut now: Local<[f32; 2]>, kits: Res<Kits>) {
+pub fn loops(session: Option<Res<Session>>, set: Res<Settings>, cam: Query<&GlobalTransform, With<MainCam>>, mut q: Query<(&Loop, &mut AudioSink)>, time: Res<Time>, mut now: Local<[f32; 4]>, kits: Res<Kits>, sky: Res<crate::panahon::Panahon>) {
     let ear = cam.single().map_or(Vec3::ZERO, |c| c.translation());
     let (mut wind, mut hum) = (0.0, 0.0);
     if let Some(s) = &session && kits.ready() {
@@ -852,9 +882,13 @@ pub fn loops(session: Option<Res<Session>>, set: Res<Settings>, cam: Query<&Glob
         }
     }
     let k = 1.0 - (-4.0 * time.delta_secs()).exp();
-    now[0] += (wind - now[0]) * k;
-    now[1] += (hum - now[1]) * k;
+    // ulan: sa labas, o tumatama sa bubong sa ibabaw
+    let wet = if session.is_some() && kits.ready() && sky.now == net::Sky::Ulan { 1.0 } else { 0.0 };
+    let (out, under) = if sky.roof { (0.14, 0.55) } else { (0.50, 0.0) };
+    for (n, v) in now.iter_mut().zip([wind, hum, wet * out, wet * under]) {
+        *n += (v - *n) * k;
+    }
     for (l, mut a) in &mut q {
-        a.set_volume(bevy::audio::Volume::Linear(now[if l.0 == "wind" { 0 } else { 1 }] * set.volume));
+        a.set_volume(bevy::audio::Volume::Linear(now[["wind", "hum", "ulan", "ulan_loob"].iter().position(|n| *n == l.0).unwrap_or(0)] * set.volume));
     }
 }

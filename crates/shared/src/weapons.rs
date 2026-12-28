@@ -18,6 +18,8 @@ pub enum WeaponId {
     Bolo,
     Frag,
     Smoke,
+    Balisong,
+    Molotov,
 }
 
 pub struct Weapon {
@@ -51,17 +53,20 @@ pub struct Weapon {
 }
 
 impl WeaponId {
-    pub const ALL: [WeaponId; 14] = [
-        Self::Ar4, Self::Au5, Self::Rk7, Self::Sm9, Self::Vk12, Self::Mg5, Self::Dm14, Self::K30, Self::Lr7, Self::P12, Self::S38, Self::Bolo, Self::Frag, Self::Smoke,
+    pub const ALL: [WeaponId; 16] = [
+        Self::Ar4, Self::Au5, Self::Rk7, Self::Sm9, Self::Vk12, Self::Mg5, Self::Dm14, Self::K30, Self::Lr7, Self::P12, Self::S38, Self::Bolo, Self::Frag, Self::Smoke, Self::Balisong, Self::Molotov,
     ];
-    /// Slot na kinalalagyan: 0 mahabang baril (dalawa ang lagayan), 2 pistola, 3 bolo, 4 ibinabato.
+    /// Slot na kinalalagyan: 0 mahabang baril (dalawa ang lagayan), 2 pistola, 3 patalim, 4 ibinabato.
     pub const fn class(self) -> u8 {
         match self {
             Self::P12 | Self::S38 => 2,
-            Self::Bolo => 3,
-            Self::Frag | Self::Smoke => 4,
+            Self::Bolo | Self::Balisong => 3,
+            Self::Frag | Self::Smoke | Self::Molotov => 4,
             _ => 0,
         }
+    }
+    pub fn melee(self) -> bool {
+        self.class() == 3
     }
     pub fn throwable(self) -> bool {
         self.class() == 4
@@ -121,13 +126,19 @@ impl WeaponId {
                 Weapon { name: "S-38", file: "s38", ammo: Some(Ammo::A9), auto: false, damage: 33.0, falloff: (24.0, 0.55), rpm: 300.0, mag: 8, reload: 1.7, draw: 0.35, spread: [0.7, 1.0, 0.4, 2.0], aim_spread_mult: 0.25, recoil: (1.3, 0.3), move_mult: 1.05, desc: "Lumang pistola, mas malakas", ..BASE }
             },
             Self::Bolo => &const {
-                Weapon { name: "BOLO", file: "bolo", damage: 55.0, head_mult: 1.8, falloff: (99.0, 1.0), rpm: 100.0, mag: 0, draw: 0.4, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, move_mult: 1.08, range: 2.2, desc: "Laging dala", ..BASE }
+                Weapon { name: "BOLO", file: "bolo", damage: 55.0, head_mult: 1.8, falloff: (99.0, 1.0), rpm: 100.0, mag: 0, draw: 0.4, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, move_mult: 1.08, range: 2.2, desc: "Malakas, mabagal", ..BASE }
+            },
+            Self::Balisong => &const {
+                Weapon { name: "BALISONG", file: "balisong", damage: 34.0, head_mult: 1.8, falloff: (99.0, 1.0), rpm: 190.0, mag: 0, draw: 0.55, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, move_mult: 1.14, range: 1.9, desc: "Mabilis; doble ang tama mula sa likod", ..BASE }
             },
             Self::Frag => &const {
                 Weapon { name: "GRANADA", file: "frag", auto: false, damage: 130.0, rpm: 60.0, mag: 0, draw: 0.5, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, move_mult: 1.02, desc: "Pampasabog", ..BASE }
             },
             Self::Smoke => &const {
                 Weapon { name: "SMOKE", file: "smoke", auto: false, damage: 0.0, rpm: 60.0, mag: 0, draw: 0.5, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, move_mult: 1.02, desc: "Usok na pantakip", ..BASE }
+            },
+            Self::Molotov => &const {
+                Weapon { name: "MOLOTOV", file: "molotov", auto: false, damage: 0.0, rpm: 60.0, mag: 0, draw: 0.6, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, move_mult: 1.02, desc: "Apoy na kumakalat sa bagsakan", ..BASE }
             },
         }
     }
@@ -142,5 +153,9 @@ impl WeaponId {
 
 pub const FRAG_FUSE: f32 = 3.0;
 pub const FRAG_RADIUS: f32 = 7.0;
+/// Apoy ng molotov: tagal, laki, at sakit bawat segundo.
+pub const FIRE_TIME: f32 = 9.0;
+pub const FIRE_RADIUS: f32 = 2.9;
+pub const FIRE_DPS: f32 = 16.0;
 pub const SMOKE_TIME: f32 = 22.0;
 pub const SMOKE_RADIUS: f32 = 5.0;

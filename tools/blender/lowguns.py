@@ -1,8 +1,8 @@
 """Magaang bersyon ng bawat baril (<pangalan>_lo.glb) para sa hawak ng iba at sa mga nasa lupa. Takbo: python3 lowguns.py [tris]"""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *
-T = int(sys.argv[1]) if len(sys.argv) > 1 else 4200
-for g in "ar4 rk7 sm9 lr7 p12 vk12 mg5 dm14 au5 k30 s38 bolo frag smoke".split():
+A_ = sys.argv[1:]; T = next((int(x) for x in A_ if x.isdigit()), 4200)
+for g in [x for x in A_ if not x.isdigit()] or "ar4 rk7 sm9 lr7 p12 vk12 mg5 dm14 au5 k30 s38 bolo frag smoke balisong molotov".split():
     reset(); bpy.ops.import_scene.gltf(filepath=f"{MODELS}/{g}.glb"); L = [o for o in bpy.data.objects if o.type == "MESH"]; mag = next((o for o in L if o.name.split(".")[0] == "mag"), None); out = []
     for o, share in ((next(o for o in L if o != mag), 1.), (mag, .15)):
         if o is None: continue

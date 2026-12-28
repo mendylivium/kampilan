@@ -109,7 +109,7 @@ class Kit:
         """Na-scan na gamit ng Poly Haven"""
         import props as PR; me = PR.lib(model, pick, tris, name=name, planar=planar); d = PR.size(me)
         if size: scale = tuple(size[i] / d[i] for i in (0, 2, 1)) if hasattr(size, "__len__") else size / max(d)
-        o = PR.put(me, (x, -z, y), rot, scale); s.objs.append(o); c = [v.co for v in o.data.vertices]; a = [min(q[i] for q in c) for i in range(3)]; b = [max(q[i] for q in c) for i in range(3)]
+        g_ = [d[i] * (scale[i] if hasattr(scale, "__len__") else scale) for i in range(3)]; assert max(g_) < 3.4, f"masyadong malaki: {model} {g_}"; o = PR.put(me, (x, -z, y), rot, scale); s.objs.append(o); c = [v.co for v in o.data.vertices]; a = [min(q[i] for q in c) for i in range(3)]; b = [max(q[i] for q in c) for i in range(3)]
         if solid: s.hit(a[0], a[2], -b[1], b[0], b[2], -a[1], solid)
         return (a[0], a[2], -b[1], b[0], b[2], -a[1])
     # ---- tapos ----

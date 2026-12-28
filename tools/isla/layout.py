@@ -99,6 +99,18 @@ for k, p in roads:
     for t in np.arange(110, d[-1] - 80, 210):
         x, z = np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1])
         if not near(x, z, 10) and slope[int((z + 1024) / C), int((x + 1024) / C)] < .25: put(R.choice(["kotse", "harang", "sako"]), x + R.uniform(-2, 2), z + R.uniform(-2, 2), R.randrange(4), rd=-9)
+# ---- abandonadong sari-sari store sa gilid ng mga daan, sa labas at loob ng bayan
+SS_N = 0
+for k, p in roads:
+    d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]; t = R.uniform(25, 60)
+    while t < d[-1] - 15:
+        x, z = np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1]); i = min(max(np.searchsorted(d, t), 1), len(p) - 1); tx, tz = p[i] - p[i - 1]; L = math.hypot(tx, tz) or 1; nx, nz = -tz / L, tx / L; ok = False
+        for s in R.sample([1, -1], 2):
+            o = 7.2 if k == 1 else 5.4; hx, hz = x + nx * s * o, z + nz * s * o; i, j = int((hx + 1024) / C), int((hz + 1024) / C)
+            if ok or slope[max(j - 2, 0):j + 3, max(i - 2, 0):i + 3].max() > .5 or h[j, i] < 1.8: continue
+            r = (0 if nz * s < 0 else 2) if abs(nz) > abs(nx) else (1 if nx * s < 0 else 3); ok = put(R.choice(["sarisari1", "sarisari2"]), hx, hz, r, m=.6, rd=.35, flat=5.); SS_N += bool(ok)
+        t += R.uniform(85, 140) if ok else 18
+print("sari-sari", SS_N)
 # mga kubo sa palayan
 for _ in range(60): a, r = R.random() * 6.28, R.random() ** .5; px, pz = -330 + math.cos(a) * 130 * r, 150 + math.sin(a) * 105 * r; len([o for o in OB if o[0] == "kubo" and math.hypot(o[1] - px, o[3] - pz) < 45]) == 0 and put("kubo", px, pz, R.randrange(4), rd=2., flat=5.)
 # ---- mga poste ng kuryente sa gilid ng daan; ang kable ay iguguhit ng laro
@@ -124,14 +136,15 @@ for b in bahay:
 # ---- mga sasakyan: nakaparada sa gilid ng daan, nakahanay sa takbo nito
 KOTSE = []; blk = cv2.dilate(occ, np.ones((3, 3), np.uint8))
 def parada(x, z, yaw, kind):
-    L = 3.6 if kind == 0 else 1.6; c, s = -math.sin(yaw), -math.cos(yaw)
-    if any(math.hypot(x - q[1], z - q[2]) < 11 for q in KOTSE) or H(x, z) < 1.2 or any(blk[int(z + s * a + c * b) + 1024, int(x + c * a - s * b) + 1024] for a in np.arange(-L, L + .1, .6) for b in (-1.1, 0, 1.1)): return
-    KOTSE.append((kind, round(x, 2), round(z, 2), round(yaw, 3)))
+    L = (3.9, 1.6, 1.1)[kind]; c, s = -math.sin(yaw), -math.cos(yaw)
+    if math.hypot(x + 257, z + 153) < 14: return False   # masikip na liko sa bundok
+    if any(math.hypot(x - q[1], z - q[2]) < 11 for q in KOTSE) or H(x, z) < 1.2 or any(blk[int(z + s * a + c * b) + 1024, int(x + c * a - s * b) + 1024] for a in np.arange(-L, L + .1, .6) for b in (-1.1, 0, 1.1)): return False
+    KOTSE.append((kind, round(x, 2), round(z, 2), round(yaw, 3))); return True
 for k, p in roads:
     d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]; t = R.uniform(12, 40)
     while t < d[-1] - 8:
-        x, z = np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1]); i = min(max(np.searchsorted(d, t), 1), len(p) - 1); tx, tz = p[i] - p[i - 1]; L = math.hypot(tx, tz) or 1; tx, tz = tx / L, tz / L; s = R.choice([1, -1]); kind = 0 if R.random() < (.5 if k == 1 else .15) else 1; o = 2.3 if k == 1 else 1.2; dx, dz = tx * s, tz * s
-        slope[int((z + 1024) / C), int((x + 1024) / C)] < .22 and parada(x - dz * o, z + dx * o, math.atan2(-dx, -dz), kind); t += R.uniform(45, 85) if near(x, z, 5) else R.uniform(110, 190)
+        x, z = np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1]); i = min(max(np.searchsorted(d, t), 1), len(p) - 1); tx, tz = p[i] - p[i - 1]; L = math.hypot(tx, tz) or 1; tx, tz = tx / L, tz / L; s = R.choice([1, -1]); q_ = R.random(); kind = (0 if q_ < .62 else 1 if q_ < .80 else 2) if k == 1 else (0 if q_ < .22 else 1 if q_ < .55 else 2); o = 2.3 if k == 1 else 1.2; dx, dz = tx * s, tz * s
+        slope[int((z + 1024) / C), int((x + 1024) / C)] < .22 and any(parada(x - dz * o, z + dx * o, math.atan2(-dx, -dz), q) for q in (kind, 2)); t += R.uniform(38, 72) if near(x, z, 5) else R.uniform(95, 165)
 for o in OB:
     if o[0] not in ("tulay", "pantalan"): o[2] = round(H(o[1], o[3]), 2)
 # ---- halaman

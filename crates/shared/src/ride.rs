@@ -7,9 +7,11 @@ use serde::{Deserialize, Serialize};
 pub enum Ride {
     Jeep,
     Trike,
+    Motor,
 }
-/// Bilang ng pinturang mapagpipilian bawat isa.
-pub const PAINTS: u8 = 5;
+/// Pinakamaraming upuan, at ang unang upuan ng nakasabit sa likod ng jeep.
+pub const SEATS: usize = 10;
+pub const HANG: u8 = 8;
 
 pub struct RideStats {
     pub name: &'static str,
@@ -26,6 +28,8 @@ pub struct RideStats {
     pub accel: f32,
     pub turn: f32,
     pub hp: f32,
+    /// Bilang ng pinturang mapagpipilian.
+    pub paints: u8,
     /// Upuan: (kanan, taas ng kutson, pasulong, saan nakaharap). Ang una ang driver.
     pub seats: &'static [(f32, f32, f32, f32)],
     /// Mga bahaging humaharang sa bala: min at max (kanan, taas, pasulong).
@@ -38,15 +42,23 @@ impl Ride {
         match self {
             Ride::Jeep => &RideStats {
                 name: "JEEPNEY", file: "jeep", hull: &[(0.0, -2.45), (0.0, -0.95), (0.0, 0.55), (0.0, 1.95)], radius: 1.0, tall: 2.35,
-                wheels: &[(-0.86, 1.95, 0.38), (0.86, 1.95, 0.38), (-0.88, -1.75, 0.38), (0.88, -1.75, 0.38)], steers: 2, base: 3.7, top: 21.0, accel: 4.6, turn: 0.60, hp: 1800.0,
-                seats: &[(-0.47, 0.98, 0.38, 0.0), (0.47, 0.98, 0.38, 0.0), (0.74, 1.08, -0.85, Q), (-0.74, 1.08, -0.85, -Q), (0.74, 1.08, -1.6, Q), (-0.74, 1.08, -1.6, -Q), (0.74, 1.08, -2.35, Q), (-0.74, 1.08, -2.35, -Q)],
+                wheels: &[(-0.86, 1.95, 0.38), (0.86, 1.95, 0.38), (-0.88, -1.75, 0.38), (0.88, -1.75, 0.38)], steers: 2, paints: 10, base: 3.7, top: 21.0, accel: 4.6, turn: 0.60, hp: 1800.0,
+                seats: &[(-0.47, 0.98, 0.38, 0.0), (0.47, 0.98, 0.38, 0.0), (0.74, 1.08, -0.85, Q), (-0.74, 1.08, -0.85, -Q), (0.74, 1.08, -1.6, Q), (-0.74, 1.08, -1.6, -Q), (0.74, 1.08, -2.35, Q), (-0.74, 1.08, -2.35, -Q),
+                    // nakasabit sa estribo sa likod, kabilaan; taas ng tinatapakan ang nakasulat
+                    (0.62, 0.44, -3.80, 0.0), (-0.62, 0.44, -3.80, 0.0)],
                 plates: &[([-1.0, 0.42, -3.35], [1.0, 1.28, 1.3]), ([-0.95, 0.42, 1.3], [0.95, 1.22, 3.0]), ([-1.02, 1.9, -3.4], [1.02, 2.3, 1.6])],
             },
             Ride::Trike => &RideStats {
                 name: "TRICYCLE", file: "trike", hull: &[(0.55, -0.55), (0.55, 0.25), (-0.60, 0.55), (-0.60, -0.45)], radius: 0.52, tall: 1.85,
-                wheels: &[(-0.60, 0.88, 0.29), (-0.60, -0.62, 0.29), (1.12, -0.38, 0.29)], steers: 1, base: 1.5, top: 16.0, accel: 5.2, turn: 0.62, hp: 900.0,
+                wheels: &[(-0.60, 0.88, 0.29), (-0.60, -0.62, 0.29), (1.12, -0.38, 0.29)], steers: 1, paints: 6, base: 1.5, top: 16.0, accel: 5.2, turn: 0.62, hp: 900.0,
                 seats: &[(-0.60, 0.88, -0.18, 0.0), (-0.60, 0.90, -0.62, 0.0), (0.30, 0.76, -0.66, 0.0), (0.74, 0.76, -0.66, 0.0)],
                 plates: &[([0.0, 0.36, -1.0], [1.04, 0.80, 0.76]), ([0.0, 0.8, -1.04], [1.04, 1.6, -0.95]), ([-0.72, 0.3, -0.5], [-0.48, 0.95, 0.5]), ([0.0, 1.62, -1.1], [1.06, 1.74, 0.56])],
+            },
+            Ride::Motor => &RideStats {
+                name: "RIDER 150", file: "motor", hull: &[(0.0, 0.42), (0.0, -0.42)], radius: 0.36, tall: 1.2,
+                wheels: &[(0.0, 0.64, 0.29), (0.0, -0.62, 0.29)], steers: 1, paints: 5, base: 1.26, top: 30.0, accel: 7.2, turn: 0.56, hp: 480.0,
+                seats: &[(0.0, 0.79, -0.16, 0.0), (0.0, 0.84, -0.55, 0.0)],
+                plates: &[([-0.14, 0.25, -0.35], [0.14, 0.78, 0.42]), ([-0.06, 0.05, 0.40], [0.06, 0.58, 0.90]), ([-0.06, 0.05, -0.88], [0.06, 0.58, -0.38])],
             },
         }
     }
@@ -67,7 +79,7 @@ pub struct Car {
     pub rev: f32,
 }
 /// Dulo ng tambutso ng jeep: kanan, taas, pasulong.
-pub const TAMBUTSO: Vec3 = Vec3::new(0.62, 0.285, -3.70);
+pub const TAMBUTSO: Vec3 = Vec3::new(0.62, 0.222, -4.0);
 
 /// Nakaupong player: aling sasakyan at upuan.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +112,7 @@ impl Car {
     pub fn seat(&self, i: u8) -> Vec3 {
         let s = self.kind.stats().seats;
         let (r, u, f, _) = s[(i as usize).min(s.len() - 1)];
-        self.at(r, u - 0.42, f)
+        self.at(r, if i >= HANG { u } else { u - 0.42 }, f)
     }
     pub fn facing(&self, i: u8) -> f32 {
         let s = self.kind.stats().seats;
@@ -126,7 +138,14 @@ impl Car {
         let slope = (m(front) - m(rear)) / (zf - zr);
         let y = m(front) - slope * zf;
         let track = s.wheels[s.wheels.len() - 1].0 - s.wheels[0].0;
-        (y, slope.atan().clamp(-0.7, 0.7), ((m(right) - m(left)) / track.abs()).atan().clamp(-0.5, 0.5))
+        let roll = if track.abs() < 0.1 {
+            // dalawang gulong: humihilig sa liko; may side stand kapag nakahinto
+            let lean = (self.speed * self.speed * self.steer.tan() / s.base / 9.8).atan().clamp(-0.72, 0.72);
+            if self.speed.abs() < 0.3 { 0.10 } else { lean }
+        } else {
+            ((m(right) - m(left)) / track.abs()).atan().clamp(-0.5, 0.5)
+        };
+        (y, slope.atan().clamp(-0.7, 0.7), roll)
     }
     fn settle(&mut self, w: &World) {
         let (y, p, r) = self.ground(w);

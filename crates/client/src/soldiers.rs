@@ -113,6 +113,9 @@ fn equip(commands: &mut Commands, lib: &Library, kits: &Kits, root: Entity, c: &
         }
         let e = commands.spawn((Transform::from_xyz(0.0, 1.0, 0.0), Visibility::Inherited, ChildOf(root))).id();
         spawn_parts(commands, lib, kits, &format!("{}_lo", w.stats().file), e, 0);
+        if w == WeaponId::Molotov {
+            commands.entity(e).insert(crate::fx::WickAt);
+        }
         c.gun = Some((w, e, vec![]));
     }
     let sex = if c.female() { "f" } else { "m" };
@@ -177,7 +180,8 @@ pub fn animate(
         let c = &mut *c;
         let now = s.remotes.get(&c.id).and_then(|r| r.now);
         // nakasakay: idikit sa sasakyang iginuguhit sa frame na ito
-        let car = now.and_then(|v| v.seat).and_then(|x| Some((s.cars.get(&x.car)?.now, x.seat)));
+        let ride = now.and_then(|v| v.seat).and_then(|x| Some((s.cars.get(&x.car)?, x.seat)));
+        let car = ride.map(|r| (r.0.now, r.1));
         let now = now.map(|v| crate::session::View { pos: car.map_or(v.pos, |c| c.0.seat(c.1)), ..v });
         let Some(v) = now.filter(|_| c.bones.is_some() && kits.ready()) else {
             vis.set_if_neq(Visibility::Hidden);
@@ -252,7 +256,7 @@ pub fn animate(
         }
         let inv = t.rotation.inverse() * flat;
         let input = PoseIn {
-            fwd: if car.is_some() { 0.0 } else { -inv.z }, side: car.map_or(inv.x, |c| c.0.steer), phase: c.phase, crouch: c.crouch, pitch: v.pitch, air, dead: if alive { 0.0 } else { (c.dead / 0.85).clamp(0.02, 1.0) }, way: c.id % 3, kick: c.kick, aim: c.aim, sprint: c.sprint,
+            fwd: if car.is_some() { 0.0 } else { -inv.z }, side: ride.map_or(inv.x, |c| if c.1 >= HANG { (c.0.paint >= 4) as i32 as f32 } else { c.0.now.steer }), phase: c.phase, crouch: c.crouch, pitch: v.pitch, air, dead: if alive { 0.0 } else { (c.dead / 0.85).clamp(0.02, 1.0) }, way: c.id % 3, kick: c.kick, aim: c.aim, sprint: c.sprint,
             reload: if c.reload > 0.0 { c.reload.min(1.0) } else { -1.0 }, heal: v.flags & F_HEAL != 0, act, prone: c.prone, vault: c.vault, ride: car.map(|(n, k)| (n.kind, k, turn)), time: time.elapsed_secs() + c.id as f32 * 1.7, weapon: v.weapon,
         };
         let female = c.female();
@@ -284,7 +288,7 @@ pub fn blobs(mut commands: Commands, q: Query<Entity, Added<Soldier>>, set: Res<
 }
 
 /// Putok, tama at pagsabog mula sa server.
-pub fn events(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, mut fx: Fx, mut sfx: Sfx, mut feel: ResMut<Feel>, mut q: Query<&mut Soldier>, cam: Query<&GlobalTransform, With<MainCam>>) {
+pub fn events(mut commands: Commands, snd: Res<crate::fx::Sounds>, mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, mut fx: Fx, mut sfx: Sfx, mut feel: ResMut<Feel>, mut q: Query<&mut Soldier>, cam: Query<&GlobalTransform, With<MainCam>>) {
     let Some(s) = session else {
         msgs.clear();
         return;
@@ -299,7 +303,7 @@ pub fn events(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, m
                     c.kick = 1.0;
                     from = c.muzzle;
                 }
-                if *weapon == WeaponId::Bolo {
+                if weapon.melee() {
                     sfx.play("swing", 0.7, Some(*origin));
                 } else {
                     sfx.shot(*weapon, *origin);
@@ -326,6 +330,11 @@ pub fn events(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, m
             ServerMsg::Smoke { pos } => {
                 fx.smoke_cloud(*pos);
                 sfx.play("hiss", 0.9, Some(*pos));
+            }
+            ServerMsg::Fire { pos } => {
+                fx.burst(*pos);
+                sfx.far("basag", 1.0, *pos, 22.0);
+                crate::fx::start_fire(&mut commands, &snd, 0.0, *pos);
             }
             ServerMsg::Hurt { damage, from } => {
                 sfx.play(if from.is_some() { "hurt" } else { "zone" }, 0.6, None);
@@ -356,6 +365,7 @@ fn loot_model(i: Item) -> (String, Quat, f32) {
         Item::Bandage => ("l_bandage".into(), Quat::IDENTITY, 0.0),
         Item::Medkit => ("l_medkit".into(), Quat::from_rotation_x(-1.5708), 0.055),
         Item::Frag => ("frag_lo".into(), Quat::from_rotation_z(1.4), 0.032),
+        Item::Molotov => ("molotov_lo".into(), Quat::from_rotation_z(1.5708), 0.032),
         Item::Smoke => ("smoke_lo".into(), Quat::from_rotation_z(1.5708), 0.032),
     }
 }
