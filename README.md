@@ -150,7 +150,7 @@ To build the `.exe` from Linux, run `tools/build_windows.sh` (requires `mingw-w6
 
 ### Releases
 
-Pushing a tag such as `v0.2.0` runs [`release.yml`](.github/workflows/release.yml). GitHub builds the Windows and Linux versions and puts them straight on the Releases page. It keeps no Actions artifacts or caches.
+On GitHub, open **Actions > Release > Run workflow** and type the version, such as `0.2.0`. Pushing a tag such as `v0.2.0` does the same. [`release.yml`](.github/workflows/release.yml) builds the Windows and Linux versions and puts them straight on the Releases page. It keeps no Actions artifacts or caches.
 
 ## Host a server
 

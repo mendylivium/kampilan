@@ -3,23 +3,33 @@ name: Release
 # Builds Kampilan for Windows and Linux and puts the files straight on the
 # Releases page. Nothing is kept in the storage of Actions: no artifacts, no cache.
 #
-#   git tag v0.2.0 && git push origin v0.2.0
+# Two ways to make a release:
+#   - Actions > Release > Run workflow, and type the version, such as 0.2.0
+#   - git tag v0.2.0 && git push origin v0.2.0
 #
-# "Run workflow" (no tag) only checks that both systems still build.
+# "Run workflow" with no version only checks that both systems still build.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, such as 0.2.0 (empty: only check that it builds)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency: release-${{ github.ref }}
 
+env:
+  TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || (inputs.version && format('v{0}', inputs.version)) || '' }}
+
 jobs:
   # The release, as a draft until all the files are on it.
   draft:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.version }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -28,12 +38,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --draft --repo "$GITHUB_REPOSITORY" --title "Kampilan $GITHUB_REF_NAME" --generate-notes
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::The version must look like 0.2.0"; exit 1
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --title "Kampilan $TAG" --generate-notes
 
   build:
     needs: draft
-    # Also when there is no tag (Run workflow): then draft is skipped.
+    # Also when there is no version (only a check): then draft is skipped.
     if: ${{ !failure() && !cancelled() }}
     permissions:
       contents: write
@@ -101,15 +114,15 @@ jobs:
 
       # Straight onto the release: no artifact, so nothing fills the storage of Actions.
       - name: Upload to the release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: ${{ env.TAG }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" "dist/${{ matrix.file }}" --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" "dist/${{ matrix.file }}" --clobber --repo "$GITHUB_REPOSITORY"
 
   # All the files are there: the release comes out.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.version }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -118,4 +131,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false --repo "$GITHUB_REPOSITORY"
+        run: gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
