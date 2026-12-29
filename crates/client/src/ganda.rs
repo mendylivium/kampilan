@@ -267,7 +267,7 @@ fn begin(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut images: R
     commands.spawn((Hamog, FogVolume { density_factor: 0.0, density_texture: Some(images.add(soft)), ..default() }, Transform::from_scale(Vec3::new(320.0, 60.0, 320.0)), Visibility::Hidden));
     let image = images.add(Image::new_target_texture(64, 64, TextureFormat::Rgba16Float, None));
     commands.insert_resource(Salamin { image: image.clone(), size: UVec2::splat(64), plane: 0.0 });
-    commands.spawn((SalaminCam, bevy::core_pipeline::prepass::DepthPrepass, Camera3d::default(), Camera { order: -2, is_active: false, ..default() }, RenderTarget::Image(image.into()), Hdr, Msaa::Off, Tonemapping::None, Exposure { ev100: 9.7 }, Projection::from(PerspectiveProjection { near: 0.05, far: 2500.0, ..default() }), Transform::default()));
+    commands.spawn((SalaminCam, bevy::render::view::NoIndirectDrawing, bevy::core_pipeline::prepass::DepthPrepass, bevy::core_pipeline::prepass::NormalPrepass, Camera3d::default(), Camera { order: -2, is_active: false, ..default() }, RenderTarget::Image(image.into()), Hdr, Msaa::Off, Tonemapping::None, Exposure { ev100: 9.7 }, Projection::from(PerspectiveProjection { near: 0.05, far: 2500.0, ..default() }), Transform::default()));
 }
 
 /// Ikabit o tanggalin ang bawat epekto ayon sa Settings.
@@ -291,6 +291,12 @@ fn apply(mut commands: Commands, s: Res<Settings>, cams: Query<Entity, With<Main
         } else {
             c.remove::<ContactShadows>();
         }
+        // Kasama dapat ang NormalPrepass: kung DepthPrepass lang, hindi isinasama ng Bevy ang unti-unting paglaho
+        // (VisibilityRange) sa depth, at nagiging itim na butas ang damo at punong dapat ay naglaho na.
+        use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass, NormalPrepass};
+        if f.ao || f.soft { c.insert((DepthPrepass, NormalPrepass)); } else { c.remove::<NormalPrepass>(); }
+        if !(f.ao || f.soft || f.blur) { c.remove::<DepthPrepass>(); }
+        if !f.blur { c.remove::<MotionVectorPrepass>(); }
         if f.blur {
             c.insert(MotionBlur { shutter_angle: 0.32, samples: if s.quality >= Quality::High { 3 } else { 2 } });
         } else {
@@ -312,7 +318,7 @@ fn apply(mut commands: Commands, s: Res<Settings>, cams: Query<Entity, With<Main
     }
     for (e, mut d) in &mut sun {
         // laki ng araw sa langit: mas malayo ang pinagmulan ng anino, mas malambot ang gilid
-        d.soft_shadow_size = f.soft.then_some(crate::knob("SOFT", 14.0));
+        d.soft_shadow_size = f.soft.then_some(crate::knob("SOFT", 7.0));
         d.contact_shadows_enabled = f.soft;
         if f.volume { commands.entity(e).insert(VolumetricLight); } else { commands.entity(e).remove::<VolumetricLight>(); }
     }

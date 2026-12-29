@@ -120,7 +120,7 @@ def eskwela(k):
     for i in range(4): a = X0 + i * w; dr += [(a + .5, a + 1.5, y, y + 2.15), (a + 5.5, a + 6.5, y, y + 2.15)]; wf += [(a + 2., a + 5., y + 1., y + 2.2)]; wb += [(a + .8, a + 3.2, y + 1., y + 2.2), (a + 3.8, a + 6.2, y + 1., y + 2.2)]
     C = dict(mo="paint"); k.wall("x", X0, X1, Z1, y, H, holes=sorted(dr + wf), out=1, **C); k.wall("x", X0, X1, Z0, y, H, holes=wb, out=-1, **C); k.wall("z", Z0, Z1, X0, y, H, out=-1, **C); k.wall("z", Z0, Z1, X1, y, H, out=1, **C)
     for i in (1, 2, 3): k.wall("z", Z0, Z1, X0 + i * w, y, H, .15, [(2.0, 3.0, y, y + 2.15)] if i == 2 else [], 0)
-    for a in wf: k.window("x", Z1, *a, "jal", 1)
+    for a in wf: k.window("x", Z1, *a, "open", 1)   # ang bukas na jalousie na ganito kalapad ay haharang sa tapat ng pinto
     for a in wb: k.window("x", Z0, *a, k.r.choice(["jal", "open", "grill"]), -1)
     for i, d in enumerate(dr): k.door("x", Z1, d[0], d[1], y, 2.15, 1, i % 3 != 0, (.35, .55, .42), i % 2)
     for i in range(5): x = X0 + i * w; x = min(max(x, X0 + .15), X1 - .15); k.solid(x - .14, y, Z1 + 1.9, x + .14, H, Z1 + 2.15, "paint", low=True)
@@ -165,11 +165,13 @@ def gusali3(k):
         k.window("z", X0, -3.6, -2.1, a + 1., a + 2.2, "jal", -1); k.window("z", X0, 1.6, 3.1, a + 1., a + 2.2, "open", -1); k.window("z", X1, -3.7, -2.5, a + 1., a + 2.2, "grill", 1)
         k.wall("z", Z0, Z1, sx, a, b, .12, [(-3.4, -2.4, a, a + 2.15), (3.05, 4.05, a, a + 2.15)], 0); k.wall("x", X0, sx, -.2, a, b, .12, [(-5.4, -4.4, a, a + 2.15), (-1.2, -.2, a, a + 2.15), (2.4, 3.4, a, a + 2.15)], 0); k.wall("z", Z0, -.2, -2.4, a, b, .12, [], 0); k.wall("z", -.2, Z1, 1.0, a, b, .12, [(.2, 1.2, a, a + 2.15)], 0)
         # dalawang takbo ng hagdan
-        n = 9; r = F / 18; k.stairs(4.75, 3.05 - .5, 0, -1, 1.4, n, r, .28, a, "concrete", f == 0); k.solid(sx + .06, a + F / 2 - .14, -1.5, X1 - .07, a + F / 2, 2.55 - n * .28, "concrete"); zz = 2.55 - n * .28; k.stairs(6.15, zz, 0, 1, 1.4, n, r, .28, a + F / 2, "concrete", False); k.solid(5.42, a, zz, 5.48, a + F / 2 + .9, 2.4, "wallin")
-        t = b; k.solid(X0, t - .16, Z0, sx, t, Z1, "tiles" if f < 2 else "concrete", low=f == 2, mats={"D": ("wallin", (.92, .92, .9))}); k.solid(sx, t - .16, 2.55, X1, t, Z1, "tiles" if f < 2 else "concrete", low=f == 2, mats={"D": ("wallin", (.92, .92, .9))}); k.solid(sx, t - .16, Z0, X1, t, -1.5, "tiles" if f < 2 else "concrete", low=f == 2, mats={"D": ("wallin", (.92, .92, .9))}); k.rail_((sx + .1, -1.45), (X1 - .1, -1.45), t, .95)
-        if f == 2: k.rail_((sx + .1, 2.55), (5.4, 2.55), t, .95); k.rail_((sx + .06, -1.45), (sx + .06, 2.55), t, .95)   # sa bubong lang: sa ibaba, dito nagsisimula ang susunod na akyat
-        k.lamp(5.5, b - .3, -3.2, .5)
-        k.lamp(-4.6, b - .3, 2.4, .9); k.lamp(-4.6, b - .3, -2.6, .9); k.lamp(1.6, b - .3, -2.6, .9); k.lamp(5.5, b - .3, 3.8, .42); k.lamp(-.6, b - .3, 2.6, .8); k.loot((5.6, a, -3.6), (-4., a, 3.), (-5., a, -3.), (.6, a, -3.2), (2.4, a, 2.6), (-.4, a, 1.4)); k.prop("old_bed_frame", -6.0, a, -4.1, 0, .9, 1200, solid="w"); k.prop("Sofa_01", -2.9, a, 4.35, 3.14, .95, 1000, solid="w"); k.prop("WoodenTable_02", 2.4, a, 4.1, 0, tris=700, size=(1.15, .76, .72), solid="w"); k.prop("drawer_cabinet", 3.2, a, -4.5, 0, .9, 700, solid="w")
+        n = 9; r = F / 18; g = .28; zz = 2.55 - n * g; m = a + F / 2; xm = 5.44
+        k.takbo(sx + .06, xm - .02, 2.55, -1, a, n, r, g, puno=f == 0); k.takbo(xm + .02, X1 - .07, zz, 1, m, n, r, g); k.gabay(xm, 2.55, -1, a, n, r, g); k.gabay(xm, zz, 1, m, n, r, g)
+        k.solid(sx + .06, m - .16, -1.5, X1 - .07, m, zz, "concrete", mats={"D": ("wallin", (.92, .92, .9))}); k.wall("x", sx, X1, -1.5, a, b, .12, [], 0)   # sarado ang likod: hiwalay na silid iyon
+        t = b; k.solid(X0, t - .16, Z0, sx, t, Z1, "tiles" if f < 2 else "concrete", low=f == 2, mats={"D": ("wallin", (.92, .92, .9))}); k.solid(sx, t - .16, 2.55, X1, t, Z1, "tiles" if f < 2 else "concrete", low=f == 2, mats={"D": ("wallin", (.92, .92, .9))}); k.solid(sx, t - .16, Z0, X1, t, -1.5, "tiles" if f < 2 else "concrete", low=f == 2, mats={"D": ("wallin", (.92, .92, .9))})
+        if f == 2: k.rail_((sx + .1, -1.45), (X1 - .1, -1.45), t, .95); k.rail_((sx + .1, 2.55), (5.4, 2.55), t, .95); k.rail_((sx + .06, -1.45), (sx + .06, 2.55), t, .95)   # sa bubong lang: sa ibaba, dito nagsisimula ang susunod na akyat
+        k.lamp(5.5, b - .3, -3.2, .8); y1 = m + (2. if f < 2 else 1.3); k.lamps.append((5.44, y1 + .06, -1.12, 1.1)); k.cube(5.32, y1, -1.44, 5.56, y1 + .12, -1.36, "lampglow")   # ilaw sa dingding ng bawat landing
+        k.lamp(-4.6, b - .3, 2.4, .9); k.lamp(-4.6, b - .3, -2.6, .9); k.lamp(1.6, b - .3, -2.6, .9); k.lamp(5.5, b - .3, 3.8, 1.); k.lamp(-.6, b - .3, 2.6, .8); k.loot((5.6, a, -3.6), (-4., a, 3.), (-5., a, -3.), (.6, a, -3.2), (2.4, a, 2.6), (-.4, a, 1.4)); k.prop("old_bed_frame", -6.0, a, -4.1, 0, .9, 1200, solid="w"); k.prop("Sofa_01", -2.9, a, 4.35, 3.14, .95, 1000, solid="w"); k.prop("WoodenTable_02", 2.4, a, 4.1, 0, tris=700, size=(1.15, .76, .72), solid="w"); k.prop("drawer_cabinet", 3.2, a, -4.5, 0, .9, 700, solid="w")
         k.cube(X0 - .12, t - .22, Z0 - .12, X1 + .12, t - .02, Z1 + .12, "concrete", (.85, .85, .83), skip="UD", low=True)
     T = y + 3 * F; [k.solid(*q, "paint", (.95, .94, .9), low=True) for q in ((X0 - .1, T - .02, Z1 - .08, X1 + .1, T + .95, Z1 + .1), (X0 - .1, T - .02, Z0 - .1, X1 + .1, T + .95, Z0 + .08), (X0 - .1, T - .02, Z0, X0 + .08, T + .95, Z1), (X1 - .08, T - .02, Z0, X1 + .1, T + .95, Z1))]
     k.solid(-6., T, -4., -4.4, T + .5, -2.4, "concrete"); k.cyl((-5.2, T + .5, -3.2), (-5.2, T + 2.3, -3.2), .75, "steel", (.55, .62, .72), 14, low=True); k.hit(-5.9, T + .5, -3.9, -4.5, T + 2.3, -2.5, "m"); k.loot((0, T, 0), (-3., T, 3.), (5.6, T, 3.6)); [k.prop("exterior_aircon_unit", x, T, -3.6, 0, 1., 900, pick=lambda n: n.endswith("_01"), name="ac1", solid="m") for x in (1.2, 2.6)] if False else None
@@ -410,7 +412,7 @@ def main():
     dry = "--dry" in sys.argv; names = [a for a in sys.argv[1:] if a != "--dry"] or list(P); f = "/tmp/isla/prefabs.json"; D = json.load(open(f)) if os.path.exists(f) else {}
     for n in names:
         reset(); 
-        import props as PR; PR._scene.clear(); PR._cache.clear(); k = Kit(n); fn, res, spp = P[n]; fn(k); harang(k); D = json.load(open(f)) if os.path.exists(f) else {}; D[n] = dict(boxes=k.box_, loot=k.loot_) if dry else finish(k, res, spp); json.dump(D, open(f + ".tmp", "w")); os.replace(f + ".tmp", f)
+        import props as PR; PR._scene.clear(); PR._cache.clear(); k = Kit(n); fn, res, spp = P[n]; fn(k); harang(k); patong(k); D = json.load(open(f)) if os.path.exists(f) else {}; D[n] = dict(boxes=k.box_, loot=k.loot_) if dry else finish(k, res, spp); json.dump(D, open(f + ".tmp", "w")); os.replace(f + ".tmp", f)
     if dry: return
     import glob; keys = sorted({k for k in PR.USED if k != "pane"} | {l.strip() for l in open("/tmp/isla/props.txt")} if os.path.exists("/tmp/isla/props.txt") else {k for k in PR.USED if k != "pane"}); open("/tmp/isla/props.txt", "w").write("\n".join(keys))
 if __name__ == "__main__": main()

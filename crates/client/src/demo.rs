@@ -420,8 +420,13 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
 ];
 /// Mga gusali: prefab, camera at tinitingnan sa sariling axes ng gusali (z = harap).
 const PREFABS: &[(&str, &str, Vec3, Vec3, f32)] = &[
-    ("hagdan", "gusali3", Vec3::new(6.4, 4.9, 4.4), Vec3::new(4.9, 4.3, 1.0), 82.0),
-    ("hagdan_baba", "gusali3", Vec3::new(3.0, 1.8, 3.6), Vec3::new(6.0, 1.7, 2.6), 82.0),
+    ("hagdan", "gusali3", Vec3::new(6.5, 4.95, 4.6), Vec3::new(4.9, 4.3, 0.6), 82.0),
+    ("hagdan_baba", "gusali3", Vec3::new(5.9, 1.85, 4.7), Vec3::new(5.2, 1.9, 0.4), 84.0),
+    ("hagdan_gitna", "gusali3", Vec3::new(4.5, 3.4, -1.1), Vec3::new(6.3, 3.0, 3.0), 84.0),
+    ("hagdan_bubong", "gusali3", Vec3::new(2.4, 11.4, 4.2), Vec3::new(5.6, 9.0, 0.2), 78.0),
+    ("hagdan_likod", "gusali3", Vec3::new(4.7, 1.8, -1.9), Vec3::new(5.8, 1.2, -4.9), 84.0),
+    ("gusali_silid", "gusali3", Vec3::new(-6.2, 1.8, 0.4), Vec3::new(-2.5, 1.2, 4.0), 84.0),
+    ("eskwela", "eskwela", Vec3::new(-7.0, 2.1, 9.5), Vec3::new(-3.0, 1.7, 3.0), 70.0),
     ("kubo", "kubo", Vec3::new(1.6, 1.8, 6.6), Vec3::new(0.0, 1.7, 0.0), 62.0),
     ("sarisari", "sarisari1", Vec3::new(-3.4, 1.6, 6.4), Vec3::new(0.2, 1.4, 0.0), 66.0),
     ("sarisari_b", "sarisari2", Vec3::new(3.0, 1.6, 5.6), Vec3::new(-0.2, 1.4, 0.0), 66.0),

@@ -12,7 +12,7 @@ struct Linis {
 fn bad(x: f32) -> bool {
     return (bitcast<u32>(x) & 0x7f800000u) == 0x7f800000u;
 }
-fn get(p: vec2<i32>) -> vec4<f32> {
+fn kuha(p: vec2<i32>) -> vec4<f32> {
     let c = textureLoad(screen, clamp(p, vec2(0), vec2<i32>(textureDimensions(screen)) - 1), 0);
     if bad(c.r) || bad(c.g) || bad(c.b) {
         return vec4(0.0);
@@ -23,7 +23,7 @@ fn get(p: vec2<i32>) -> vec4<f32> {
 @fragment
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let p = vec2<i32>(in.position.xy);
-    let c = get(p);
+    let c = kuha(p);
     if c.a > 0.5 {
         return c;
     }
@@ -34,7 +34,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     var s = vec4(0.0);
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-            s += get(p + vec2(x, y) * 2);
+            s += kuha(p + vec2(x, y) * 2);
         }
     }
     return vec4(s.rgb / max(s.a, 1.0), 1.0);

@@ -102,6 +102,23 @@ class Kit:
         """Hagdan: simula (x0, z0) = gitna ng paanan, direksyon (dx, dz)"""
         for i in range(n):
             a, b = i * run, (i + 1) * run; px, pz = -dz * w / 2, dx * w / 2; c0 = (x0 + dx * a + px, z0 + dz * a + pz); c1 = (x0 + dx * b - px, z0 + dz * b - pz); yb = y if solid else y + rise * (i + 1) - (rise + .12 if m == "concrete" else .10); s.solid(c0[0], yb if not solid else max(y, y + rise * (i - 1)), c0[1], c1[0], y + rise * (i + 1), c1[1], m, low=False)
+    def takbo(s, x0, x1, z0, d, y, n, rise, run, th=.16, puno=False, m="concrete"):
+        """Isang takbo ng hagdang konkreto sa kahabaan ng z (d = +1/-1): pantay na pahilig ang ilalim. puno = sarado hanggang sahig"""
+        z = lambda i: z0 + d * i * run; h = lambda i: y + i * rise; b = lambda i: y if puno else h(i) - th
+        for i in range(n):
+            u, v = z(i), z(i + 1); lo, hi = min(u, v), max(u, v); t = h(i + 1)
+            s.quad([(x0, t, hi), (x1, t, hi), (x1, t, lo), (x0, t, lo)], m, (1, 1, 1))
+            f = [(x0, h(i), u), (x1, h(i), u), (x1, t, u), (x0, t, u)]; s.quad(f if d < 0 else [f[1], f[0], f[3], f[2]], m, (.93, .93, .93))
+            e = lambda x: [(x, b(i), u), (x, b(i + 1), v), (x, t, v), (x, t, u)]; g = lambda q: [q[1], q[0], q[3], q[2]]
+            s.quad(e(x0) if d > 0 else g(e(x0)), m, (1, 1, 1)); s.quad(g(e(x1)) if d > 0 else e(x1), m, (1, 1, 1))
+            s.hit(x0, y if puno else h(i) - th, lo, x1, t, hi, "c")
+        if not puno: q = sorted([(z(0), b(0)), (z(n), b(n))]); s.quad([(x0, q[0][1], q[0][0]), (x1, q[0][1], q[0][0]), (x1, q[1][1], q[1][0]), (x0, q[1][1], q[1][0])], "wallin", (.92, .92, .9))
+    def gabay(s, x, z0, d, y, n, rise, run, h=.92, m="metal", c=(.5, .5, .5)):
+        """Railing na sumusunod sa hilig ng takbo: isang baras bawat baitang, poste sa magkabilang dulo"""
+        L = lambda i, u: (x, y + i * rise + u, z0 + d * i * run)
+        s.cyl(L(0, h), L(n, h), .026, m, c, 6); s.cyl(L(0, h * .52), L(n, h * .52), .012, m, c, 4)
+        for i in range(n + 1): s.cyl(L(i, -.10), L(i, h), .028 if i in (0, n) else .011, m, c, 5 if i in (0, n) else 4)
+        for i in range(n): a, b = z0 + d * i * run, z0 + d * (i + 1) * run; s.hit(x - .03, y + i * rise, min(a, b), x + .03, y + (i + .5) * rise + h, max(a, b), "m", True)
     def rail_(s, p, q, y, h=.95, m="metal", c=(.5, .5, .5), step=.14):
         p, q = Vector((p[0], y, p[1])), Vector((q[0], y, q[1])); n = max(1, int((q - p).length / step)); U = Vector((0, h, 0)); s.cyl(p + U, q + U, .025, m, c, 5)
         for i in range(n + 1): a = p.lerp(q, i / n); s.cyl(a, a + U, .010 if i % 6 else .022, m, c, 4)
@@ -157,6 +174,36 @@ def harang(k):
             Q = [((p.x if ax == "x" else p.z), p.y, (p.z if ax == "x" else p.x) - at) for p in P]; lo = [min(q[i] for q in Q) for i in range(3)]; hi = [max(q[i] for q in Q) for i in range(3)]
             if lo[0] < u1 - .28 and hi[0] > u0 + .28 and lo[1] < v0 + 1.7 and hi[1] > v0 + .25 and lo[2] < .35 and hi[2] > -.35: n[m] = n.get(m, 0) + 1
         if n: print("  HARANG", k.name, ax, round(at, 2), "pinto", round(u0, 2), round(u1, 2), "sa taas", round(v0, 2), n)
+def patong(k, urong=.004):
+    """Mga mukhang magkapatong sa iisang plane at harap: kumukurap ang ganito sa laro. Iniuurong papasok ang mas maliit."""
+    import collections
+    def pares():
+        B = collections.defaultdict(list)
+        for n, q in enumerate(k.q):
+            P = q[0]
+            for ax in range(3):
+                v = [p[ax] for p in P]
+                if max(v) - min(v) > 1e-4: continue
+                o = [i for i in range(3) if i != ax]; N = (P[1] - P[0]).cross(P[3] - P[0])
+                if N.length < 1e-9: N = (P[2] - P[1]).cross(P[3] - P[1])
+                if N.length < 1e-9: break
+                a = [min(p[o[0]] for p in P), min(p[o[1]] for p in P), max(p[o[0]] for p in P), max(p[o[1]] for p in P)]
+                B[(ax, round(v[0] * 500), N[ax] > 0)].append((a, n, (a[2] - a[0]) * (a[3] - a[1]))); break
+        for (ax, _, pos), L in B.items():
+            L.sort(key=lambda x: (-x[2], x[1])); lv = {}
+            for i, (a, n, _) in enumerate(L):
+                hit = [m for b, m, _ in L[:i] if min(a[2], b[2]) - max(a[0], b[0]) > .003 and min(a[3], b[3]) - max(a[1], b[1]) > .003]
+                used = {lv[m] for m in hit}; lv[n] = next(z for z in range(99) if z not in used)
+                if lv[n]: yield n, ax, -1 if pos else 1, lv[n]
+    una = None
+    for _ in range(6):
+        L = list(pares()); una = len(L) if una is None else una
+        if not L: break
+        for n, ax, s, z in L:
+            q = k.q[n]; P = [p.copy() for p in q[0]]
+            for p in P: p[ax] += s * urong * z
+            k.q[n] = (P, *q[1:])
+    print("PATONG", k.name, una, "->", len(L), flush=True)
 def finish(k, res=512, spp=48):
     """Pagsamahin, gawan ng lightmap UV, ihurno ang liwanag ng langit, i-export (lod0 at lod1)."""
     obs = k.meshes(k.q, "a"); low = k.meshes([q for q in k.q if q[4]], "b"); [setattr(o, "hide_render", True) for o in low]   # kung kita ang lod1 habang nagbe-bake, maitim ang mga pader

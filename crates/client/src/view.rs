@@ -92,7 +92,9 @@ pub fn setup(mut commands: Commands, server: Res<AssetServer>, lib: Res<Library>
     let section = |saturation: f32, contrast: f32, gamma: f32| ColorGradingSection { saturation, contrast, gamma, ..default() };
     commands
         .spawn((
-            (MainCam, Camera3d::default(), Hdr, Msaa::Off, Smaa { preset: SmaaPreset::High }),
+            // Huwag alisin ang NoIndirectDrawing: sa GPU culling ng Bevy 0.20, pasulpot-sulpot na nawawala ang anino ng araw
+            // (tumatagos ang liwanag sa mga gusali at parang kumukurap ang screen).
+            (MainCam, Camera3d::default(), bevy::render::view::NoIndirectDrawing, Hdr, Msaa::Off, Smaa { preset: SmaaPreset::High }),
             Projection::from(PerspectiveProjection { near: 0.03, far: 60000.0, ..default() }),
             Tonemapping::AgX,
             Exposure { ev100: 9.7 },

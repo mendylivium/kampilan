@@ -17,7 +17,8 @@
 | ![A supply crate coming down on a parachute](docs/screenshots/crate.jpg) | ![Setting up a mortar](docs/screenshots/mortar.jpg) |
 | ![Third person view, with sparks from a jeepney's side](docs/screenshots/third.jpg) | ![Faces and clothes in golden hour light](docs/screenshots/mukha.jpg) |
 | ![Driving a jeepney past puddles](docs/screenshots/jeep.jpg) | ![Two players hanging on the back of a jeepney](docs/screenshots/sabit.jpg) |
-| ![The tank with two squad mates on its back](docs/screenshots/tanke.jpg) | ![A burnt-out jeepney and motorcycle](docs/screenshots/wasak.jpg) |
+| ![The tank, with a squad mate riding on its back](docs/screenshots/tanke.jpg) | ![A burnt-out jeepney and motorcycle](docs/screenshots/wasak.jpg) |
+| ![The stairwell of the three-storey building](docs/screenshots/hagdan.jpg) | ![The elementary school](docs/screenshots/eskwela.jpg) |
 | ![Reviving a teammate](docs/screenshots/revive.jpg) | ![Motorcycles leaning into a turn](docs/screenshots/banking.jpg) |
 | ![Two Touch 150 scooters](docs/screenshots/touch.jpg) | ![Four people in a TROPA EV](docs/screenshots/ebike.jpg) |
 | ![The Rider 150 in gold and white, black, and maroon](docs/screenshots/motor.jpg) | ![A tricycle with two riders](docs/screenshots/trike.jpg) |
