@@ -121,11 +121,13 @@ pub struct Krate {
     /// Tick nang ibagsak.
     pub tick: u32,
     pub open: bool,
+    /// Tanke ang nakasabit sa halip na kahon.
+    pub tank: bool,
 }
 impl Krate {
     /// Kalahating sukat: lapad, taas, haba.
     pub fn half(&self) -> Vec3 {
-        if self.air { Vec3::new(0.80, 0.62, 0.62) } else { Vec3::new(0.62, 0.32, 0.34) }
+        if self.tank { Vec3::new(1.45, 1.1, 2.7) } else if self.air { Vec3::new(0.80, 0.62, 0.62) } else { Vec3::new(0.62, 0.32, 0.34) }
     }
     /// Taas mula sa lalapagan sa oras na ito (tick).
     pub fn height(&self, now: f32) -> f32 {
@@ -144,6 +146,9 @@ impl Krate {
     }
     /// Itulak palabas ang tumatama rito.
     pub fn push(&self, p: Vec3, tall: f32) -> Option<Vec3> {
+        if self.tank {
+            return None;
+        }
         let h = self.half();
         if p.y > self.pos.y + h.y * 2.0 - 0.1 || p.y + tall < self.pos.y {
             return None;
@@ -157,6 +162,10 @@ impl Krate {
         Some(self.rot() * v)
     }
     pub fn ray(&self, o: Vec3, d: Vec3, limit: f32) -> Option<f32> {
+        // ang tanke ay sasakyan na paglapag
+        if self.tank {
+            return None;
+        }
         let h = self.half();
         let c = self.pos + Vec3::Y * h.y;
         if (c - o).length_squared() > (limit + 2.0).powi(2) {
@@ -228,7 +237,7 @@ mod tests {
     }
     #[test]
     fn crate_falls_and_blocks() {
-        let k = Krate { pos: Vec3::new(5.0, 3.0, 5.0), yaw: 0.7, air: true, tick: 100, open: false };
+        let k = Krate { pos: Vec3::new(5.0, 3.0, 5.0), yaw: 0.7, air: true, tick: 100, open: false, tank: false };
         assert!(!k.landed(100.0) && k.height(100.0) > 300.0);
         let t = (100..).find(|t| k.landed(*t as f32)).unwrap() - 100;
         assert!(t > 60 * 20 && t < 60 * 40, "{t}");

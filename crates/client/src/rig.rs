@@ -7,18 +7,18 @@ use std::collections::HashMap;
 
 pub const N: usize = 59;
 /// Unang buto ng bawat panig (kanan, kaliwa), at mga pwesto mula roon.
-const SIDE: [usize; 2] = [5, 32];
+pub const SIDE: [usize; 2] = [5, 32];
 const CLAV: usize = 0;
 const SHO: usize = 1;
-const ARM: usize = 2;
-const ARMT: usize = 3;
-const FORE: usize = 4;
-const FORET: usize = 5;
-const HAND: usize = 6;
+pub const ARM: usize = 2;
+pub const ARMT: usize = 3;
+pub const FORE: usize = 4;
+pub const FORET: usize = 5;
+pub const HAND: usize = 6;
 const FINGER: usize = 7;
-const THIGH: usize = 22;
-const THIGHT: usize = 23;
-const SHIN: usize = 24;
+pub const THIGH: usize = 22;
+pub const THIGHT: usize = 23;
+pub const SHIN: usize = 24;
 const FOOT: usize = 25;
 const TOE: usize = 26;
 
@@ -106,6 +106,7 @@ pub struct Marks {
 pub fn marks(w: WeaponId) -> Marks {
     let m = |a: [f32; 3], s: [f32; 3], butt: f32, optic: bool| Marks { muzzle: Vec3::new(a[0], a[2], -a[1]), sight: Vec3::new(s[0], s[2], -s[1]), butt, optic };
     match w {
+        WeaponId::Kanyon => m([0., 0., 0.], [0., 0., 0.], 0.3, false),
         WeaponId::Ar4 => m([0., 0.52, 0.036], [0., -0.02, 0.093], 0.305, true),
         WeaponId::Rk7 => m([0., 0.56, 0.018], [0., -0.02, 0.0835], 0.345, false),
         WeaponId::Sm9 => m([0., 0.282, 0.024], [0., -0.025, 0.093], 0.262, true),
@@ -153,10 +154,20 @@ pub struct PoseIn {
     /// 0-1 habang nagre-reload, negatibo kung hindi.
     pub reload: f32,
     pub heal: bool,
+    /// Nakadown: gumagapang na walang hawak.
+    pub down: bool,
+    /// Hilig ng motor sa liko; nananatiling halos patayo ang ulo.
+    pub lean: f32,
     pub act: Act,
     /// 0-1: nakadapa, at tumatawid sa bintana o railing.
     pub prone: f32,
     pub vault: f32,
+    /// Gaano na ang pag-akyat (0-1), at kung nasaan ang hahawakang gilid mula sa ugat ng tauhan.
+    pub climb: f32,
+    pub ledge: Vec3,
+    /// Ibinabato: bwelo (0-1), at gaano na katagal mula nang bitawan (1 = tapos na).
+    pub wind: f32,
+    pub toss: f32,
     /// Nakaupo sa sasakyan: uri, upuan, at ikot ng tingin mula sa harap ng upuan.
     pub ride: Option<(Ride, u8, f32)>,
     pub time: f32,
@@ -164,7 +175,7 @@ pub struct PoseIn {
 }
 impl Default for PoseIn {
     fn default() -> Self {
-        PoseIn { fwd: 0.0, side: 0.0, phase: 0.0, crouch: 0.0, pitch: 0.0, air: false, dead: 0.0, way: 0, kick: 0.0, aim: 0.0, sprint: 0.0, reload: -1.0, heal: false, act: Act::Walk, prone: 0.0, vault: 0.0, ride: None, time: 0.0, weapon: WeaponId::Ar4 }
+        PoseIn { fwd: 0.0, side: 0.0, phase: 0.0, crouch: 0.0, pitch: 0.0, air: false, dead: 0.0, way: 0, kick: 0.0, aim: 0.0, sprint: 0.0, reload: -1.0, heal: false, down: false, lean: 0.0, act: Act::Walk, prone: 0.0, vault: 0.0, climb: 0.0, ledge: Vec3::new(0.0, 1.0, -0.5), wind: 0.0, toss: 1.0, ride: None, time: 0.0, weapon: WeaponId::Ar4 }
     }
 }
 
@@ -347,7 +358,7 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
     }
     if i.vault > 0.0 && i.dead <= 0.0 {
         let a = solve(rest, hold, rifle, &PoseIn { vault: 0.0, air: false, ..*i }, ground);
-        return blend(a, over(rest, hold, rifle, i), smooth(i.vault));
+        return blend(a, over(rest, hold, rifle, i), smooth(i.vault * 1.4));
     }
     if let Some((_, 0, _)) = i.ride
         && i.dead <= 0.0
@@ -433,6 +444,10 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
             Ride::Trike => (0.02, -0.44, 0.15),
             // angkas: nasa apakan sa magkabilang gilid ang paa
             Ride::Motor => (-0.03, -0.24, 0.215),
+            Ride::Scoot => (0.02, -0.20, 0.205),
+            Ride::Ebike => (-0.055, -0.42, 0.13),
+            // nakaupo sa likod ng tanke, nakaunat ang paa sa bakal
+            Ride::Tank => (0.30, -0.58, 0.14),
         };
         for (k, m) in [(0usize, 1.0f32), (1, -1.0)] {
             feet[k] = (turn * Vec3::new(wide * m, b.rest(SIDE[k] + FOOT).y + y, z + 0.04 * m), turn * Quat::from_rotation_y(-0.15 * m), 0.0);
@@ -453,8 +468,13 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
     }
     // binabagsakan ang bigat kapag patay na
     let pitch_up = i.pitch * (0.35 + 0.65 * aim) * live;
+    // pagbato: pihit pakanan sa bwelo, pakaliwa pagbitaw
+    let hurl = i.weapon.throwable();
+    let (wind, toss) = if hurl { (smooth(i.wind) * live, i.toss.clamp(0.0, 1.0)) } else { (0.0, 1.0) };
+    let fling = pulse(toss, 0.0, 0.30, 0.45, 1.0) * live;
+    let square = square - 0.62 * wind + 0.75 * fling;
     let tw = |k: f32| Quat::from_rotation_y((square - hy) * k + tors.x * 0.55 * (1.0 - 0.7 * aim));
-    let bend = -(0.10 + lean + 0.20 * duck) + breath + tors.y * 0.6 + 0.035 * i.kick;
+    let bend = -(0.10 + lean + 0.20 * duck) + breath + tors.y * 0.6 + 0.035 * i.kick + 0.16 * wind - 0.34 * fling;
     b.q[1] = Quat::from_rotation_y(hy) * tw(0.45) * Quat::from_rotation_x(bend * 0.45 + pitch_up * 0.22) * Quat::from_rotation_z(-0.05 * side * run + tors.z * 0.4);
     b.q[2] = Quat::from_rotation_y(hy) * tw(1.0) * Quat::from_rotation_x(bend + pitch_up * 0.48) * Quat::from_rotation_z(-0.06 * side * run + tors.z * 0.6);
     let nod = i.pitch * 0.92 * live - 0.06;
@@ -465,6 +485,9 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
         // pilipit ng gulugod mula upuan hanggang tingin
         b.q[1] = Quat::from_rotation_y(-t * 0.55) * b.q[1];
         b.q[2] = Quat::from_rotation_y(-t * 0.12) * b.q[2];
+        // patayo ang ulo kahit nakahilig ang motor
+        b.q[4] = Quat::from_rotation_z(-i.lean * 0.55) * b.q[4];
+        b.q[3] = b.q[2].slerp(b.q[4], 0.5);
     }
     for k in 1..5 {
         b.place(k);
@@ -515,7 +538,12 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
         let (t, q) = if i.weapon.melee() {
             (Vec3::new(0.22 - 0.24 * k, 0.02 + 0.16 * k + 0.05 * s, -0.30 - 0.16 * k - 0.10 * s), Quat::from_euler(EulerRot::YXZ, 0.25 + 1.0 * k, 0.85 - 1.5 * k, -0.2 - 0.6 * k))
         } else {
-            (Vec3::new(0.24, 0.06 + 0.22 * k, -0.22 - 0.22 * k - 0.06 * s), Quat::from_rotation_x(0.2 - 0.8 * k))
+            // kamay: sa tabi -> likod ng ulo -> harap, pababa sa kabila
+            let rest = Vec3::new(0.24, 0.06, -0.22 - 0.06 * s);
+            let back = Vec3::new(0.34, 0.36, 0.14);
+            let path = keys(toss, &[(0.0, back), (0.30, Vec3::new(0.12, 0.34, -0.52)), (0.60, Vec3::new(-0.10, -0.14, -0.40)), (1.0, rest)]);
+            let p = if toss < 1.0 { path } else { rest.lerp(back, wind) };
+            (p, Quat::from_rotation_x(0.2 + 0.9 * wind - 1.3 * fling))
         };
         Transform { translation: b.p[2] + Quat::from_rotation_y(-0.1) * look * t, rotation: look * q, scale: Vec3::ONE }
     };
@@ -539,6 +567,10 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
         let a = sho(&b, 1);
         // nakababa sa tabi, umiindayog habang lumalakad
         let w = a + b.q[2] * Vec3::new(-0.10, -0.42 + 0.10 * (s * go).max(0.0), -0.16 - 0.16 * s * go - 0.05 * jog);
+        // nakaturo sa pagbabatuhan habang bumubwelo
+        let k = wind.max(1.0 - smooth(toss * 3.5));
+        let w = w.lerp(a + look * Vec3::new(0.0, 0.10, -0.50), k);
+        let q = q.slerp(look * Quat::from_euler(EulerRot::YXZ, -0.1, 1.45, 0.2), k);
         (w, q)
     };
     let r = hold.r;
@@ -565,6 +597,10 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
             _ => (free_l.0, free_l.1, loose(rifle, 1)),
         }
     };
+    if hurl && toss < 0.72 {
+        // wala na sa kamay
+        gun.scale = Vec3::splat(0.0001);
+    }
     let mut hands = [rw, lw];
     // nakatayo ang mortar sa harap: isang kamay sa bunganga ng tubo, isa sa paa nito
     let crew = i.weapon == WeaponId::Mortar && live > 0.0 && i.ride.is_none() && !i.heal && i.prone < 0.1;
@@ -645,6 +681,12 @@ fn blend(a: (Joints, Transform, Vec3), b: (Joints, Transform, Vec3), k: f32) -> 
 
 /// Nakadapa: ang ugat ay nasa ilalim ng ulo, ang katawan ay nasa likod nito. Gumagapang kapag gumagalaw.
 fn lying(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn(f32, f32) -> f32) -> (Joints, Transform, Vec3) {
+    if i.down {
+        // hila-hila ang sarili; nakatago ang baril
+        let (pose, mut gun, mag) = lying(rest, &Hold::default(), rifle, &PoseIn { down: false, weapon: WeaponId::Bolo, reload: -1.0, kick: 0.0, pitch: i.pitch.clamp(-0.25, 0.35) - 0.12 + 0.05 * (i.time * 2.2).sin(), ..*i }, ground);
+        gun.scale = Vec3::splat(0.0001);
+        return (pose, gun, mag);
+    }
     let mut b = Build::new(rest);
     let speed = (i.fwd * i.fwd + i.side * i.side).sqrt();
     let go = (speed / 0.8).min(1.0) * if i.dead > 0.0 { 0.0 } else { 1.0 };
@@ -741,64 +783,93 @@ fn lying(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn(f32
 }
 
 /// Tumatawid: nakatukod ang kaliwang kamay, nakatiklop ang mga binti sa gilid.
-fn over(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn) -> (Joints, Transform, Vec3) {
-    let mut b = Build::new(rest);
-    b.p[0] = Vec3::new(0.10, 0.36, 0.22);
-    b.q[0] = Quat::from_euler(EulerRot::YXZ, 0.45, -0.75, -0.40);
-    b.q[1] = Quat::from_euler(EulerRot::YXZ, 0.30, -0.95, -0.25);
-    b.q[2] = Quat::from_euler(EulerRot::YXZ, 0.10, -0.95, -0.15);
-    b.q[4] = Quat::from_rotation_x(-0.15 + i.pitch * 0.3);
-    b.q[3] = b.q[2].slerp(b.q[4], 0.5);
-    for k in 1..5 {
-        b.place(k);
+/// Halo ng mga posisyon sa takdang oras: (oras, halaga).
+fn keys(t: f32, k: &[(f32, Vec3)]) -> Vec3 {
+    let n = k.iter().position(|x| x.0 > t).unwrap_or(k.len());
+    if n == 0 || n == k.len() {
+        return k[n.min(k.len() - 1)].1;
     }
-    let sho = |k: usize| b.p[2] + b.q[2] * (b.rest(SIDE[k] + ARM) - b.rest(2));
-    let gun = Transform { translation: sho(0) + Vec3::new(0.10, -0.20, -0.22), rotation: Quat::from_euler(EulerRot::YXZ, 0.35, 0.45, -0.3), scale: Vec3::ONE };
-    let r = hold.r.map_or((sho(0) + Vec3::new(0.15, -0.35, -0.1), b.q[2], loose(rifle, 0)), |g| (gun.transform_point(g.p), gun.rotation * g.q, g.f));
-    let l = (Vec3::new(-0.24, 0.05, -0.26), Quat::from_euler(EulerRot::YXZ, 0.2, 1.35, 0.0) * Quat::from_rotation_y(-1.4), [Quat::IDENTITY; 15]);
-    b.arm(0, r.0, r.1, &r.2, Vec3::new(0.9, -0.6, 0.4), Vec3::ZERO);
-    b.arm(1, l.0, l.1, &l.2, Vec3::new(-0.9, 0.1, 0.5), Vec3::new(0.0, 0.05, 0.15));
-    for (k, (p, q)) in [(Vec3::new(0.42, 0.16, 0.42), -0.9), (Vec3::new(0.30, 0.10, 0.62), -1.1)].into_iter().enumerate() {
-        b.leg(k, p, b.q[0] * Quat::from_rotation_x(q + 0.5), 0.1, Vec3::new(0.7, 0.2, -0.8));
-    }
-    (b.done(), gun, Vec3::ZERO)
+    let (a, b) = (k[n - 1], k[n]);
+    a.1.lerp(b.1, smooth((t - a.0) / (b.0 - a.0)))
 }
-
-/// Driver: nakaupo, nakahawak sa manibela o handlebar. `side` = liko ng manibela.
-fn driving(rest: &Rest, rifle: &Hold, i: &PoseIn) -> (Joints, Transform, Vec3) {
+/// Pag-akyat at paglusot: kapit sa gilid, hatak, sampa ng isang paa, lusot, at lapag.
+fn over(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn) -> (Joints, Transform, Vec3) {
+    let _ = hold;
+    let t = i.climb;
     let mut b = Build::new(rest);
-    let jeep = matches!(i.ride, Some((Ride::Jeep, ..)));
-    let motor = matches!(i.ride, Some((Ride::Motor, ..)));
-    let st = i.side.clamp(-0.65, 0.65);
-    let hum = (i.time * 23.0).sin() * 0.0015;
-    b.p[0] = Vec3::new(0.0, 0.50 + hum, 0.03);
-    let lean = if jeep { 0.10 } else if motor { -0.30 } else { -0.10 };
-    b.q[0] = Quat::from_rotation_x(lean);
-    b.q[1] = Quat::from_rotation_z(-0.08 * st) * Quat::from_rotation_x(lean * 0.3 - 0.06);
-    b.q[2] = Quat::from_rotation_z(-0.14 * st) * Quat::from_rotation_x(-0.12);
-    b.q[4] = Quat::from_euler(EulerRot::YXZ, st * 0.5, -0.04, 0.0);
+    // x = yuko, y = lingon, z = tagilid
+    let v = Vec3::new;
+    let bow = keys(t, &[(0.0, v(-0.06, 0.0, 0.0)), (0.25, v(-0.12, 0.05, 0.0)), (0.52, v(-0.88, 0.30, -0.28)), (0.76, v(-0.70, 0.12, -0.14)), (1.0, v(-0.22, 0.0, 0.0))]);
+    b.p[0] = keys(t, &[(0.0, v(0.0, 0.90, 0.06)), (0.25, v(0.0, 0.86, 0.12)), (0.52, v(0.06, 0.42, 0.16)), (0.76, v(0.03, 0.50, 0.14)), (1.0, v(0.0, 0.72, 0.05))]);
+    let turn = |k: f32| Quat::from_euler(EulerRot::YXZ, bow.y * k, bow.x * (1.0 + 0.12 * (1.0 - k)), bow.z * k);
+    b.q[0] = turn(1.0);
+    b.q[1] = turn(0.8);
+    b.q[2] = turn(0.5);
+    b.q[4] = Quat::from_rotation_x(-0.12 + i.pitch * 0.3 + 0.25 * pulse(t, 0.0, 0.1, 0.25, 0.45));
     b.q[3] = b.q[2].slerp(b.q[4], 0.5);
     for k in 1..5 {
         b.place(k);
     }
     for k in 0..2 {
         let m = if k == 0 { 1.0 } else { -1.0 };
-        let (w, q) = if jeep {
+        let a = b.p[2] + b.q[2] * (b.rest(SIDE[k] + ARM) - b.rest(2));
+        // hawak sa gilid hanggang makalampas ang balakang; huling bibitaw ang kaliwa
+        let off = if k == 0 { (0.56, 0.74) } else { (0.70, 0.90) };
+        let hold = smooth(t / 0.10) * (1.0 - smooth((t - off.0) / (off.1 - off.0)));
+        let free = a + b.q[2] * Vec3::new(0.14 * m, -0.34, -0.24);
+        let w = free.lerp(i.ledge + Vec3::new(0.21 * m, 0.045, 0.02), hold);
+        let flat = Quat::from_euler(EulerRot::YXZ, 0.30 * m, -1.30, 0.0);
+        let q = (b.q[2] * Quat::from_rotation_x(0.6)).slerp(flat, hold);
+        let f = loose(rifle, k).map(|q| Quat::IDENTITY.slerp(q, 1.0 - 0.6 * hold));
+        b.arm(k, w, q, &f, Vec3::new(0.9 * m, -0.5, 0.6), Vec3::new(0.0, 0.14 * hold, 0.12 * hold));
+    }
+    let y = b.rest(SIDE[0] + FOOT).y;
+    let r = keys(t, &[(0.0, v(0.11, y, 0.0)), (0.22, v(0.13, y + 0.30, -0.02)), (0.50, v(0.30, y + 0.10, -0.26)), (0.76, v(0.16, y + 0.02, -0.30)), (1.0, v(0.13, y, -0.12))]);
+    let l = keys(t, &[(0.0, v(-0.11, y, 0.06)), (0.25, v(-0.12, y + 0.04, 0.16)), (0.52, v(-0.16, y + 0.10, 0.50)), (0.76, v(-0.16, y + 0.22, 0.16)), (1.0, v(-0.12, y, 0.16))]);
+    let point = pulse(t, 0.05, 0.3, 0.7, 0.98);
+    b.leg(0, r, Quat::from_rotation_x(-0.45 * point), 0.1, Vec3::new(0.45, 0.35, -1.0));
+    b.leg(1, l, Quat::from_rotation_x(-1.05 * point), 0.2 * point, Vec3::new(-0.40, -0.1, -1.0));
+    // nakasukbit sa likod ang baril
+    let gun = Transform { translation: b.p[2] + b.q[2] * Vec3::new(0.03, 0.10, 0.19), rotation: b.q[2] * Quat::from_euler(EulerRot::YXZ, 1.5708, -0.95, 0.0), scale: Vec3::ONE };
+    (b.done(), gun, Vec3::ZERO)
+}
+fn driving(rest: &Rest, rifle: &Hold, i: &PoseIn) -> (Joints, Transform, Vec3) {
+    let mut b = Build::new(rest);
+    let jeep = matches!(i.ride, Some((Ride::Jeep, ..)));
+    let motor = matches!(i.ride, Some((Ride::Motor, ..)));
+    let scoot = matches!(i.ride, Some((Ride::Scoot, ..)));
+    let ebike = matches!(i.ride, Some((Ride::Ebike, ..)));
+    let wheel = jeep || ebike;
+    let st = i.side.clamp(-0.65, 0.65);
+    let hum = (i.time * 23.0).sin() * 0.0015;
+    b.p[0] = Vec3::new(0.0, 0.50 + hum, 0.03);
+    let lean = if jeep { 0.10 } else if motor { -0.30 } else if scoot { -0.16 } else if ebike { 0.06 } else { -0.10 };
+    b.q[0] = Quat::from_rotation_x(lean);
+    b.q[1] = Quat::from_rotation_z(-0.08 * st) * Quat::from_rotation_x(lean * 0.3 - 0.06);
+    b.q[2] = Quat::from_rotation_z(-0.14 * st) * Quat::from_rotation_x(-0.12);
+    b.q[4] = Quat::from_rotation_z(-i.lean * 0.62) * Quat::from_euler(EulerRot::YXZ, st * 0.5, -0.04, 0.0);
+    b.q[3] = b.q[2].slerp(b.q[4], 0.5);
+    for k in 1..5 {
+        b.place(k);
+    }
+    for k in 0..2 {
+        let m = if k == 0 { 1.0 } else { -1.0 };
+        let (w, q) = if wheel {
             // manibela: nakahilig na bilog, sa alas-tres at alas-nuwebe
-            let c = Vec3::new(0.0, 0.68, -0.42);
-            let tilt = Quat::from_rotation_x(-0.55);
+            let (c, slant, r) = if jeep { (Vec3::new(0.0, 0.68, -0.42), -0.55, 0.185) } else { (Vec3::new(0.0, 0.64, -0.33), -0.82, 0.165) };
+            let tilt = Quat::from_rotation_x(slant);
             let a = st * 1.6;
-            let on = tilt * Quat::from_rotation_z(a) * Vec3::new(0.185 * m, 0.03, 0.0);
+            let on = tilt * Quat::from_rotation_z(a) * Vec3::new(r * m, 0.03, 0.0);
             (c + on + Vec3::new(0.0, -0.01, 0.075), tilt * Quat::from_rotation_z(a) * Quat::from_rotation_z(0.75 * m) * Quat::from_rotation_x(1.75))
         } else {
-            let turn = Quat::from_rotation_y(if motor { st * 0.3 } else { st });
-            let (grip, stem) = if motor { (Vec3::new(0.300 * m, 0.0, 0.085), Vec3::new(0.0, 0.655, -0.60)) } else { (Vec3::new(0.345 * m, 0.0, 0.085), Vec3::new(0.0, 0.612, -0.59)) };
+            let turn = Quat::from_rotation_y(if motor || scoot { st * 0.3 } else { st });
+            let (grip, stem) = if motor { (Vec3::new(0.300 * m, 0.0, 0.085), Vec3::new(0.0, 0.655, -0.60)) } else if scoot { (Vec3::new(0.295 * m, 0.0, 0.085), Vec3::new(0.0, 0.680, -0.640)) } else { (Vec3::new(0.345 * m, 0.0, 0.085), Vec3::new(0.0, 0.612, -0.59)) };
             (turn * grip + stem, turn * Quat::from_rotation_z(1.35 * m) * Quat::from_rotation_x(1.35))
         };
         b.arm(k, w, q, &loose(rifle, k).map(|q| Quat::IDENTITY.slerp(q, 1.7)), Vec3::new(0.7 * m, -0.9, 0.2), Vec3::new(0.0, 0.0, 0.15));
         let foot = b.rest(SIDE[k] + FOOT).y;
-        let (p, fq) = if motor { (Vec3::new(0.205 * m, foot - 0.095, -0.12), Quat::from_rotation_y(-0.10 * m)) } else if jeep { (Vec3::new(0.13 * m, foot + 0.09, -0.50 - 0.03 * m), Quat::from_rotation_x(0.35)) } else { (Vec3::new(0.19 * m, foot - 0.16, -0.18), Quat::from_rotation_y(-0.15 * m)) };
-        b.leg(k, p, fq, 0.0, Vec3::new(if jeep { 0.25 } else if motor { 0.12 } else { 0.35 } * m, 0.5, -1.0));
+        let (p, fq) = if motor { (Vec3::new(0.205 * m, foot - 0.095, -0.12), Quat::from_rotation_y(-0.10 * m)) } else if scoot { (Vec3::new(0.105 * m, foot + 0.018, -0.34 - 0.03 * m), Quat::from_rotation_x(0.06)) } else if ebike { (Vec3::new(0.10 * m, foot - 0.030, -0.44 - 0.03 * m), Quat::from_rotation_x(0.22)) } else if jeep { (Vec3::new(0.13 * m, foot + 0.09, -0.50 - 0.03 * m), Quat::from_rotation_x(0.35)) } else { (Vec3::new(0.19 * m, foot - 0.16, -0.18), Quat::from_rotation_y(-0.15 * m)) };
+        b.leg(k, p, fq, 0.0, Vec3::new(if wheel { 0.25 } else if motor || scoot { 0.12 } else { 0.35 } * m, 0.5, -1.0));
     }
     // nakatago ang baril habang nagmamaneho
     (b.done(), Transform::from_xyz(0.0, 0.4, 0.0).with_scale(Vec3::splat(0.0001)), Vec3::ZERO)
@@ -938,6 +1009,8 @@ pub struct FpIn {
     /// Usog ng kaliwang kamay kasabay ng pump ng shotgun.
     pub slide: Vec3,
     pub free: Vec3,
+    /// Umaakyat: gaano na (0-1).
+    pub climb: Option<f32>,
 }
 pub fn first_person(rest: &Rest, hold: &Hold, rifle: &Hold, i: &FpIn) -> Joints {
     let mut b = Build::new(rest);
@@ -957,6 +1030,20 @@ pub fn first_person(rest: &Rest, hold: &Hold, rifle: &Hold, i: &FpIn) -> Joints 
         let v = w - a;
         b.p[2] += v.normalize_or_zero() * (v.length() - max).max(0.0);
     };
+    if let Some(t) = i.climb {
+        // dalawang kamay sa gilid: abot, kapit, hatak, tulak
+        for k in 0..2 {
+            let m = if k == 0 { 1.0 } else { -1.0 };
+            let t = (t - if k == 0 { 0.0 } else { 0.04 }).max(0.0);
+            let v = |x: f32, y: f32, z: f32| Vec3::new(x * m, y, z);
+            let w = keys(t, &[(0.0, v(0.24, -0.50, -0.26)), (0.16, v(0.16, -0.10, -0.46)), (0.26, v(0.17, -0.135, -0.45)), (0.52, v(0.20, -0.30, -0.36)), (0.74, v(0.25, -0.58, -0.12)), (1.0, v(0.26, -0.75, 0.0))]);
+            reach(&mut b, k, w);
+            let q = Quat::from_euler(EulerRot::YXZ, 0.30 * m, -1.15 - 0.25 * smooth(t / 0.3), 0.0);
+            let f = loose(rifle, k).map(|q| Quat::IDENTITY.slerp(q, 1.0 - 0.5 * smooth(t / 0.16)));
+            b.arm(k, w, q, &f, Vec3::new(0.8 * m, -0.7, 0.3), Vec3::new(0.0, 0.05, 0.12));
+        }
+        return b.done();
+    }
     if let Some(r) = hold.r {
         let mut w = g.transform_point(r.p);
         // kanang kamay sa bolt ng riple

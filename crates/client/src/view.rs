@@ -63,6 +63,12 @@ pub struct Feel {
     pub back: f32,
     /// Sikip sa likod: halos nasa ulo na ang camera, kaya itago ang sariling katawan.
     pub tight: bool,
+    /// Hilig ng tanaw habang nagmomotor.
+    roll: f32,
+    /// Lipat mula 3rd person papuntang spanutok: natitirang ikot para manatili sa tinututukan.
+    owe: Vec2,
+    /// Huling ibinato, habang tinatapos ang hagis.
+    thrown: Option<WeaponId>,
 }
 
 /// Ang baril ay iginuguhit na maliit at malapit sa mata para hindi tumagos sa pader; pareho lang ang itsura sa screen.
@@ -320,7 +326,14 @@ pub fn controls(
     if keys.just_pressed(KeyCode::KeyQ) {
         wish.slot = last.1;
     }
-    if keys.just_pressed(KeyCode::KeyF) {
+    // hawakan ang F sa tabi ng nakadown na kakampi
+    let mate = s.fallen();
+    if mate.is_some() && keys.pressed(KeyCode::KeyF) {
+        wish.buttons |= btn::USE | btn::CROUCH;
+        wish.buttons &= !(btn::AIM | btn::SPRINT);
+        wish.prone = false;
+    }
+    if mate.is_none() && keys.just_pressed(KeyCode::KeyF) {
         if s.me.is_some_and(|m| m.mode == Mode::Ride) {
             s.send(net::ClientMsg::Board(255));
         } else if let Some(l) = crate::soldiers::looked_at(&s, &wish) {
@@ -380,6 +393,9 @@ pub fn controls(
     }
 }
 
+fn gun_melee(w: WeaponId) -> bool {
+    w.melee() || w.throwable()
+}
 pub fn camera(
     session: Option<Res<Session>>, mut wish: ResMut<Wish>, eye: Res<Eye>, set: Res<Settings>, time: Res<Time>, mut feel: ResMut<Feel>, isla: Res<Isla>,
     mut cam: Query<(&mut Transform, &mut Projection), With<MainCam>>, mut pivot: Query<&mut Transform, (With<GunPivot>, Without<MainCam>)>, win: Query<&Window, With<PrimaryWindow>>, demo: Option<Res<crate::demo::Demo>>, mut follow: Local<(Vec3, f32)>,
@@ -406,12 +422,24 @@ pub fn camera(
     };
     // 3rd person: maliban kung nakasilip sa scope o nakatayo ang mortar
     let over = session.as_ref().and_then(|s| s.me).is_some_and(|m| {
-        let gun = m.weapon().stats();
-        set.third && (m.mode == Mode::Walk || m.mode == Mode::Ride && m.car.is_none()) && !(gun.scope && m.aim > 0.45) && !(m.weapon() == WeaponId::Mortar && m.aim > 0.3)
+        // pagtutok: unang-taong view para magamit ang spanutok ng baril
+        let sight = m.aim > 0.02 && !gun_melee(m.weapon());
+        set.third && !sight && (m.mode == Mode::Walk || m.mode == Mode::Ride && m.car.is_none())
     });
     let step = dt / 0.16;
+    if over {
+        feel.owe = Vec2::ZERO;
+    } else if feel.back >= 1.0 {
+        feel.owe = wish.shift;
+    }
     feel.back = if over { (feel.back + step).min(1.0) } else { (feel.back - step).max(0.0) };
-    wish.shift = Vec2::ZERO;
+    if feel.owe != Vec2::ZERO {
+        let pay = feel.owe * if feel.back == 0.0 { 1.0 } else { (step * 1.4).min(1.0) };
+        feel.owe -= pay;
+        wish.yaw += pay.x;
+        wish.pitch = (wish.pitch + pay.y).clamp(-1.53, 1.53);
+    }
+    wish.shift = feel.owe;
     if let Some(p) = demo.as_ref().and_then(|d| d.camera) {
         *t = p;
     } else if let Some(s) = &session {
@@ -430,7 +458,11 @@ pub fn camera(
                         t.translation = eye.pos;
                         // mortar: ang mouse ay para sa layo, kaya nakapako sa tubo ang tingin
                         let d = if m.weapon() == WeaponId::Mortar { smooth(m.aim) } else { 0.0 };
-                        t.rotation = Quat::from_euler(EulerRot::YXZ, wish.yaw + feel.punch[1] + jitter.x, (wish.pitch + feel.punch[0]) * (1.0 - d) - 0.10 * d + jitter.y, feel.jolt.z * 0.10);
+                        // nakadown: nakatagilid at humihingal
+                        let hurt = if m.down { 0.13 + 0.02 * (time.elapsed_secs() * 2.2).sin() } else { 0.0 };
+                        // pag-akyat: yumuyuko at tumatagilid ang tanaw
+                        let climb = m.vault.map_or(0.0, |v| (v.t * std::f32::consts::PI).sin());
+                        t.rotation = Quat::from_euler(EulerRot::YXZ, wish.yaw + feel.punch[1] + jitter.x, (wish.pitch + feel.punch[0]) * (1.0 - d) - 0.10 * d + jitter.y - 0.13 * climb, feel.jolt.z * 0.10 + hurt - 0.075 * climb);
                     }
                     // pasahero: sariling mata
                     Mode::Ride if m.car.is_none() => {
@@ -440,12 +472,16 @@ pub fn camera(
                     Mode::Ride => {
                         let c = m.seat.and_then(|x| s.cars.get(&x.car)).map_or(eye.pos, |c| c.now.pos);
                         let (up, off) = match m.car.map(|c| c.kind) {
+                            Some(Ride::Tank) => (3.0, Vec3::new(0.0, 0.5, 9.6)),
                             Some(Ride::Jeep) => (2.15, Vec3::new(0.0, 0.25, 8.8)),
-                            Some(Ride::Motor) => (1.35, Vec3::new(0.0, 0.15, 3.9)),
+                            Some(Ride::Motor | Ride::Scoot) => (1.35, Vec3::new(0.0, 0.15, 3.9)),
                             _ => (1.45, Vec3::new(0.0, 0.2, 5.4)),
                         };
                         let pull = m.car.map_or(0.0, |c| c.speed.abs()) * 0.035;
-                        t.rotation = look;
+                        // sumasabay nang kaunti ang tanaw sa hilig ng motor
+                        let roll = m.car.filter(|c| c.kind.bike()).map_or(0.0, |c| c.roll);
+                        feel.roll += (roll - feel.roll) * (1.0 - (-8.0 * dt).exp());
+                        t.rotation = look * Quat::from_rotation_z(feel.roll * 0.22);
                         t.translation = behind(c + Vec3::Y * up, look, off + Vec3::Z * pull);
                         zoom = 1.0 + pull * 0.12;
                     }
@@ -495,7 +531,7 @@ pub fn camera(
                         }
                     }
                     let to = from + dir * far - m.eye();
-                    if to.length() > 1.6 && !m.weapon().melee() {
+                    if over && to.length() > 1.6 && !m.weapon().melee() {
                         let yaw = (-to.x).atan2(-to.z);
                         let d = yaw - wish.yaw;
                         wish.shift = Vec2::new(d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU, (to.y / to.length()).asin() - wish.pitch);
@@ -600,7 +636,7 @@ pub fn viewmodel(
         l.intensity = if f.flash > 0.0 { 16_000.0 } else { 0.0 };
     }
     let hide = demo.as_ref().is_some_and(|d| d.camera.is_some()) || f.back > 0.35;
-    let me = session.as_ref().and_then(|s| s.me).filter(|m| !hide && (m.mode == Mode::Walk && !m.swimming() || m.mode == Mode::Ride && m.car.is_none()));
+    let me = session.as_ref().and_then(|s| s.me).filter(|m| !hide && !m.down && session.as_ref().is_none_or(|s| s.helping().is_none()) && (m.mode == Mode::Walk && !m.swimming() || m.mode == Mode::Ride && m.car.is_none()));
     let me = show.as_ref().map(|s| s.0).or(me);
     if let Some(s) = &show {
         (f.drop, f.kick, f.sprint) = (0.0, 0.0, s.0.sprint);
@@ -620,8 +656,25 @@ pub fn viewmodel(
         }
     }
     let mut shown = false;
+    if f.swing <= 0.30 {
+        f.thrown = None;
+    }
+    // umaakyat: mga kamay lang ang kita, nakakapit sa gilid
+    let climb = me.and_then(|m| m.vault).map(|v| v.t);
+    if let Some(t) = climb {
+        for (arm, mut av) in &mut arms {
+            let Some(b) = &arm.bones else { continue };
+            let female = LOOKS[arm.look as usize].1;
+            let i = FpIn { gun: Transform::IDENTITY, mag: 0.0, mag_at: Vec3::ZERO, bolt: 0.0, slide: Vec3::ZERO, free: Vec3::ZERO, climb: Some(t) };
+            b.apply(&first_person(&b.rest, &crate::rig::Hold::default(), &grips.get(female, WeaponId::Ar4), &i), &mut nodes);
+            av.set_if_neq(Visibility::Inherited);
+            shown = true;
+        }
+        f.drop = 1.0;
+    }
+    let me = me.filter(|_| climb.is_none());
     for (v, mut vis, mut t) in &mut q {
-        let Some(m) = me.filter(|m| m.weapon() == v.w) else {
+        let Some(m) = me.filter(|m| f.thrown.unwrap_or(m.weapon()) == v.w) else {
             vis.set_if_neq(Visibility::Hidden);
             continue;
         };
@@ -680,7 +733,7 @@ pub fn viewmodel(
         if v.w == WeaponId::Mortar {
             p += Vec3::new(0.0, -0.30, 0.05) * smooth(m.aim / 0.35);
         }
-        let mut i = FpIn { gun: Transform::IDENTITY, mag: 0.0, mag_at: Vec3::ZERO, bolt: 0.0, slide: Vec3::ZERO, free: Vec3::new(-0.20, -0.30, -0.26) + Vec3::new(0.0, f.bob.sin() * 0.02 * run, 0.03 * f.bob.cos() * run) };
+        let mut i = FpIn { gun: Transform::IDENTITY, mag: 0.0, mag_at: Vec3::ZERO, bolt: 0.0, slide: Vec3::ZERO, free: Vec3::new(-0.20, -0.30, -0.26) + Vec3::new(0.0, f.bob.sin() * 0.02 * run, 0.03 * f.bob.cos() * run), climb: None };
         if m.reload > 0.0 {
             let x = 1.0 - m.reload / st.reload;
             let tilt = pulse(x, 0.0, 0.18, 0.8, 1.0);
@@ -754,14 +807,24 @@ pub fn viewmodel(
                 }
             }
             WeaponId::Frag | WeaponId::Smoke | WeaponId::Molotov => {
-                let sw = if f.swing > 0.0 { pulse(1.0 - f.swing, 0.0, 0.15, 0.2, 0.8) } else { 0.0 };
-                p += Vec3::new(-0.05, 0.1, -0.25) * sw;
-                r = Quat::from_rotation_x(-0.8 * sw) * r;
+                // hugot ng pin, bwelo sa likod ng balikat, saka hagis paharap
+                let w = smooth(m.wind);
+                let s = 1.0 - f.swing;
+                let (sw, left) = if f.swing > 0.0 { (pulse(s, 0.0, 0.24, 0.36, 0.95), 1.0 - smooth(s / 0.16)) } else { (0.0, w) };
+                p += Vec3::new(0.05, 0.135, 0.15) * left + Vec3::new(-0.11, 0.13, -0.34) * sw;
+                r = Quat::from_euler(EulerRot::YXZ, 0.0, 0.75 * left - 1.15 * sw, -0.25 * left) * r;
+                let pin = pulse(m.wind, 0.0, 0.25, 0.40, 0.75);
+                let point = smooth((m.wind - 0.45) * 2.0).max(if f.swing > 0.0 { left } else { 0.0 });
+                i.free = i.free.lerp(p + Vec3::new(-0.045, 0.02, -0.02), pin).lerp(Vec3::new(-0.15, -0.115, -0.44), point);
             }
             _ => {}
         }
         *t = Transform { translation: p, rotation: r, scale: Vec3::ONE };
         i.gun = *t;
+        if v.w.throwable() && f.swing > 0.30 {
+            // nabitawan na
+            t.scale = Vec3::splat(0.0001);
+        }
         if let Ok(c) = cam.single() {
             f.muzzle_world = c.transform_point(t.transform_point(k.muzzle) * GUN_SCALE);
         }
@@ -795,7 +858,7 @@ pub fn viewmodel(
 }
 
 /// Tunog at effects ng sariling kilos.
-pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, mut feel: ResMut<Feel>, mut balas: ResMut<crate::lipad::Balas>, mut fx: Fx, mut sfx: Sfx, cam: Query<&Transform, With<MainCam>>, mut reload: Local<Vec<(f32, &'static str)>>, time: Res<Time>) {
+pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, mut feel: ResMut<Feel>, mut balas: ResMut<crate::lipad::Balas>, mut recoil: ResMut<crate::yupi::Putok>, mut fx: Fx, mut sfx: Sfx, cam: Query<&Transform, With<MainCam>>, mut reload: Local<Vec<(f32, &'static str)>>, time: Res<Time>) {
     let Some(s) = session else {
         msgs.clear();
         reload.clear();
@@ -822,6 +885,13 @@ pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session
                 let scoped = st.scope && aim > 0.85;
                 if pellet == 0 {
                     sfx.play(st.file, 0.75, None);
+                    if weapon == WeaponId::Kanyon {
+                        fx.cannon(origin, dir);
+                        recoil.0.push(origin);
+                        feel.shake = feel.shake.max(0.75);
+                        balas.fire(s.id.unwrap_or(255), weapon, origin, dir, origin, s.me.and_then(|m| m.seat).map(|x| x.car), false);
+                        continue;
+                    }
                     // bawat baril ay may sariling lakas ng talbog
                     let n = s.me.map_or(0, |m| m.shots) as f32;
                     let up = (st.recoil.0 * 0.62).min(2.6);
@@ -854,8 +924,10 @@ pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session
                 let muzzle = if scoped && feel.back < 0.5 { origin - Vec3::Y * 0.06 } else { feel.muzzle_world };
                 balas.fire(s.id.unwrap_or(255), weapon, origin, dir, muzzle, s.me.and_then(|m| m.seat).map(|x| x.car), pellet > 1);
             }
-            SimEvent::Throw { .. } => {
+            SimEvent::Windup => sfx.play("mag_out", 0.35, None),
+            SimEvent::Throw { weapon, .. } => {
                 feel.swing = 1.0;
+                feel.thrown = Some(weapon);
                 sfx.play("throw", 0.8, None);
             }
             SimEvent::DryFire => sfx.play("dry", 0.8, None),
@@ -938,7 +1010,7 @@ pub fn own_steps(session: Option<Res<Session>>, eye: Res<Eye>, time: Res<Time>, 
 /// Hangin sa pagbagsak at ugong ng eroplano: palaging tumutunog, lakas lang ang nagbabago.
 #[derive(Component)]
 pub struct Loop(pub &'static str);
-pub fn loops(session: Option<Res<Session>>, set: Res<Settings>, cam: Query<&GlobalTransform, With<MainCam>>, mut q: Query<(&Loop, &mut AudioSink)>, time: Res<Time>, mut now: Local<[f32; 4]>, kits: Res<Kits>, sky: Res<crate::panahon::Panahon>) {
+pub fn loops(session: Option<Res<Session>>, set: Res<Settings>, cam: Query<&GlobalTransform, With<MainCam>>, mut q: Query<(&Loop, &mut AudioSink)>, time: Res<Time>, mut now: Local<[f32; 5]>, kits: Res<Kits>, sky: Res<crate::panahon::Panahon>) {
     let ear = cam.single().map_or(Vec3::ZERO, |c| c.translation());
     let (mut wind, mut hum) = (0.0, 0.0);
     if let Some(s) = &session && kits.ready() {
@@ -957,10 +1029,10 @@ pub fn loops(session: Option<Res<Session>>, set: Res<Settings>, cam: Query<&Glob
     // ulan: sa labas, o tumatama sa bubong sa ibabaw
     let wet = if session.is_some() && kits.ready() && sky.now == net::Sky::Ulan { 1.0 } else { 0.0 };
     let (out, under) = if sky.roof { (0.14, 0.55) } else { (0.50, 0.0) };
-    for (n, v) in now.iter_mut().zip([wind, hum, wet * out, wet * under]) {
+    for (n, v) in now.iter_mut().zip([wind, hum, wet * out, wet * under, session.as_ref().and_then(|s| s.me).map_or(0.0, |m| m.down as i32 as f32 * 0.85)]) {
         *n += (v - *n) * k;
     }
     for (l, mut a) in &mut q {
-        a.set_volume(bevy::audio::Volume::Linear(now[["wind", "hum", "ulan", "ulan_loob"].iter().position(|n| *n == l.0).unwrap_or(0)] * set.volume));
+        a.set_volume(bevy::audio::Volume::Linear(now[["wind", "hum", "ulan", "ulan_loob", "pintig"].iter().position(|n| *n == l.0).unwrap_or(0)] * set.volume));
     }
 }

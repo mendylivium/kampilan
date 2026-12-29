@@ -120,6 +120,7 @@ impl Fx<'_, '_> {
             WeaponId::P12 | WeaponId::S38 => 0.12,
             WeaponId::Lr7 | WeaponId::K30 | WeaponId::Vk12 => 0.26,
             WeaponId::Rpg => 0.36,
+            WeaponId::Kanyon => 0.9,
             _ => 0.17,
         };
         let Some((e, _)) = self.vms.iter().find(|v| *v.1 == Visibility::Inherited) else { return };
@@ -140,6 +141,21 @@ impl Fx<'_, '_> {
     /// Guhit ng isang bala; ang lipad.rs ang nagpapagalaw.
     pub fn beam(&mut self, t: Transform) -> Entity {
         self.commands.spawn((Mesh3d(self.m.beam.clone()), MeshMaterial3d(self.m.tracer.clone()), NotShadowCaster, crate::lipad::Flying, t)).id()
+    }
+    /// Putok ng kanyon ng tanke: malaking apoy sa dulo at usok sa magkabilang gilid.
+    pub fn cannon(&mut self, at: Vec3, dir: Vec3) {
+        self.commands.spawn((Glow(2_600_000.0), PointLight { color: Color::srgb(1.0, 0.74, 0.42), intensity: 2_600_000.0, range: 34.0, ..default() }, Life { t: 0.0, max: 0.14 }, Transform::from_translation(at + dir)));
+        let b = Buga { uri: Uri::Apoy, count: 32, at, dir, speed: 17.0, spread: 0.18, size: 0.75, life: 0.17, gravity: 0.0, color: Vec4::new(18.0, 8.5, 2.6, 1.0), floor: -99.0, wide: 0.15 };
+        let side = dir.cross(Vec3::Y).normalize_or(Vec3::X);
+        if !self.gpu(&[b, Buga { uri: Uri::Usok, count: 80, speed: 10.0, spread: 0.45, size: 0.95, life: 2.6, gravity: -0.15, color: Vec4::new(0.66, 0.64, 0.60, 0.42), ..b }, Buga { uri: Uri::Kislap, count: 32, speed: 26.0, spread: 0.25, size: 0.008, life: 0.45, gravity: 5.0, color: Vec4::new(22.0, 11.0, 3.0, 1.0), ..b }]) {
+            for k in 0..6 {
+                self.puff(at + dir * 0.6 * k as f32, dir * (15.0 - 2.0 * k as f32), 0.55 + 0.2 * k as f32, 3.4, 0.11, Color::LinearRgba(LinearRgba::new(14.0, 6.5, 2.0, 0.95)));
+            }
+        }
+        for k in 0..8 {
+            let s = if k % 2 == 0 { side } else { -side };
+            self.puff(at - dir * 0.2, s * (5.0 + k as f32 * 0.7) + dir * 2.0, 0.40, 2.6, 0.9 + 0.1 * k as f32, Color::srgba(0.70, 0.68, 0.64, 0.42));
+        }
     }
     /// Buga sa likod ng rocket launcher.
     pub fn backblast(&mut self, at: Vec3, back: Vec3) {
@@ -455,11 +471,12 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
 
 #[derive(Resource)]
 pub struct Sounds(HashMap<String, Handle<AudioSource>>);
-const NAMES: [&str; 87] = [
+const NAMES: [&str; 94] = [
     "sagitsit0", "sagitsit1", "sagitsit2", "rpg", "rocket", "mortar", "mortar_karga", "sipol", "crate_lapag", "crate_bukas",
     "ar4", "rk7", "sm9", "lr7", "p12", "au5", "mg5", "dm14", "k30", "vk12", "s38", "mag_out", "mag_in", "bolt", "draw", "dry", "swing", "throw", "step_c0", "step_c1", "step_c2", "step_c3", "step_m0", "step_m1", "step_m2", "step_m3", "step_d0", "step_d1",
     "step_d2", "step_d3", "step_w0", "step_w1", "step_w2", "step_w3", "land", "hit", "headshot", "kill", "hurt", "impact0", "impact1", "impact2", "impact_m", "bounce", "boom", "ui", "start", "win", "lose", "ambient", "wind", "hum", "chute", "heal", "pick",
     "splash", "hiss", "zone", "alarm", "bounce", "preno", "makina_jeep", "makina_trike", "busina_jeep", "bomba1", "bomba2", "arangkada", "busina_trike", "ulan", "ulan_loob", "kulog0", "kulog1", "apoy", "basag", "balisong", "makina_motor", "busina_motor",
+    "makina_scoot", "busina_scoot", "makina_ebike", "busina_ebike", "pintig", "kanyon", "makina_tank",
 ];
 impl Sounds {
     pub fn get(&self, n: &str) -> Handle<AudioSource> {
@@ -472,7 +489,7 @@ pub struct Ambient;
 pub fn load_sounds(mut commands: Commands, server: Res<AssetServer>) {
     let map: HashMap<_, _> = NAMES.iter().map(|n| (n.to_string(), server.load(format!("sounds/{n}.wav")))).collect();
     commands.spawn((Ambient, AudioPlayer::new(map["ambient"].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.35))));
-    for n in ["wind", "hum", "ulan", "ulan_loob"] {
+    for n in ["wind", "hum", "ulan", "ulan_loob", "pintig"] {
         commands.spawn((crate::view::Loop(n), AudioPlayer::new(map[n].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0))));
     }
     commands.insert_resource(Sounds(map));
@@ -499,6 +516,7 @@ impl Sfx<'_, '_> {
             2 => (0.9, 26.0),
             _ if w == WeaponId::Rpg => (1.25, 60.0),
             _ if w == WeaponId::Mortar => (1.2, 70.0),
+            _ if w == WeaponId::Kanyon => (1.5, 95.0),
             _ if w.stats().bolt || w == WeaponId::Dm14 => (1.15, 55.0),
             _ if w == WeaponId::Sm9 => (0.85, 26.0),
             _ => (1.0, 40.0),

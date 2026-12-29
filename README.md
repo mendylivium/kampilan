@@ -2,7 +2,7 @@
 
 <p align="center">
   A battle royale built with Rust and Bevy, set on a Philippine island.<br>
-  <b>Windows and Linux · 40 players a match · bots · jeepneys and motorcycles · rockets and mortars · voice chat · private rooms on your own server</b>
+  <b>Windows and Linux · 40 players a match · bots · jeepneys, motorcycles and a tank · revive your squad · voice chat · private rooms on your own server</b>
 </p>
 
 <p align="center"><img src="docs/screenshots/banner.jpg" alt="Players fighting on the main street of San Pedro" width="100%"></p>
@@ -17,7 +17,10 @@
 | ![A supply crate coming down on a parachute](docs/screenshots/crate.jpg) | ![Setting up a mortar](docs/screenshots/mortar.jpg) |
 | ![Third person view, with sparks from a jeepney's side](docs/screenshots/third.jpg) | ![Faces and clothes in golden hour light](docs/screenshots/mukha.jpg) |
 | ![Driving a jeepney past puddles](docs/screenshots/jeep.jpg) | ![Two players hanging on the back of a jeepney](docs/screenshots/sabit.jpg) |
-| ![Riding a Rider 150 motorcycle](docs/screenshots/motor.jpg) | ![A tricycle with two riders](docs/screenshots/trike.jpg) |
+| ![The tank with two squad mates on its back](docs/screenshots/tanke.jpg) | ![A burnt-out jeepney and motorcycle](docs/screenshots/wasak.jpg) |
+| ![Reviving a teammate](docs/screenshots/revive.jpg) | ![Motorcycles leaning into a turn](docs/screenshots/banking.jpg) |
+| ![Two Touch 150 scooters](docs/screenshots/touch.jpg) | ![Four people in a TROPA EV](docs/screenshots/ebike.jpg) |
+| ![The Rider 150 in gold and white, black, and maroon](docs/screenshots/motor.jpg) | ![A tricycle with two riders](docs/screenshots/trike.jpg) |
 | ![Fog over the rice fields](docs/screenshots/hamog.jpg) | ![A molotov burning on a wet street in the rain](docs/screenshots/ulan.jpg) |
 | ![An abandoned sari-sari store](docs/screenshots/sarisari.jpg) | ![A road still under construction, with its project sign](docs/screenshots/gawaan.jpg) |
 | ![Lying prone](docs/screenshots/dapa.jpg) | ![Rice fields](docs/screenshots/bukid.jpg) |
@@ -32,10 +35,13 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Battle royale**: jump from the plane, find weapons, stay inside the shrinking zone, be the last one standing
 - **Solo or squads** of up to 4
 - **A 2 × 2 km island** with ten named places: towns, a pier, a school, a military camp, a resort, a mine, rice fields and a radio tower on a mountain
-- **Jeepneys, tricycles and motorcycles** you can drive or ride with your squad. There are two jeepney designs and ten liveries, each with its own name. Two people can hang on the back of a jeepney and still shoot
+- **Down and revive**: in a squad, running out of health knocks you down instead of killing you. A teammate can bring you back
+- **A tank**, found only at the military camp or dropped by plane
+- **Jeepneys, tricycles, motorcycles, a scooter and a four-wheel e-bike** you can drive or ride with your squad. There are two jeepney designs and ten liveries, each with its own name. Two people can hang on the back of a jeepney and still shoot
 - **Weather** that changes from match to match: golden hour, foggy, overcast or rain with thunder
 - **See where the shooting is**: gunfire near you shows as red marks on the map and the compass, before you get hit
-- **Vault** over railings and fences and through windows, **crouch** or **go prone**
+- **Ragdolls and wrecks**: bodies are thrown by blasts, bullets and cars, and vehicles dent where they are hit
+- **Climb** over railings and fences and through windows, **crouch** or **go prone**
 - **Auto pickup** for ammo, healing items and better armor. It never swaps the gun you are holding
 - **Proximity voice chat**: players within 45 m hear you, louder the closer they are
 - **Most buildings can be entered**, and loot is placed inside and around them
@@ -44,7 +50,7 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Recoil** that climbs and drifts differently on every gun, and that you can pull back down with the mouse
 - **RPG and mortar**, with a map to aim the mortar on
 - **Supply crates** on the ground and dropped by plane, with the best guns inside
-- **First person or third person**, switched with one key
+- **First person or third person**, switched with one key. Aiming in third person brings up the sights
 - **Rooms**: one server runs many matches at once. Make a public room, or a private one with a code for your friends
 - **Ten characters**, five women and five men, in everyday clothes or a basketball jersey
 - **Bots** that parachute, loot, heal, fight and run from the zone, so you can play alone
@@ -91,9 +97,17 @@ Sights are set for 100 m (50 m for the SM-9, 25 m for the pistols). At 300 m, an
 
 **Mortar**: stand in the open with no roof above you, then hold right click to set it up. A map opens: move the mouse to turn and to set the distance, then fire. The shell takes several seconds to land.
 
+### Down and revive
+
+In a squad, a player who runs out of health goes down. They can crawl but not shoot, and bleed out in 60 seconds. Each time they go down again, that time gets shorter: 40, 25, then 12 seconds.
+
+To help, stand next to them and hold F for 6 seconds. They get up with 30 HP. Moving or letting go cancels it. Enemies can still finish a downed player, and if everyone in the squad is down, the squad is out. When you play solo, you die right away.
+
 ### Supply crates
 
 Wooden crates are scattered around the island from the start. From about a minute into the match, a plane also drops a big one with a red parachute and red smoke. It shows on everyone's map, so expect company. Stand next to a crate and press F to open it.
+
+Sometimes the plane drops a tank instead, at most one per match.
 
 ### Vehicles
 
@@ -101,9 +115,16 @@ Wooden crates are scattered around the island from the start. From about a minut
 |---|---:|---:|---|---|
 | Jeepney | 8 + 2 hanging on the back | about 75 km/h | yes | rev the engine for black smoke; alarm while braking |
 | Tricycle | 4 | about 58 km/h | yes | smaller and quicker to turn |
-| Rider 150 | 2 | about 108 km/h | yes | the fastest, but a hard crash throws the riders off |
+| Rider 150 | 2 | about 108 km/h | yes | the fastest, but a hard crash throws the riders off; eight colors |
+| Touch 150 | 2 | about 99 km/h | yes | scooter that gets up to speed quickly; five colors |
+| TROPA EV | 4 | about 48 km/h | yes | four-wheel e-bike, almost silent |
+| Tanke Kalabaw | 1 + 3 on the back | about 45 km/h | – | cannon with a 4-second reload |
 
-Vehicles take damage from bullets, grenades and crashes. A burning one explodes after a few seconds, so get out.
+Vehicles take damage from bullets, grenades and crashes. A burning one explodes after a few seconds, so get out. Hard hits leave dents, and an exploded vehicle stays on the road as a wreck.
+
+Motorcycles lean into turns, and the faster you go, the wider they turn.
+
+**The tank** has one driver, who also fires. WASD drives, the mouse turns the turret, and Mouse 1 fires. The circle on the screen shows where the shell will land; it is red while reloading. The driver is safe from bullets, but the squad mates riding on the back are not. Bullets do nothing to the tank. It takes about three direct RPG hits to destroy it; mortars, molotovs and grenades also hurt it.
 
 ## Play
 
@@ -118,18 +139,18 @@ The in-game text is in Taglish (Tagalog and English).
 |---|---|---|---|
 | WASD | move, swim, steer in the air | 1 2 | main weapons |
 | Shift | sprint | 3 4 | pistol, bolo or balisong |
-| Space | jump, vault, leave the plane, open the parachute | 5 or G | grenade, molotov or smoke; press again to switch |
+| Space | jump, vault, leave the plane, open the parachute | 5 or G | grenade, molotov or smoke; press again to switch. Hold Mouse 1 to get ready, let go to throw |
 | Ctrl or C | crouch | 6 7 | bandage, first aid kit |
 | Z | go prone, stand up | V | hold to talk |
 | N | mute or unmute everyone's voice | E | change seats in a vehicle |
 | Mouse 1 / 2 | fire / aim | H | heal with what you have |
 | R | reload | Q / wheel | last weapon / next weapon |
-| F | pick up, open a crate, get in or out of a vehicle | X | drop the weapon |
+| F | pick up, open a crate, get in or out of a vehicle; hold to revive a teammate | X | drop the weapon |
 | M | map | T | chat |
 | Tab | player list | Esc | menu |
 | B | first person or third person | P | start the match now (the room's host) |
 
-Driving: WASD to steer, Space to brake, Mouse 1 for the horn, Mouse 2 to rev the jeepney.
+Driving: WASD to steer, Space to brake, Mouse 1 for the horn (the cannon in the tank), Mouse 2 to rev the jeepney.
 
 To hang on the back of a jeepney, walk up to its rear step while someone is driving and press F.
 
@@ -166,6 +187,8 @@ Under **Settings > Mga epekto** (effects) you can switch each of these on or off
 
 The ones marked * are the heaviest. Turn those off first if the game is slow.
 
+If the picture flickers, switch the effects off one at a time to find the cause, and please open an issue with your GPU model and the name of the effect.
+
 If it is still slow on Low, reduce **Render scale** in Settings. The 3D view renders at a lower resolution while the text stays sharp.
 
 ## Build from source
@@ -187,7 +210,7 @@ To build the `.exe` from Linux, run `tools/build_windows.sh` (requires `mingw-w6
 
 ### Releases
 
-On GitHub, open **Actions > Release > Run workflow** and press the green button. It uses the version in `Cargo.toml` unless you type another one. Pushing a tag such as `v0.3.0` does the same. [`release.yml`](.github/workflows/release.yml) builds the Windows and Linux versions, plus a small Linux server archive, and puts them straight on the Releases page. It keeps no Actions artifacts or caches. Tick **Check only** to build and test without making a release.
+On GitHub, open **Actions > Release > Run workflow** and press the green button. It uses the version in `Cargo.toml` unless you type another one. Pushing a tag such as `v0.3.1` does the same. [`release.yml`](.github/workflows/release.yml) builds the Windows and Linux versions, plus a small Linux server archive, and puts them straight on the Releases page. It keeps no Actions artifacts or caches. Tick **Check only** to build and test without making a release.
 
 ## Host a server
 
@@ -295,10 +318,9 @@ cargo run --release -p client -- --nettest-ride    # a driver and a passenger in
 
 ## Not done yet
 
-- Reviving teammates
 - Bots do not drive
 - macOS and Android
-- FPS measurements on different GPUs. The new effects have only been checked with a software renderer
+- FPS measurements on different GPUs. The effects have only been checked with a software renderer
 - Voice chat tested with a real microphone
 
 ## Credits

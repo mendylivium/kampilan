@@ -163,7 +163,7 @@ impl World {
             w.plants.push(Plant { kind, pos, scale, yaw: c[6] as f32 / 255.0 * std::f32::consts::TAU });
         }
         w.pois = raw.pois.into_iter().map(|(n, x, y, z)| (n, Vec3::new(x, y, z))).collect();
-        w.cars = raw.cars.into_iter().map(|(k, x, z, yaw)| (match k { 0 => crate::Ride::Jeep, 1 => crate::Ride::Trike, _ => crate::Ride::Motor }, Vec3::new(x, w.height(x, z), z), yaw)).collect();
+        w.cars = raw.cars.into_iter().map(|(k, x, z, yaw)| (match k { 0 => crate::Ride::Jeep, 1 => crate::Ride::Trike, 2 => crate::Ride::Motor, 3 => crate::Ride::Scoot, 4 => crate::Ride::Ebike, _ => crate::Ride::Tank }, Vec3::new(x, w.height(x, z), z), yaw)).collect();
         for (i, b) in w.boxes.iter().enumerate() {
             let (a, c) = (gi(b.min.x), gi(b.max.x));
             for gz in gi(b.min.z)..=gi(b.max.z) {
@@ -410,4 +410,60 @@ pub fn move_axis(w: &World, min: &mut Vec3, max: &mut Vec3, axis: usize, delta: 
     min[axis] += d;
     max[axis] += d;
     hit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{RADIUS, STAND_H, STEP_UP};
+    /// Lakarin ang bawat gusali mula sa labas nang hindi tumatalon: mararating ba ang bawat gamit at bawat palapag?
+    #[test]
+    fn every_room_can_be_walked_into() {
+        let raw: RawIsla = serde_json::from_str(JSON).unwrap();
+        let mut names: Vec<_> = raw.prefabs.keys().cloned().collect();
+        names.sort();
+        let mut bad = vec![];
+        for n in names {
+            let d = &raw.prefabs[&n];
+            if d.loot.is_empty() {
+                continue;
+            }
+            let bx: Vec<(Vec3, Vec3)> = d.boxes.iter().map(|b| (Vec3::new(b.0, b.1, b.2), Vec3::new(b.3, b.4, b.5))).collect();
+            let (lo, hi) = bx.iter().fold((Vec3::MAX, Vec3::MIN), |a, b| (a.0.min(b.0), a.1.max(b.1)));
+            const S: f32 = 0.10;
+            let r = RADIUS - 0.03;
+            let clear = |x: f32, z: f32, y: f32| !bx.iter().any(|b| b.0.x < x + r && b.1.x > x - r && b.0.z < z + r && b.1.z > z - r && b.0.y < y + STAND_H && b.1.y > y + 0.03);
+            // pinakamataas na tutuntungan na abot ng hakbang
+            let floor = |x: f32, z: f32, y: f32| bx.iter().filter(|b| b.0.x < x + r && b.1.x > x - r && b.0.z < z + r && b.1.z > z - r && b.1.y <= y + STEP_UP).map(|b| b.1.y).fold(0.0f32, f32::max);
+            let (x0, z0) = (lo.x - 1.5, lo.z - 1.5);
+            let (nx, nz) = (((hi.x - lo.x + 3.0) / S) as i32, ((hi.z - lo.z + 3.0) / S) as i32);
+            let mut seen = std::collections::HashSet::new();
+            let mut todo = vec![(0i32, 0i32, 0.0f32)];
+            seen.insert((0, 0, 0));
+            while let Some((i, k, y)) = todo.pop() {
+                for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let (i, k) = (i + a, k + b);
+                    if i < 0 || k < 0 || i >= nx || k >= nz {
+                        continue;
+                    }
+                    let (x, z) = (x0 + i as f32 * S, z0 + k as f32 * S);
+                    let f = floor(x, z, y);
+                    if y - f > 0.7 || !clear(x, z, f) || !seen.insert((i, k, (f * 20.0) as i32)) {
+                        continue;
+                    }
+                    todo.push((i, k, f));
+                }
+            }
+            for l in &d.loot {
+                let ok = seen.iter().any(|(i, k, y)| { let p = Vec3::new(x0 + *i as f32 * S, *y as f32 / 20.0, z0 + *k as f32 * S); (p.x - l[0]).hypot(p.z - l[2]) < 0.9 && (p.y - l[1]).abs() < 1.1 });
+                // mga bubong at entabladong inaakyat o binabagsakan talaga
+                let climb = matches!((n.as_str(), l[1] > 0.9), ("court" | "gasolinahan" | "pantalan" | "radyo", true));
+                if !ok && !climb {
+                    bad.push(format!("{n} {l:?}"));
+                }
+            }
+        }
+        println!("hindi mararating nang naglalakad: {bad:#?}");
+        assert!(bad.is_empty(), "{bad:?}");
+    }
 }

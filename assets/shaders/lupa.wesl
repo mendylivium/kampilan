@@ -117,9 +117,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let sy = select(vec2(dy.x, -dh.y), vec2(dy.y, -dh.y), a.x > a.z);
         q = add(q, 3, rock, side, 5.5, sx, sy, vec3(1.0, 0.97, 0.92), 1.4);
     }
-    var c = q.c / q.w;
-    var rough = q.r / q.w;
-    let tn = q.n / q.w * mix(1.0, 0.35, smoothstep(40.0, 220.0, dist));
+    var c = q.c / max(q.w, 0.0001);
+    var rough = q.r / max(q.w, 0.0001);
+    let tn = q.n / max(q.w, 0.0001) * mix(1.0, 0.35, smoothstep(40.0, 220.0, dist));
     // basang buhangin sa gilid ng tubig
     let wet = 1.0 - smoothstep(0.25, 0.75, h + (n1 - 0.5) * 0.25);
     c *= 1.0 - 0.45 * wet;
@@ -152,8 +152,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // kunin ang baligtad na mundo; malumanay na alon, at talsik kapag umuulan
         let t = globals.time;
         let rip = vec2(noise(p * 5.0 + t * 0.7) - 0.5, noise(p * 5.0 - t * 0.6 + 17.0) - 0.5) * 0.010 + vec2(noise(p * 26.0 + t * 7.0) - 0.5, noise(p * 26.0 - t * 6.0) - 0.5) * 0.045 * glass.z;
-        let clip = mirror * vec4(p.x, glass.y, p.y, 1.0);
-        let m_uv = clip.xy / max(clip.w, 0.001) * vec2(0.5, -0.5) + 0.5 + rip;
+        // ang nasa ibabaw ng tubig ay pareho ang pwesto sa salamin at sa mata, baligtad lang ang kaliwa at kanan
+        let clip = view.clip_from_world * vec4(p.x, glass.y, p.y, 1.0);
+        let m_uv = clip.xy / max(clip.w, 0.001) * vec2(-0.5, -0.5) + 0.5 + rip;
         let seen = textureSampleLevel(mirror_t, mirror_s, clamp(m_uv, vec2(0.002), vec2(0.998)), 0.0).rgb;
         let V = normalize(view.world_position - in.world_position.xyz);
         let f = 0.04 + 0.96 * pow(1.0 - clamp(V.y, 0.0, 1.0), 4.0);

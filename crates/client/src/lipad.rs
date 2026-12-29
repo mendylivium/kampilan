@@ -170,6 +170,9 @@ pub fn fly(
             if let Ok(mut k) = sinks.get_mut(e) {
                 k.set_volume(Volume::Linear(set.volume * 1.1 / (1.0 + (far / 16.0).powf(1.6))));
             }
+            if w == WeaponId::Kanyon && far < 500.0 {
+                fx.soot(at, Vec3::ZERO, 0.10, 0.5, 0.35, Color::srgba(0.75, 0.74, 0.72, 0.35));
+            }
             if w == WeaponId::Rpg && far < 420.0 {
                 // apoy sa buntot at mahabang usok
                 let tail = at - dir * 0.55;

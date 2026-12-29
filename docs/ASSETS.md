@@ -52,7 +52,8 @@ python3 tools/audio/bala.py              # bullets passing by, rocket, mortar, c
 
 ```sh
 python3 tools/sasakyan/pinta.py          # paint and lettering of every vehicle (needs the fonts in docs/CREDITS.md)
-python3 tools/sasakyan/hugis.py          # both jeepney designs, tricycle and Rider 150
+python3 tools/sasakyan/hugis.py          # every vehicle
+python3 tools/sasakyan/sunog.py          # burnt metal for wrecks
 python3 tools/isla/trapal.py             # road project sign and gravel
 python3 tools/isla/tinda.py              # signs of the abandoned sari-sari stores
 python3 tools/isla/korte.py              # emblem in the middle of the basketball court
@@ -61,7 +62,7 @@ python3 tools/audio/panahon.py           # rain, thunder, fire, breaking bottle,
 python3 tools/audio/muffler.py           # jeepney engine and brake alarm, from recordings
 ```
 
-- The names, colors and art of every vehicle are in `JEEPS`, `JEEPBS`, `TRIKES` and `MOTORS` at the top of `pinta.py`. If you add one, raise `paints` in `crates/shared/src/ride.rs` and the counts in `assets.rs`.
+- The names, colors and art of every vehicle are in `JEEPS`, `JEEPBS`, `TRIKES`, `MOTORS`, `SCOOTS`, `EBIKES` and `TANKS` at the top of `pinta.py`. If you add one, raise `paints` in `crates/shared/src/ride.rs` and the counts in `assets.rs`.
 - The name and number on the jerseys are `APELYIDO` and `NUMERO` in `tools/blender/people.py`.
 - `muffler.py` cuts, cleans and loops two recordings. They are not in the repo. Put your own at `tools/audio/tala/muffler.mp3` and `tools/audio/tala/preno.mp3`, then adjust the times in the script.
 - Seats, wheels, speed and collision are in `crates/shared/src/ride.rs`. Keep them in step with `hugis.py`.

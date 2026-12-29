@@ -22,6 +22,8 @@ pub enum WeaponId {
     Molotov,
     Rpg,
     Mortar,
+    /// Kanyon ng tanke; hindi nabibitbit kaya wala sa `ALL`.
+    Kanyon,
 }
 
 pub struct Weapon {
@@ -156,6 +158,12 @@ impl WeaponId {
                 Weapon {
                     name: "RPG", file: "rpg", ammo: Some(Ammo::Rocket), auto: false, damage: 150.0, head_mult: 1.0, rpm: 60.0, mag: 1, reload: 3.4, draw: 0.9, spread: [2.4, 2.6, 0.0, 0.0], aim_spread_mult: 0.12, recoil: (3.2, 0.8),
                     aim_fov: 0.62, move_mult: 0.90, range: 700.0, speed: 38.0, drag: 0.0, gravity: 3.2, zero: 0.0, blast: Some((6.6, 150.0, 2700.0)), desc: "Rocket, pambasag ng sasakyan", ..BASE
+                }
+            },
+            Self::Kanyon => &const {
+                Weapon {
+                    name: "KANYON", file: "kanyon", ammo: None, auto: false, damage: 170.0, head_mult: 1.0, rpm: 14.0, mag: 1, reload: 4.2, draw: 0.5, spread: [0.0; 4], recoil: (0.0, 0.0),
+                    aim_fov: 1.0, move_mult: 1.0, range: 1400.0, speed: 210.0, drag: 0.0, gravity: 9.8, zero: 0.0, blast: Some((7.4, 170.0, 1500.0)), desc: "", ..BASE
                 }
             },
             Self::Mortar => &const {

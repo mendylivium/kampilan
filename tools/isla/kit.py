@@ -37,6 +37,7 @@ class Kit:
     # ---- mga piyesa ----
     def wall(s, ax, a0, a1, at, y0, y1, t=.15, holes=(), out=1, mo="paint", co=(1, 1, 1), mi="wallin", ci=(1, 1, 1), k=None, low=True):
         """Pader sa kahabaan ng ax ('x' o 'z') na may mga butas (u0, u1, v0, v1). out = panig ng labas (+1/-1), 0 = loob ang dalawa"""
+        s.butas = getattr(s, "butas", []) + [(ax, at, *h) for h in holes if h[3] - h[2] > 1.9]
         us = sorted({a0, a1, *[h[0] for h in holes], *[h[1] for h in holes]}); h0, h1 = at - t / 2, at + t / 2; A = (mo if out > 0 else mi, co if out > 0 else ci); B_ = (mo if out < 0 else mi, co if out < 0 else ci)
         def bx(u0, u1, v0, v1):
             if u1 - u0 < 1e-3 or v1 - v0 < 1e-3: return
@@ -100,7 +101,7 @@ class Kit:
     def stairs(s, x0, z0, dx, dz, w, n, rise, run, y=0., m="concrete", solid=True):
         """Hagdan: simula (x0, z0) = gitna ng paanan, direksyon (dx, dz)"""
         for i in range(n):
-            a, b = i * run, (i + 1) * run; px, pz = -dz * w / 2, dx * w / 2; c0 = (x0 + dx * a + px, z0 + dz * a + pz); c1 = (x0 + dx * b - px, z0 + dz * b - pz); yb = y if solid else y + rise * (i + 1) - .10; s.solid(c0[0], yb if not solid else max(y, y + rise * (i - 1)), c0[1], c1[0], y + rise * (i + 1), c1[1], m, low=False)
+            a, b = i * run, (i + 1) * run; px, pz = -dz * w / 2, dx * w / 2; c0 = (x0 + dx * a + px, z0 + dz * a + pz); c1 = (x0 + dx * b - px, z0 + dz * b - pz); yb = y if solid else y + rise * (i + 1) - (rise + .12 if m == "concrete" else .10); s.solid(c0[0], yb if not solid else max(y, y + rise * (i - 1)), c0[1], c1[0], y + rise * (i + 1), c1[1], m, low=False)
     def rail_(s, p, q, y, h=.95, m="metal", c=(.5, .5, .5), step=.14):
         p, q = Vector((p[0], y, p[1])), Vector((q[0], y, q[1])); n = max(1, int((q - p).length / step)); U = Vector((0, h, 0)); s.cyl(p + U, q + U, .025, m, c, 5)
         for i in range(n + 1): a = p.lerp(q, i / n); s.cyl(a, a + U, .010 if i % 6 else .022, m, c, 4)
@@ -148,6 +149,14 @@ def pack(quads, props, res):
     for j, o in enumerate(props):   # maliit na bola sa ibabaw ng gamit ang susukat ng liwanag nito
         x, y, _, _ = at[("p", j)]; c = ((x + 2) / res, (y + 2) / res); me = o.data; l = me.uv_layers.new(name="LM"); l.data.foreach_set("uv", c * len(l.data)); V_ = [v.co for v in me.vertices]; lo_, hi_ = [min(v[i] for v in V_) for i in range(3)], [max(v[i] for v in V_) for i in range(3)]
         q = bpy.data.meshes.new("probe"); z = hi_[2] + .06; cx, cy = (lo_[0] + hi_[0]) / 2, (lo_[1] + hi_[1]) / 2; r = .05; q.from_pydata([(cx - r, cy - r, z - r * .7), (cx + r, cy - r, z - r * .7), (cx + r, cy + r, z + r * .7), (cx - r, cy + r, z + r * .7)], [], [(0, 1, 2, 3)]); q.uv_layers.new(name="UVMap"); l = q.uv_layers.new(name="LM"); [setattr(l.data[i], "uv", ((x + a) / res, (y + b) / res)) for i, (a, b) in enumerate(((.5, .5), (3.5, .5), (3.5, 3.5), (.5, 3.5)))]; q.materials.append(mat("_probe")); ca = q.color_attributes.new("Color", "FLOAT_COLOR", "POINT"); ca.data.foreach_set("color", [1.] * 16); e = bpy.data.objects.new("probe", q); bpy.context.scene.collection.objects.link(e); quads.append(e)
+def harang(k):
+    """Mga bagay na nakaharang sa gitna ng bawat pinto (hitsura, hindi lang bangga)"""
+    for ax, at, u0, u1, v0, v1 in getattr(k, "butas", []):
+        n = {}
+        for P, _, m, _, _ in k.q:
+            Q = [((p.x if ax == "x" else p.z), p.y, (p.z if ax == "x" else p.x) - at) for p in P]; lo = [min(q[i] for q in Q) for i in range(3)]; hi = [max(q[i] for q in Q) for i in range(3)]
+            if lo[0] < u1 - .28 and hi[0] > u0 + .28 and lo[1] < v0 + 1.7 and hi[1] > v0 + .25 and lo[2] < .35 and hi[2] > -.35: n[m] = n.get(m, 0) + 1
+        if n: print("  HARANG", k.name, ax, round(at, 2), "pinto", round(u0, 2), round(u1, 2), "sa taas", round(v0, 2), n)
 def finish(k, res=512, spp=48):
     """Pagsamahin, gawan ng lightmap UV, ihurno ang liwanag ng langit, i-export (lod0 at lod1)."""
     obs = k.meshes(k.q, "a"); low = k.meshes([q for q in k.q if q[4]], "b"); [setattr(o, "hide_render", True) for o in low]   # kung kita ang lod1 habang nagbe-bake, maitim ang mga pader

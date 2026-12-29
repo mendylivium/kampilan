@@ -25,3 +25,19 @@ for at, f, g in ((.0, 3400, .7), (.10, 4300, .5), (.17, 3900, .8), (.27, 4700, .
 out("balisong", x + np.pad(bp(nz(.4), 900, 5000) * np.sin(np.pi * T(.4) / .4) ** 2 * .12, (0, len(x) - int(.4 * SR))), .55)
 makina("makina_motor", 32, 1, 128, [(330, 70, .55), (880, 130, .28), (1650, 210, .12)], .42)   # 150cc, mas pino kaysa sa tricycle
 out("busina_motor", bp(horn((520, 655), 1.1), 420, 6000), .55)
+# scooter: tuloy-tuloy na ugong ng CVT; ebike: huni ng motor na de-kuryente at gulong; pintig ng puso kapag nakadown
+makina("makina_scoot", 40, 1, 128, [(260, 80, .50), (720, 150, .30), (1450, 260, .16)], .36)
+out("busina_scoot", bp(horn((430, 540), .9), 380, 5200), .50); out("busina_ebike", bp(horn((760, 762), .7), 600, 6500), .40)
+L = 2.6; q = T(L); e = sum(g * np.sin(2 * np.pi * f * q + .35 * np.sin(2 * np.pi * 5 * q)) for f, g in ((310, .34), (620, .20), (930, .30), (1860, .10), (2790, .05))) + lp(nz(L), 320) * 1.0 + bp(nz(L), 400, 1500) * .06; out("makina_ebike", paikot(e), .42)
+q = T(1.72); h = np.zeros(len(q))
+for at, f, g in ((.05, 54, 1.), (.30, 66, .62), (.91, 54, 1.), (1.16, 66, .62)): p = T(.26); i = int(at * SR); h[i:i + len(p)] += np.sin(2 * np.pi * (f * p - 30 * p * p)) * np.exp(-p * 17) * np.minimum(1, p * 160) * g
+out("pintig", h + bp(nz(1.72), 200, 900) * .012 * (1 + np.sin(2 * np.pi * q / 1.72)), .8)
+# tanke: malalim na diesel at kalansing ng uod; kanyon: matalas na putok, mababang dagundong, at alingawngaw
+N_ = rng; makina("makina_tank", 22, 6, 46, [(92, 30, .75), (210, 60, .40), (520, 120, .18)], .55)
+from scipy.io import wavfile as _w; _r, x = _w.read(f"{OUT}/makina_tank.wav"); x = x / 32768.; q = np.arange(len(x)) / SR; per = len(x) // 16; k = np.zeros(len(x))
+for i in range(16): p = T(.07); c_ = (np.sin(2 * np.pi * 1350 * p) + .7 * np.sin(2 * np.pi * 2130 * p) + .5 * np.sin(2 * np.pi * 3170 * p)) * np.exp(-p * 75) * (.6 + .4 * (i % 2)); k[i * per:i * per + len(c_)] += c_[:len(x) - i * per]
+out("makina_tank", x + k * .16, .85)
+d = 3.6; q = T(d); x = hp(nz(d), 900) * np.exp(-q * 34) * 1.1 + bp(nz(d), 90, 900) * np.exp(-q * 9) * 1.5 + np.sin(2 * np.pi * (62 * q - 9 * q * q)) * np.exp(-q * 4.2) * 1.6 + lp(nz(d), 130, 3) * 5 * np.interp(q, [0, .03, .5, 1.4, 3.6], [0, 1, .5, .18, 0])
+e = np.zeros(len(x)); 
+for at, g in ((.34, .20), (.61, .13), (.98, .08)): i = int(at * SR); e[i:] += lp(x, 900)[:-i] * g
+out("kanyon", np.tanh((x + e) * 1.5), .97)

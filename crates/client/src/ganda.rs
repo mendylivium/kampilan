@@ -71,6 +71,25 @@ fn kulay(s: Sky) -> Kulay {
     }
 }
 
+// ---------------------------------------------------------------- bantay sa sirang pixel
+
+/// Bago ang motion blur at bloom: isang NaN o walang hanggang pixel lang ay ikakalat ng bloom sa buong screen,
+/// kaya kumukurap ito. Dito pinapalitan ang mga ganoong pixel.
+#[derive(Component, ExtractComponent, ShaderType, Clone, Copy, Default)]
+#[extract_app(bevy::render::RenderApp)]
+pub struct Linis {
+    /// x = pinakamataas na liwanag, y = 1 para ipakita ang mga sira (test)
+    k: Vec4,
+}
+impl FullscreenMaterial for Linis {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/linis.wesl".into()
+    }
+    fn schedule_configs(system: ScheduleConfigs<BoxedSystem>) -> ScheduleConfigs<BoxedSystem> {
+        system.in_set(Core3dSystems::EarlyPostProcess)
+    }
+}
+
 // ---------------------------------------------------------------- GPU particles
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
@@ -203,7 +222,7 @@ pub struct GandaPlugin;
 impl Plugin for GandaPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(bevy::render::error_handler::RenderErrorHandler(refused));
-        app.add_plugins((MaterialPlugin::<BalatMat>::default(), MaterialPlugin::<ButilMat>::default(), FullscreenMaterialPlugin::<Kulay>::default()))
+        app.add_plugins((MaterialPlugin::<BalatMat>::default(), MaterialPlugin::<ButilMat>::default(), FullscreenMaterialPlugin::<Kulay>::default(), FullscreenMaterialPlugin::<Linis>::default()))
             .add_systems(Startup, begin.after(crate::assets::load))
             .add_systems(Update, (apply, grade, dust))
             .add_systems(PostUpdate, mirror.after(crate::demo::photo).before(TransformSystems::Propagate));
@@ -282,6 +301,11 @@ fn apply(mut commands: Commands, s: Res<Settings>, cams: Query<Entity, With<Main
         } else {
             c.remove::<VolumetricFog>();
         }
+        if f.bloom || f.blur {
+            c.insert(Linis { k: Vec4::new(48.0, crate::knob("SIRA", 0.0), 0.0, 0.0) });
+        } else {
+            c.remove::<Linis>();
+        }
         if !f.grade {
             c.remove::<Kulay>();
         }
@@ -311,11 +335,13 @@ fn grade(mut commands: Commands, s: Res<Settings>, p: Res<Panahon>, time: Res<Ti
     for (mut f, mut t, mut v) in &mut fog {
         // sinag ng araw sa hangin: pinakamalinaw sa golden hour at sa hamog
         let (dense, tint) = match p.now {
-            Sky::Araw => (0.010, Color::linear_rgb(1.0, 0.72, 0.42)),
-            Sky::Hamog => (0.012, Color::linear_rgb(1.0, 0.86, 0.66)),
+            Sky::Araw => (0.008, Color::linear_rgb(1.0, 0.72, 0.42)),
+            Sky::Hamog => (0.006, Color::linear_rgb(1.0, 0.86, 0.66)),
             _ => (0.0, Color::WHITE),
         };
-        let on = s.fx.volume && dense > 0.0 && at.y < 90.0;
+        // unti-unting nawawala paakyat, para walang biglang lipat habang bumabagsak
+        let dense = dense * (1.0 - ((at.y - 34.0) / 50.0).clamp(0.0, 1.0));
+        let on = s.fx.volume && dense > 0.0;
         v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
         if !on {
             // binabasa pa rin ng Bevy ang nakatagong FogVolume, kaya gawin itong halos wala
@@ -342,7 +368,7 @@ fn dust(s: Res<Settings>, p: Res<Panahon>, sun: Query<&Transform, With<Sun>>, mu
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn mirror(
     s: Res<Settings>, isla: Res<Isla>, mut m: ResMut<Salamin>, mut images: ResMut<Assets<Image>>, main: Query<(&Transform, &Projection, &Camera, Option<&Skybox>, Option<&DistanceFog>, Option<&EnvironmentMapLight>), (With<MainCam>, Without<SalaminCam>)>,
-    mut cam: Query<(Entity, &mut Transform, &mut Projection, &mut Camera), With<SalaminCam>>, mut lupa: ResMut<Assets<LupaMat>>, mut dagat: ResMut<Assets<DagatMat>>, mut commands: Commands, p: Res<Panahon>, mut was: Local<bool>,
+    mut cam: Query<(Entity, &mut Transform, &mut Projection, &mut Camera), With<SalaminCam>>, mut lupa: ResMut<Assets<LupaMat>>, mut dagat: ResMut<Assets<DagatMat>>, mut commands: Commands, p: Res<Panahon>, mut was: Local<bool>, mut sent: Local<Option<(Vec4, UVec2)>>,
 ) {
     let (Ok((t, pr, c, sky, fog, env)), Ok((e, mut rt, mut rp, mut rc))) = (main.single(), cam.single_mut()) else { return };
     let on = s.fx.reflect && c.is_active && t.translation.y < 60.0;
@@ -364,6 +390,7 @@ fn mirror(
             set(&mut lupa, &mut dagat, Mat4::IDENTITY, Vec4::ZERO, &m.image);
         }
         *was = false;
+        *sent = None;
         return;
     }
     *was = true;
@@ -379,8 +406,11 @@ fn mirror(
     let w = &isla.0;
     let h = |d: f32| { let q = t.translation + f * d; w.height(q.x, q.z) };
     let sea = [6.0, 14.0, 26.0, 45.0].into_iter().any(|d| h(d) < -0.15);
+    // hakbang-hakbang ang taas: ang pagbabago ng materyales sa bawat frame ay puwedeng magpakurap sa ibang GPU
     let want = if sea { 0.0 } else { h(7.0).min(t.translation.y - 0.4) };
-    m.plane = if (want - m.plane).abs() > 0.6 { want } else { m.plane + (want - m.plane) * 0.12 };
+    if (want - m.plane).abs() > 0.07 || sea {
+        m.plane = if sea { 0.0 } else { (want * 12.0).round() / 12.0 };
+    }
     let y = m.plane;
     if t.translation.y < y + 0.15 {
         return;
@@ -393,8 +423,11 @@ fn mirror(
         // sa sanaw, malalapit lang ang nakikita: mas magaan
         (b.fov, b.aspect_ratio, b.far) = (a.fov, a.aspect_ratio, if sea { 2500.0 } else { 320.0 });
     }
-    let vp = rp.get_clip_from_view() * rt.to_matrix().inverse();
-    set(&mut lupa, &mut dagat, vp, Vec4::new(1.0, y, if p.now == Sky::Ulan { 1.0 } else { 0.0 }, 0.0), &m.image);
+    let k = Vec4::new(1.0, y, if p.now == Sky::Ulan { 1.0 } else { 0.0 }, 0.0);
+    if *sent != Some((k, size)) {
+        *sent = Some((k, size));
+        set(&mut lupa, &mut dagat, Mat4::IDENTITY, k, &m.image);
+    }
     let mut ec = commands.entity(e);
     if let Some(x) = sky { ec.insert(x.clone()); }
     if let Some(x) = fog { ec.insert(x.clone()); }

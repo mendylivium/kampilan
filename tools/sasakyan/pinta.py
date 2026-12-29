@@ -3,6 +3,7 @@
 Dito palitan ang mga nakasulat. Ang mga sukat (metro) ay kapareho ng sa hugis.py.
 Mga font: Lobster, Bungee, Alfa Slab One, Rye (lahat OFL) mula sa Google Fonts.
 """
+import random
 import math, os, sys
 import cairocffi as C
 import cv2
@@ -34,15 +35,40 @@ TRIKES = [
     dict(a="Inday", b="GANDA", pam="MERCADO FAMILY", no="056", hayop="isda", guhit=3, k=ROSAS), dict(a="Mang", b="KANOR", pam="SALVADOR FAMILY", no="231", hayop="tandang", guhit=1, k=KAHEL), dict(a="Aling", b="NENA", pam="TOLENTINO FAMILY", no="077", hayop="tupa", guhit=0, k=DAGAT),
 ]
 PULANGMAGS, ITIMMAGS, GINTOMAGS = (.72, .02, .03), (.035, .035, .04), (.70, .46, .12)
-MOTORS = [dict(no=n, k=(m, d, hi, (.02, .02, .03)), rim=r) for n, m, d, hi, r in (("KMP 100", (.44, .02, .06), (.045, .045, .05), (.70, .70, .72), ITIMMAGS), ("KMP 237", (.030, .030, .035), (.66, .03, .04), (.95, .95, .92), PULANGMAGS), ("KMP 374", (.03, .10, .46), (.04, .04, .05), (.95, .95, .92), ITIMMAGS), ("KMP 511", (.88, .88, .86), (.62, .04, .05), (.08, .08, .10), PULANGMAGS), ("KMP 648", (.035, .035, .04), (.60, .42, .10), (.92, .80, .45), GINTOMAGS))]
+PILAKMAGS, TANSOMAGS, PUTIMAGS = (.42, .42, .44), (.62, .27, .045), (.80, .80, .80)
+# m = kaha, d = pangalawang kulay, hi = mga letra; ulo, ibaba, buntot at guhit = sariling kulay ng bahaging iyon kung mayroon
+MOTORS = [dict(no=n, k=(m, d, hi, (.02, .02, .03)), rim=r_, **x) for n, m, d, hi, r_, x in (
+    ("KMP 100", (.44, .02, .06), (.045, .045, .05), (.70, .70, .72), ITIMMAGS, {}), ("KMP 237", (.030, .030, .035), (.66, .03, .04), (.95, .95, .92), PULANGMAGS, {}), ("KMP 374", (.03, .10, .46), (.04, .04, .05), (.95, .95, .92), ITIMMAGS, {}),
+    ("KMP 511", (.88, .88, .86), (.62, .04, .05), (.08, .08, .10), PULANGMAGS, {}), ("KMP 648", (.035, .035, .04), (.60, .42, .10), (.92, .80, .45), GINTOMAGS, {}),
+    ("KMP 725", (.86, .84, .77), (.03, .03, .035), (.96, .95, .90), TANSOMAGS, dict(ulo=(.028, .028, .032), ibaba=(.20, .20, .22), buntot=(.028, .028, .032), guhit=(.72, .33, .06), visor=(.86, .84, .77))),   # ginto at puti
+    ("KMP 803", (.016, .016, .019), (.055, .055, .060), (.62, .62, .64), ITIMMAGS, dict(guhit=(.13, .13, .14))),   # itim
+    ("KMP 916", (.205, .012, .040), (.035, .032, .034), (.90, .88, .86), PILAKMAGS, dict(ulo=(.205, .012, .040), buntot=(.205, .012, .040), guhit=(.035, .032, .034))))]   # maroon
+TANKS = [dict(no="K-07", k=((.205, .225, .115), (.030, .034, .026), (.80, .80, .72), (.03, .03, .035)), kam=((.205, .225, .115), (.095, .125, .060), (.285, .220, .125), (.042, .048, .036)), rim=(.17, .19, .10), d2=(.80, .62, .10)),
+         dict(no="K-21", k=((.36, .28, .17), (.06, .055, .045), (.10, .09, .07), (.03, .03, .035)), kam=((.36, .28, .17), (.24, .17, .095), (.44, .37, .25), (.12, .10, .070)), rim=(.30, .235, .145), d2=(.62, .10, .06))]
+SCOOTS = [dict(no=n, k=(m, d, hi, (.02, .02, .03)), rim=r_, d2=d2) for n, m, d, hi, r_, d2 in (
+    ("KMP 150", (.030, .030, .033), (.055, .055, .060), (.60, .60, .62), ITIMMAGS, (.62, .03, .04)), ("KMP 268", (.040, .058, .078), (.022, .024, .028), (.74, .77, .80), ITIMMAGS, (.62, .03, .04)), ("KMP 339", (.86, .87, .88), (.030, .030, .034), (.05, .05, .06), ITIMMAGS, (.62, .03, .04)),
+    ("KMP 471", (.50, .018, .028), (.030, .028, .030), (.93, .92, .90), ITIMMAGS, (.95, .95, .93)), ("KMP 582", (.022, .10, .34), (.028, .030, .036), (.90, .92, .94), TANSOMAGS, (.72, .33, .06)))]
+EBIKES = [dict(no=n, k=(m, d, hi, (.035, .035, .04)), rim=PILAKMAGS, d2=d2) for n, m, d, hi, d2 in (
+    ("EV 001", (.88, .89, .90), (.05, .055, .065), (.62, .05, .06), (.05, .12, .42)), ("EV 014", (.020, .16, .44), (.05, .055, .065), (.95, .95, .93), (.98, .74, .10)), ("EV 027", (.58, .030, .040), (.05, .050, .055), (.95, .95, .93), (.95, .95, .93)),
+    ("EV 033", (.36, .66, .58), (.05, .055, .060), (.97, .97, .94), (.05, .20, .20)), ("EV 058", (.94, .60, .06), (.05, .050, .055), (.06, .06, .07), (.06, .06, .07)))]
 RUTA = "SAN PEDRO  •  PANTALAN  •  RESORT  •  ESKWELA"
 DILAW = (.97, .80, .08)
 PUTI, ITIM = (.96, .95, .92), (.03, .03, .035)
 # parihaba sa atlas: x, y, lapad, taas (px sa 2048)
 JEEP = dict(yb=-3.5, yf=3.35, z0=.15, z1=2.45, R=(0, 0, 2048, 688), L=(0, 688, 2048, 688), F=(0, 1384, 658, 643), B=(664, 1384, 658, 643), T=(1330, 1384, 718, 230), sw=(1330, 1622, 170, 200))
 TRIKE = dict(yb=-1.25, yf=1.25, z0=.1, z1=2.0, R=(0, 0, 1020, 775), L=(1028, 0, 1020, 775), F=(0, 784, 1020, 775), B=(1028, 784, 1020, 775), T=(0, 1568, 610, 440), sw=(620, 1568, 170, 200))
-MOTOR = dict(yb=-1.05, yf=1.05, z0=.1, z1=1.2, R=(0, 0, 1533, 803), L=(0, 811, 1533, 803), F=(1541, 0, 500, 611), B=(1541, 620, 500, 611), T=(1541, 1240, 500, 300), sw=(8, 1622, 170, 200))
-SWATCH = ["galva", "main", "chrome", "goma", "loob", "upuan", "ilaw", "pula"]
+MOTOR = dict(yb=-1.05, yf=1.05, z0=.1, z1=1.2, R=(0, 0, 1533, 803), L=(0, 811, 1533, 803), F=(1541, 0, 500, 611), B=(1541, 620, 500, 611), T=(1541, 1240, 500, 300), sw=(8, 1622, 170, 200), HL=(1446, 1556, 590, 484), hl=(-.16, .16, .715, .9775))
+# HL at TL: harap at likod na ilaw, nakapinta nang malapitan; hl at tl = (x0, x1, z0, z1) sa metro
+SCOOT = dict(MOTOR, HL=(1446, 1556, 590, 236), hl=(-.21, .21, .545, .713), TL=(1446, 1800, 590, 240), tl=(-.13, .13, .752, .858))
+TANK = dict(yb=-3.3, yf=3.3, z0=.0, z1=2.7, R=(0, 0, 1020, 418), L=(1028, 0, 1020, 418), F=(0, 426, 560, 472), B=(568, 426, 560, 472), T=(0, 906, 1220, 592), sw=(8, 1580, 170, 200))
+EBIKE = dict(yb=-1.3, yf=1.3, z0=.2, z1=1.8, R=(0, 0, 1020, 628), L=(1028, 0, 1020, 628), F=(0, 636, 640, 930), B=(648, 636, 640, 930), T=(1296, 636, 740, 330), HL=(1296, 974, 740, 370), hl=(-.5, .5, .42, .92), TL=(1296, 1352, 740, 200), tl=(-.5, .5, .455, .725), sw=(8, 1580, 170, 200))
+SWATCH = ["galva", "main", "chrome", "goma", "loob", "upuan", "ilaw", "pula",
+          "led", "amber", "ledpula", "rgb", "bakal", "kintab", "dalawa", "usok"]   # huling walo: para sa mga bagong sasakyan lang
+
+
+def swbox(spec, i):
+    """Kinalalagyan ng swatch i sa atlas (px)"""
+    x, y, w, h = spec["sw"]; return x + (i % 4 + 4 * (i // 8)) * (w + 8), y + (i % 8 // 4) * (h + 8), w, h
 
 
 class Papel:
@@ -52,6 +78,7 @@ class Papel:
         s.p = C.ImageSurface(C.FORMAT_ARGB32, S, S); s.c = C.Context(s.p); s.c.scale(SS, SS)
         s.h = C.ImageSurface(C.FORMAT_A8, S, S); s.hc = C.Context(s.h); s.hc.scale(SS, SS)
         s.m = C.ImageSurface(C.FORMAT_A8, S, S); s.mc = C.Context(s.m); s.mc.scale(SS, SS)   # chrome
+        s.e = C.ImageSurface(C.FORMAT_ARGB32, N, N); s.ec = C.Context(s.e)   # umiilaw kapag may nagmamaneho
     def panel(s, r, a0, a1, z0, z1, flip=False):
         """Gumawa ng koordinatang metro sa loob ng parihaba r; flip = pakaliwa ang harap"""
         x, y, w, h = r
@@ -85,6 +112,10 @@ class Panel:
         for i in range(n + 1): a, z = a0 + (a1 - a0) * i / n, z0 + (z1 - z0) * i / n; c.new_path(); c.arc(s.X(a), s.Z(z), .009 * s.u, 0, 7); c.set_source_rgba(0, 0, 0, 1); c.fill()
     def chrome(s, a0, a1, z0, z1):
         c = s.P.mc; c.rectangle(min(s.X(a0), s.X(a1)), s.Z(z1), abs(s.X(a1) - s.X(a0)), (z1 - z0) * s.u); c.set_source_rgba(0, 0, 0, 1); c.fill()
+    def glow(s, pts, col, a=1.):
+        s.path(pts, s.P.ec); s.P.ec.set_source_rgba(*col, a); s.P.ec.fill()
+    def silver(s, pts):
+        s.path(pts, s.P.mc); s.P.mc.set_source_rgba(0, 0, 0, 1); s.P.mc.fill()
     def text(s, t, a, z, h, font, col, w=None, out=None, ow=.02, shade=None, skew=0., bold=False, out2=None):
         """Nakasentro sa (a, z); h = taas ng letra sa metro; w = pinakamalapad"""
         c = s.P.c; c.save(); c.select_font_face(font, C.FONT_SLANT_NORMAL, C.FONT_WEIGHT_BOLD if bold else C.FONT_WEIGHT_NORMAL); c.set_font_size(100.); xb, yb, tw, th, xa, _ = c.text_extents(t); _, _, _, H, _, _ = c.text_extents("H"); k = h * s.u / H; kx = min(k, w * s.u / tw) if w else k
@@ -299,23 +330,125 @@ def trike(L):
     return P
 
 
+def salamin(f, pts, base=(.30, .31, .33), hati=9, tayo=True):
+    """Loob ng ilaw: makintab na reflector na may mga guhit, itim sa gilid"""
+    f.path(pts); f.fill((.05, .05, .055)); c = f.P.c; c.save(); f.path(pts); c.clip(); X = [p[0] for p in pts]; Z = [p[1] for p in pts]; a0, a1, z0, z1 = min(X), max(X), min(Z), max(Z)
+    for i in range(hati):   # mga hiwa na salit-salit ang kinang
+        t0, t1 = i / hati, (i + .80) / hati; q = [(a0 + (a1 - a0) * t0, z0), (a0 + (a1 - a0) * t1, z0), (a0 + (a1 - a0) * t1, z1), (a0 + (a1 - a0) * t0, z1)] if tayo else [(a0, z0 + (z1 - z0) * t0), (a1, z0 + (z1 - z0) * t0), (a1, z0 + (z1 - z0) * t1), (a0, z0 + (z1 - z0) * t1)]
+        g = C.LinearGradient(0, f.Z(z1), 0, f.Z(z0)); k = (.75, 1.25, 1.)[i % 3]; [g.add_color_stop_rgb(t, *[min(1, v * k * m_) for v in base]) for t, m_ in ((0, 2.5), (.25, 1.1), (.5, .55), (.75, 1.5), (1, .7))]; f.path(q); c.set_source(g); c.fill()
+    c.restore()
+
+
 def motor(L):
     """Rider 150: matutulis na guhit at pangalan sa kaha at buntot"""
-    P = Papel(L["k"]); M = MOTOR; m, d, hi, rf = L["k"]; G = (.05, .05, .055)
+    P = Papel(L["k"]); M = MOTOR; m, d, hi, rf = L["k"]; G = (.05, .05, .055); ulo, iba, bun, gu = L.get("ulo", m), L.get("ibaba", m), L.get("buntot"), L.get("guhit")
     for key, flip in (("R", False), ("L", True)):
         s = P.panel(M[key], M["yb"], M["yf"], M["z0"], M["z1"], flip); s.box(-1.05, 1.05, .1, 1.2, m, 0); L_ = lambda pts, c_: (s.path(pts), s.fill(c_))
+        # ibaba (talim at ilalim ng makina), ulo at tapaludo
+        L_([(-.30, .1), (.47, .1), (.47, .640), (.335, .690), (.18, .668), (.06, .652), (-.10, .652), (-.30, .652)], iba); L_([(.345, .735), (1.05, .735), (1.05, 1.2), (.345, 1.2)], ulo); L_([(.47, .1), (1.05, .1), (1.05, .735), (.47, .735)], ulo)
         # buntot: madilim, may malaking pangalan
-        L_([(-1.05, .60), (-.04, .60), (-.12, .80), (-1.05, .98)], G if m[0] > .06 or m[2] > .1 else m); L_([(-.92, .790), (-.30, .672), (-.14, .630), (-.10, .630), (-.30, .686), (-.92, .805)], d if d != G else m); s.text("R", -.60, .776, .056, "Bungee", hi, .09, skew=.35); s.text("150", -.43, .738, .052, "Bungee", hi, .18, skew=.35); s.text("SAN PEDRO RACING", -.22, .692, .011, "Fira Sans", hi, .2, bold=True, skew=.3)
+        t = bun or (G if m[0] > .06 or m[2] > .1 else m); L_([(-1.05, .60), (-.04, .60), (-.12, .80), (-1.05, .98)], t)
+        if gu:   # mga hiwang pahilis mula buntot pababa sa kaha
+            for i in range(7): w = .022 - i * .0016; x = -.16 - i * .040; L_([(x, .628 + max(0, -x - .2) * .22), (x + w, .626 + max(0, -x - .2) * .22), (x + w - .075, .760 + max(0, -x - .2) * .10), (x - .075, .762 + max(0, -x - .2) * .10)], gu)
+            for i in range(6): w = .020 - i * .0018; x = .02 + i * .034; L_([(x + .055, .640), (x + .055 + w, .640), (x + w - .015, .500 - i * .012), (x - .015, .500 - i * .012)], gu)
+        else: L_([(-.92, .790), (-.30, .672), (-.14, .630), (-.10, .630), (-.30, .686), (-.92, .805)], d if d != G else m)
+        s.text("R", -.62, .784, .050, "Bungee", (.72, .04, .05) if gu else hi, .08, skew=.35); s.text("150", -.50, .756, .046, "Bungee", hi, .16, skew=.35); s.text("SAN PEDRO RACING", -.24, .694, .011, "Fira Sans", hi, .2, bold=True, skew=.3) if not gu else None
         # pakpak ng kaha: pangalan at tatlong hiwa
         L_([(-.10, .700), (.20, .720), (.44, .80), (.40, .735), (.20, .672), (-.06, .655)], d); s.text("RIDER", .15, .698, .036, "Bungee", hi, .20, ITIM if hi[0] > .5 else PUTI, .003, skew=.35)
-        for i in range(3): L_([(.27 + i * .032, .615 - i * .012), (.29 + i * .032, .615 - i * .012), (.255 + i * .032, .520 - i * .012), (.235 + i * .032, .520 - i * .012)], hi if i == 1 else d)
+        if not gu:
+            for i in range(3): L_([(.27 + i * .032, .615 - i * .012), (.29 + i * .032, .615 - i * .012), (.255 + i * .032, .520 - i * .012), (.235 + i * .032, .520 - i * .012)], hi if i == 1 else d)
         s.text("150", .212, .455, .030, "Bungee", hi, .085); L_([(-.02, .24), (.34, .20), (.40, .165), (-.02, .20)], d); s.text("KAMPILAN", .15, .213, .013, "Anton", hi, .2, skew=.3)
-        L_([(.50, .985), (.66, .900), (.66, .884), (.50, .960)], d); L_([(.42, .62), (.62, .645), (.86, .54), (.62, .622)], d); s.seam([(-.05, .60), (-.12, .78)], .005); s.seam([(.12, .62), (.30, .64)], .005)
+        # ulo: dalawang linya ng letra na pababa sa ilaw, gaya ng nasa tunay
+        c_ = PUTI if sum(ulo) < 1.2 else ITIM; s.text("SAN PEDRO", .462, .905, .011, "Bungee", c_, .075, skew=-.5) if gu else None
+        L_([(.42, .62), (.62, .645), (.86, .54), (.62, .622)], d) if not gu else None; s.seam([(-.05, .60), (-.12, .78)], .005); s.seam([(.12, .62), (.30, .64)], .005)
     for k_ in ("F", "B"):
-        f = P.panel(M[k_], -.45, .45, .1, 1.2); f.box(-.45, .45, .1, 1.2, m if k_ == "F" else G, 0)
-        if k_ == "F": f.path([(-.045, 1.10), (.045, 1.10), (.015, .98), (-.015, .98)]); f.fill(d); f.text("R150", 0, .895, .018, "Bungee", hi, .08)
+        f = P.panel(M[k_], -.45, .45, .1, 1.2); f.box(-.45, .45, .1, 1.2, ulo if k_ == "F" else (bun or G), 0)
+        if k_ == "F": f.box(-.45, .45, .1, .735, iba, 0); f.box(-.12, .12, .45, .735, ulo, 0)
         else: f.box(-.12, .12, .545, .655, (.95, .95, .93), .008); f.text(L["no"], 0, .60, .046, "Anton", ITIM, .2)
-    x, y, w, h = M["T"]; P.c.rectangle(x, y, w, h); P.c.set_source_rgb(*rf); P.c.fill(); P.rim = L["rim"]; return P
+    # headlight: malaking lente na hinati ng matulis na guhit, ilaw sa magkabilang gilid na may kahel, at maliit na V sa itaas
+    x0, x1, z0, z1 = M["hl"]; f = P.panel(M["HL"], x0, x1, z0, z1); f.box(x0, x1, z0, z1, (.012, .012, .014), 0); W = (1., .97, .88)
+    itaas = [(-.080, .905), (.080, .905), (.090, .866), (.084, .836), (0, .806), (-.084, .836), (-.090, .866)]; ibaba = [(-.083, .828), (0, .798), (.083, .828), (.074, .782), (.050, .748), (.026, .732), (-.026, .732), (-.050, .748), (-.074, .782)]
+    salamin(f, itaas, (.36, .37, .40), 13); salamin(f, ibaba, (.20, .21, .23), 7, False)
+    for q in (-1, 1): f.path([(q * .012, .822), (q * .060, .842), (q * .058, .878), (q * .012, .890)]); f.fill((.07, .07, .08)); f.path([(q * .018, .829), (q * .054, .846), (q * .053, .873), (q * .018, .883)]); f.fill((.93, .93, .90)); f.glow([(q * .018, .829), (q * .054, .846), (q * .053, .873), (q * .018, .883)], W)
+    f.path([(-.050, .776), (0, .760), (.050, .776), (.040, .752), (.018, .740), (-.018, .740), (-.040, .752)]); f.fill((.06, .06, .07)); [(f.path([(-.076 + i * .006, .820 - i * .017), (0, .792 - i * .015), (.076 - i * .006, .820 - i * .017), (.076 - i * .006, .8185 - i * .017), (0, .7905 - i * .015), (-.076 + i * .006, .8185 - i * .017)]), f.fill((.62, .63, .66))) for i in range(4)]
+    v = [(-.090, .8345), (0, .8040), (.090, .8345), (.088, .8290), (0, .7985), (-.088, .8290)]; f.path(v); f.fill((.75, .75, .78)); f.silver(v)
+    for q in (-1, 1):
+        g_ = [(q * .092, .905), (q * .098, .845), (q * .128, .882), (q * .146, .972), (q * .132, .962)]; salamin(f, g_, (.42, .43, .46), 8); f.path([(q * .112, .876), (q * .128, .900), (q * .137, .950), (q * .122, .930), (q * .112, .905)]); f.fill((.78, .27, .03)); [(f.path([(q * (.097 + i * .008), .858 + i * .012), (q * (.100 + i * .008), .860 + i * .012), (q * (.103 + i * .009), .916 + i * .012), (q * (.100 + i * .009), .914 + i * .012)]), f.fill((.82, .82, .84))) for i in range(4)]
+    s_ = [(-.038, .957), (-.024, .957), (0, .943), (.024, .957), (.038, .957), (.030, .934), (0, .914), (-.030, .934)]; salamin(f, s_, (.60, .61, .64), 12); f.glow(s_, W, .8)
+    x, y, w, h = M["T"]; P.c.rectangle(x, y, w, h); P.c.set_source_rgb(*rf); P.c.fill(); P.rim = L["rim"]; P.dalawa = L.get("visor", (.02, .02, .023)); return P
+
+
+def scoot(L):
+    """Touch 150: matulis na scooter; LED sa harap at likod"""
+    P = Papel(L["k"]); M = SCOOT; m, d, hi, rf = L["k"]; d2 = L["d2"]; W = (.92, .97, 1.)
+    for key, flip in (("R", False), ("L", True)):
+        s = P.panel(M[key], M["yb"], M["yf"], M["z0"], M["z1"], flip); s.box(-1.05, 1.05, .1, 1.2, m, 0); L_ = lambda pts, c_: (s.path(pts), s.fill(c_))
+        # ibabang takip at tapakan: madilim
+        L_([(-1.05, .1), (.40, .1), (.36, .345), (.10, .345), (-.06, .400), (-.30, .470), (-1.05, .620)], d)
+        # buntot: pangalan at manipis na guhit
+        s.text("TOUCH", -.395, .685, .044, "Bungee", hi, .25, skew=.45); s.text("150", -.60, .748, .026, "Bungee", d2, .08, skew=.45); s.seam([(-.10, .48), (-.04, .70)], .005)
+        # harap na panangga sa binti: 150 na may pulang dulo, at hiwa
+        s.text("150", .385, .662, .034, "Bungee", hi, .11, skew=.30); s.text("S", .462, .674, .034, "Bungee", d2, .03, skew=.30); L_([(.36, .52), (.44, .47), (.48, .36), (.40, .36), (.36, .42)], d); s.seam([(.37, .80), (.56, .66)], .005); s.seam([(.37, .62), (.60, .52)], .005)
+    for k_ in ("F", "B"):
+        f = P.panel(M[k_], -.45, .45, .1, 1.2); f.box(-.45, .45, .1, 1.2, m, 0)
+        if k_ == "F": f.path([(-.050, .955), (.050, .955), (.030, .75), (-.030, .75)]); f.fill(d); f.box(-.45, .45, .1, .42, d, 0)
+        else: f.box(-.11, .11, .465, .575, (.95, .95, .93), .008); f.text(L["no"], 0, .52, .044, "Anton", ITIM, .19)
+    # harap na ilaw: dalawang lente sa ibaba, at matulis na LED na paakyat sa gilid
+    x0, x1, z0, z1 = M["hl"]; f = P.panel(M["HL"], x0, x1, z0, z1); f.box(x0, x1, z0, z1, (.010, .010, .012), 0)
+    for q in (-1, 1):
+        a = [(q * .008, .628), (q * .118, .640), (q * .104, .560), (q * .062, .548), (q * .008, .548)]; salamin(f, a, (.26, .27, .29), 8); b = [(q * .018, .616), (q * .096, .624), (q * .086, .572), (q * .018, .566)]; f.path(b); f.fill((.05, .05, .06)); c_ = [(q * .030, .606), (q * .082, .611), (q * .075, .580), (q * .030, .577)]; f.path(c_); f.fill((.90, .93, .95)); f.glow(c_, W)
+        e = [(q * .056, .650), (q * .150, .676), (q * .206, .711), (q * .206, .704), (q * .150, .666), (q * .056, .641)]; f.path(e); f.fill((.95, .97, 1.)); f.glow(e, W); g_ = [(q * .100, .652), (q * .150, .660), (q * .196, .690), (q * .188, .668), (q * .140, .640)]; salamin(f, g_, (.40, .30, .18), 7); [(f.path([(q * (.112 + i * .018), .652 + i * .007), (q * (.122 + i * .018), .654 + i * .007), (q * (.120 + i * .018), .645 + i * .007), (q * (.110 + i * .018), .643 + i * .007)]), f.fill((.80, .34, .05))) for i in range(4)]
+    # likod na ilaw: kahel na bara at limang bloke bawat gilid, pulang LED sa gitna, at bahaghari sa dulo
+    x0, x1, z0, z1 = M["tl"]; b = P.panel(M["TL"], x0, x1, z0, z1); b.box(x0, x1, z0, z1, (.030, .020, .022), 0); K, R_ = (1., .42, .05), (1., .03, .02)
+    for q in (-1, 1):
+        e = [(q * .040, .850), (q * .118, .838), (q * .122, .822), (q * .046, .836)]; b.path(e); b.fill((.98, .58, .22)); b.glow(e, K)
+        for i in range(5): x = .050 + i * .014; e = [(q * x, .828 - i * .002), (q * (x + .011), .826 - i * .002), (q * (x + .009), .806 - i * .001), (q * (x + .001), .808 - i * .001)]; b.path(e); b.fill((.98, .62, .28)); b.glow(e, K)
+        for i in range(5):
+            for j_ in range(3): x, z = .006 + j_ * .0125 + (i % 2) * .004, .840 - i * .0165; e = [(q * x, z), (q * (x + .0085), z), (q * (x + .0085), z - .010), (q * x, z - .010)]; b.path(e); b.fill((.80, .03, .03)); b.glow(e, R_)
+        for i, k_ in enumerate(((1, .1, .1), (1, .75, .1), (.2, 1, .3), (.1, .8, 1), (.35, .2, 1), (1, .15, .8))): z = .806 - i * .0085; e = [(q * .108, z), (q * .126, z), (q * .126, z - .0085), (q * .108, z - .0085)]; b.path(e); b.fill(k_); b.glow(e, k_)
+    x, y, w, h = M["T"]; P.c.rectangle(x, y, w, h); P.c.set_source_rgb(*rf); P.c.fill(); P.rim = L["rim"]; P.dalawa = d; P.pinta = .46; return P
+
+
+def tank(L):
+    """Tanke: camo sa lahat ng panig, numero at pangalan"""
+    P = Papel(L["k"]); M = TANK; m, d, hi, rf = L["k"]; K = L["kam"]; d2 = L["d2"]; r = random.Random(L["no"])
+    def kam(s, a0, a1, z0, z1, n, k):
+        s.box(a0, a1, z0, z1, K[0], 0)
+        for i in range(n):   # malalaking hindi pantay na patse
+            c_ = K[1 + i % 3]; x, z = r.uniform(a0, a1), r.uniform(z0, z1); w, h = r.uniform(.35, .95) * k, r.uniform(.16, .38) * k; t = r.uniform(-.5, .5); q = 13
+            pts = [(x + math.cos(j / q * math.tau) * w * (.6 + .4 * r.random()) - math.sin(j / q * math.tau) * h * t, z + math.sin(j / q * math.tau) * h * (.6 + .4 * r.random()) + math.cos(j / q * math.tau) * w * t * .3) for j in range(q)]; s.path(pts); s.fill(c_)
+    for key, flip in (("R", False), ("L", True)):
+        s = P.panel(M[key], M["yb"], M["yf"], M["z0"], M["z1"], flip); kam(s, -3.3, 3.3, 0, 2.7, 46, 1.)
+        s.text(L["no"], -.20, 1.92, .26, "Anton", hi, .62); s.text("KALABAW", -1.45, 1.22, .13, "Bungee", hi, .85); [s.box(.42 + i * .10, .48 + i * .10, 1.80, 1.98, d2, 0) for i in range(3)]
+    f = P.panel(M["F"], -1.6, 1.6, 0, 2.7); kam(f, -1.6, 1.6, 0, 2.7, 26, .8); f.text("KALABAW", 0, 1.20, .15, "Bungee", hi, 1.0); [(f.path([(q * .95, .80), (q * 1.30, .80), (q * 1.30, .72), (q * .95, .72)]), f.fill(d2)) for q in (-1, 1)]
+    b = P.panel(M["B"], -1.6, 1.6, 0, 2.7); kam(b, -1.6, 1.6, 0, 2.7, 26, .8); b.text(L["no"], -.95, 1.24, .20, "Anton", hi, .5)
+    t = P.panel(M["T"], -3.3, 3.3, -1.6, 1.6); kam(t, -3.3, 3.3, -1.6, 1.6, 60, 1.); P.rim = L["rim"]; P.dalawa = d; P.pinta = .62; return P
+
+
+def ebike(L):
+    """Ebike na apat ang gulong; TROPA EV ang pangalan"""
+    P = Papel(L["k"]); M = EBIKE; m, d, hi, rf = L["k"]; d2 = L["d2"]; W = (.95, .98, 1.)
+    for key, flip in (("R", False), ("L", True)):
+        s = P.panel(M[key], M["yb"], M["yf"], M["z0"], M["z1"], flip); s.box(-1.3, 1.3, .2, 1.8, m, 0)
+        [(s.path([(-1.22, .655 - i * .030), (-.52, .600 - i * .030), (-.52, .588 - i * .030), (-1.22, .640 - i * .030)]), s.fill(c_)) for i, c_ in enumerate((hi, d2, hi))]
+        s.text("TROPA", -.85, .672, .050, "Bungee", hi, .28, skew=.2); s.text("EV", -.655, .668, .046, "Bungee", d2, .09, skew=.2); s.text("4 SAKAY", -.02, .55, .030, "Anton", hi, .20); s.box(-.12, .08, .40, .50, (.80, .82, .84), .01); s.text("48V 500W", -.02, .45, .024, "Fira Sans", ITIM, .16, bold=True)
+        s.path([(.62, .62), (.94, .74), (1.24, .72), (1.24, .700), (.94, .715), (.62, .595)]); s.fill(d2); s.seam([(.62, .36), (.62, .92)], .006); s.seam([(-.52, .32), (-.52, .70)], .006)
+    f = P.panel(M["F"], -.55, .55, .2, 1.8); f.box(-.55, .55, .2, 1.8, m, 0); f.text("TROPA", 0, .875, .040, "Bungee", hi, .22, skew=.1); f.box(-.40, .40, .36, .42, d, .01)
+    b = P.panel(M["B"], -.55, .55, .2, 1.8); b.box(-.55, .55, .2, 1.8, m, 0); b.box(-.17, .17, .50, .64, (.95, .95, .93), .01); b.text(L["no"], 0, .57, .062, "Anton", ITIM, .28); b.box(-.20, .20, 1.06, 1.14, d, .015); b.text("TROPA EV", 0, 1.10, .046, "Bungee", PUTI, .34)
+    # harap: itim na maskara, dalawang pahilis na ilaw, at butas na ihawan
+    x0, x1, z0, z1 = M["hl"]; h_ = P.panel(M["HL"], x0, x1, z0, z1); h_.box(x0, x1, z0, z1, m, 0); mk = [(-.47, .835), (0, .800), (.47, .835), (.44, .690), (.20, .655), (-.20, .655), (-.44, .690)]; h_.path(mk); h_.fill((.018, .018, .022)); h_.text("TROPA EV", 0, .728, .038, "Bungee", (.80, .81, .84), .24, skew=.1)
+    for q in (-1, 1):
+        a = [(q * .155, .790), (q * .450, .822), (q * .425, .712), (q * .300, .700), (q * .170, .735)]; salamin(h_, a, (.34, .35, .38), 10); [(h_.path(e), h_.fill((.93, .95, .97)), h_.glow(e, W)) for e in ([(q * .205, .775), (q * .290, .786), (q * .285, .738), (q * .210, .745)], [(q * .315, .788), (q * .400, .798), (q * .388, .735), (q * .312, .738)])]; e = [(q * .165, .800), (q * .455, .832), (q * .452, .822), (q * .165, .791)]; h_.path(e); h_.fill((.95, .97, 1.)); h_.glow(e, W)
+        h_.box(*sorted((q * .465, q * .490)), .60, .66, (.85, .36, .05), .004)
+    gr = [(-.36, .600), (.36, .600), (.30, .470), (-.30, .470)]; h_.path(gr); h_.fill((.02, .02, .023))
+    for i in range(19):
+        for j_ in range(5): h_.P.c.new_path(); h_.P.c.arc(h_.X(-.315 + i * .035 + (j_ % 2) * .017), h_.Z(.582 - j_ * .024), .0085 * h_.u, 0, 7); h_.fill((.16, .16, .17))
+    # likod na ilaw
+    x0, x1, z0, z1 = M["tl"]; t = P.panel(M["TL"], x0, x1, z0, z1); t.box(x0, x1, z0, z1, m, 0)
+    for q in (-1, 1):
+        a = [(q * .205, .690), (q * .455, .690), (q * .455, .590), (q * .205, .590)]; t.path(a); t.fill((.16, .012, .016)); e = [(q * .215, .682), (q * .445, .682), (q * .445, .672), (q * .225, .672), (q * .225, .608), (q * .445, .608), (q * .445, .598), (q * .215, .598)]; t.path(e); t.fill((.85, .04, .04)); t.glow(e, (1., .03, .02))
+        [(t.path(e), t.fill(c_)) for e, c_ in (([(q * .245, .660), (q * .330, .660), (q * .330, .620), (q * .245, .620)], (.55, .02, .03)), ([(q * .345, .660), (q * .385, .660), (q * .385, .620), (q * .345, .620)], (.80, .80, .78)), ([(q * .400, .660), (q * .435, .660), (q * .435, .620), (q * .400, .620)], (.85, .36, .05)))]
+    x, y, w, h = M["T"]; P.c.rectangle(x, y, w, h); P.c.set_source_rgb(*rf); P.c.fill(); P.rim = L["rim"]; P.dalawa = d; P.upo = (.045, .045, .05); return P
 
 
 def noise(n, oct_, seed, base=4):
@@ -334,13 +467,20 @@ def tapos(P, spec, name, extra):
     hibla = cv2.resize(r.random((S // 4, 24), np.float32), (S, S), interpolation=cv2.INTER_LINEAR); base = ((.60 + .035 * (sp - .5) + .10 * (n1 - .5) + .05 * (hibla - .5)) if name.startswith('jeepb') else (.46 + .13 * (sp - .5) + .10 * (n1 - .5)))[..., None] * np.array([.99, 1., .985], np.float32); base = base * (1 - ch[..., None]) + ch[..., None] * .66
     out = base * (1 - al) + col * al; metal = np.clip((1 - al[..., 0]) * .85 + ch, 0, 1) * (1 - al[..., 0] * (1 - ch)); rough = np.where(al[..., 0] > .5, .34 + .2 * (n1 - .5), .30 + .05 * (sp - .5) + .10 * (n1 - .5) if name.startswith('jeepb') else .46 + .16 * (sp - .5)) * (1 - ch) + .16 * ch
     # swatches
-    x0, y0, w, h = [v * SS for v in spec["sw"]]
+    if getattr(P, 'pinta', None): rough = np.where(al[..., 0] > .5, P.pinta + .16 * (n1 - .5), rough) * (1 - ch) + .16 * ch
+    if name.startswith(('motor', 'scoot', 'ebike', 'tank')): SW2 = dict(led=((.92, .95, .97), 0., .10), amber=((.80, .33, .04), 0., .10), ledpula=((.72, .03, .03), 0., .10), rgb=((.2, .6, .9), 0., .1), bakal=((.50, .50, .51), 1., .34), kintab=((.012, .012, .014), 0., .10), dalawa=(P.dalawa, 0., getattr(P, 'pinta', .30)), usok=((.03, .032, .036), .0, .06))
+    else: SW2 = {}
     SW = dict(galva=None, main=(P.k[0], .0, .35), chrome=((.70, .71, .72), 1., .14), goma=((.030, .030, .032), 0., .85), loob=((.13, .13, .135), .3, .7), upuan=(getattr(P, 'rim', P.k[1]), 0., .32 if hasattr(P, 'rim') else .55), ilaw=((.93, .93, .88), .0, .08), pula=((.65, .03, .02), .0, .15))
+    SW.update(SW2)
     for i, nme in enumerate(SWATCH):
-        if SW[nme] is None: continue
-        c_, mt, ro = SW[nme]; xx, yy = x0 + (i % 4) * (w + 8 * SS), y0 + (i // 4) * (h + 8 * SS); sl = np.s_[yy:yy + h, xx:xx + w]; out[sl] = np.array(c_[::-1], np.float32) * (1 + .12 * (n3[sl] - .5))[..., None]; metal[sl] = mt; rough[sl] = np.clip(ro + .1 * (n1[sl] - .5), .06, 1); gh[sl] = 0
+        if SW.get(nme) is None: continue
+        c_, mt, ro = SW[nme]; xx, yy, w, h = [v * SS for v in swbox(spec, i)]; sl = np.s_[yy:yy + h, xx:xx + w]; out[sl] = np.array(c_[::-1], np.float32) * (1 + .12 * (n3[sl] - .5))[..., None]; metal[sl] = mt; rough[sl] = np.clip(ro + .1 * (n1[sl] - .5), .06, 1); gh[sl] = 0
+    # salamin ng mga ilaw: makintab, walang gasgas
+    linis = np.ones((S, S), np.float32)
+    for k_ in ('HL', 'TL'):
+        if k_ in spec: x, y, w, h = [v * SS for v in spec[k_]]; sl = np.s_[y:y + h, x:x + w]; rough[sl] = np.where(ch[sl] > .5, .14, .07); linis[sl] = 0; gh[sl] = 0
     # luma: gasgas, dumi sa ibaba, kalawang sa dugtungan
-    chip = ((n3 > .74) & (al[..., 0] > .5) & (n2 > .52)).astype(np.float32); chip = cv2.GaussianBlur(chip, (3, 3), 0); out = out * (1 - chip[..., None]) + chip[..., None] * .40; metal = np.maximum(metal, chip * .7)
+    chip = linis * ((n3 > .74) & (al[..., 0] > .5) & (n2 > .52)).astype(np.float32); chip *= (n1 > .62) if SW2 else 1.; chip = cv2.GaussianBlur(chip, (3, 3), 0); out = out * (1 - chip[..., None]) + chip[..., None] * .40; metal = np.maximum(metal, chip * .7)
     dirt = np.zeros((S, S), np.float32)
     for k_ in ("R", "L", "F", "B"): x, y, w, h = [v * SS for v in spec[k_]]; g = np.linspace(0, 1, h)[:, None] ** 6; dirt[y:y + h, x:x + w] = g * .6
     dirt = np.clip(dirt * (.5 + n1) + np.clip(n2 - .62, 0, 1) * .7 * n3, 0, .8); mud = np.array([.20, .27, .33], np.float32); out = out * (1 - dirt[..., None]) + mud * dirt[..., None]; metal *= 1 - dirt; rough = rough * (1 - dirt) + .9 * dirt
@@ -349,9 +489,13 @@ def tapos(P, spec, name, extra):
     if extra:
         H = -gh * 1.6 + (.02 if name.startswith('jeepb') else .10) * sp * (1 - al[..., 0]) + .25 * cv2.GaussianBlur(n1, (0, 0), 3) * 2; H = cv2.GaussianBlur(H.astype(np.float32), (0, 0), 1.); gx, gy = cv2.Sobel(H, cv2.CV_32F, 1, 0) * .35, cv2.Sobel(H, cv2.CV_32F, 0, 1) * .35; L = np.sqrt(gx * gx + gy * gy + 1); wr("n", np.dstack([1 / L, gy / L, -gx / L]) * .5 + .5)
         ao = 1 - .5 * cv2.GaussianBlur(gh, (0, 0), 3); wr("orm", np.dstack([metal, rough, ao]))
+        if SW2:   # mga umiilaw
+            e = np.frombuffer(bytes(P.e.get_data()), np.uint8).reshape(N, N, 4)[..., :3].astype(np.float32).copy()
+            for nme, c_ in (("led", (.92, .97, 1.)), ("amber", (1., .42, .05)), ("ledpula", (1., .03, .02))): x, y, w, h = swbox(spec, SWATCH.index(nme)); e[y:y + h, x:x + w] = np.array(c_[::-1]) * 255
+            cv2.imwrite(f"{OUT}/{name}_e.jpg", cv2.resize(cv2.GaussianBlur(e, (0, 0), 1.2), (1024, 1024), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 88])
 
 
 if __name__ == "__main__":
-    for n, f, sp, LL in (("jeep", jeep, JEEP, JEEPS), ("jeepb", jeepb, JEEP, JEEPBS), ("trike", trike, TRIKE, TRIKES), ("motor", motor, MOTOR, MOTORS)):
+    for n, f, sp, LL in (("jeep", jeep, JEEP, JEEPS), ("jeepb", jeepb, JEEP, JEEPBS), ("trike", trike, TRIKE, TRIKES), ("motor", motor, MOTOR, MOTORS), ("scoot", scoot, SCOOT, SCOOTS), ("ebike", ebike, EBIKE, EBIKES), ("tank", tank, TANK, TANKS)):
         for i, L in enumerate(LL):
             if len(sys.argv) < 2 or n + str(i) in sys.argv or n in sys.argv: tapos(f(L), sp, f"{n}{i}" if i else n, i == 0); print(n, i, flush=True)

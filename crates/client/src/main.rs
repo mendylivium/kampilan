@@ -10,6 +10,7 @@ mod ganda;
 mod hud;
 mod isla;
 mod krate;
+mod lambot;
 mod lipad;
 mod menu;
 mod nettest;
@@ -20,6 +21,7 @@ mod settings;
 mod soldiers;
 mod view;
 mod voice;
+mod yupi;
 
 use bevy::prelude::*;
 use bevy::window::{PresentMode, WindowResolution};
@@ -68,7 +70,7 @@ fn main() {
     }
     let demo = opt("--demo");
     let photo = opt("--photo");
-    let still = photo.is_some() || demo.is_some() || opt("--demo-ride").is_some() || opt("--demo-armas").is_some() || opt("--demo-menu").is_some();
+    let still = photo.is_some() || demo.is_some() || opt("--demo-ride").is_some() || (opt("--demo-armas").or(opt("--demo-tanke"))).is_some() || opt("--demo-menu").is_some();
     let mut settings = if still { settings::Settings { quality: match opt("--quality").as_deref() { Some("low") => settings::Quality::Low, Some("high") => settings::Quality::High, Some("ultra") => settings::Quality::Ultra, _ => settings::Quality::Medium }, detected: true, render: knob("RENDER", 1.0), ..default() } } else { settings::Settings::load() };
 
     if still {
@@ -106,6 +108,8 @@ fn main() {
     .init_resource::<session::Eye>()
     .init_resource::<session::Notice>()
     .init_resource::<view::Feel>()
+    .init_resource::<lambot::Falls>()
+    .init_resource::<yupi::Putok>()
     .init_resource::<view::BigMap>()
     .init_resource::<rig::Grips>()
     .init_resource::<fx::Holes>()
@@ -117,17 +121,17 @@ fn main() {
     .add_message::<session::GameMsg>()
     .add_message::<menu::Click>()
     .add_observer(menu::on_activate)
-    .add_systems(Startup, ((assets::load, fx::load_sounds, fx::setup, cars::load), (view::setup, hud::spawn)).chain())
+    .add_systems(Startup, ((assets::load, fx::load_sounds, fx::setup, cars::load, yupi::begin), (view::setup, hud::spawn)).chain())
     .add_systems(PreUpdate, (session::hall, session::receive).chain())
     .add_systems(
         Update,
         (
             (menu::pause, menu::keyboard.run_if(menu_open), menu::clicks, menu::replies, menu::hover, hud::chat).chain(),
             (view::controls, session::predict).chain(),
-            (cars::sync, cars::index, cars::animate, cars::sounds, voice::update).chain(),
-            (soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::own, soldiers::dummies, soldiers::blobs, soldiers::loot).chain(),
+            (cars::sync, cars::index, cars::animate, yupi::damage, yupi::debris, yupi::show, cars::sounds, voice::update).chain(),
+            (lambot::listen, soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::own, soldiers::dummies, soldiers::blobs, soldiers::loot).chain(),
             (view::camera, view::index_nodes, view::viewmodel, view::own_effects, view::own_steps, soldiers::events, lipad::fly, lipad::aim, lipad::tubes, krate::sync, fx::frags, fx::fires, fx::wicks).chain(),
-            (hud::events, hud::whizzes, hud::expire, hud::texts, hud::marks, hud::mils, hud::maps, hud::tags, hud::board, hud_visible).chain(),
+            (hud::events, hud::whizzes, hud::expire, hud::texts, hud::marks, hud::mils, hud::maps, hud::tags, hud::kanyon, hud::board, hud_visible).chain(),
             menu::draw,
             menu::cover,
         )
@@ -135,7 +139,7 @@ fn main() {
     )
     .add_systems(Update, (assets::mipmaps, assets::dress, assets::sun_quality, view::loops, view::detect, view::quality, view::cursor, fx::update, fx::volume, settings::autosave, hud::fit, view::resolution, view::adapt))
     .add_systems(Last, view::pace);
-    if photo.is_some() || demo.is_some() || (opt("--demo-ride").is_some() || opt("--demo-armas").is_some()) {
+    if photo.is_some() || demo.is_some() || (opt("--demo-ride").is_some() || (opt("--demo-armas").or(opt("--demo-tanke"))).is_some()) {
         // mabagal ang bawat frame sa test machine; maliliit na hakbang para natural ang usok
         app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(60));
     }
@@ -143,9 +147,10 @@ fn main() {
         app.add_systems(Update, (cars::parade, krate::samples));
         app.insert_resource(demo::Photo::new(dir, opt("--only"))).add_systems(PostUpdate, demo::photo.before(TransformSystems::Propagate));
     }
-    if let Some(dir) = opt("--demo-ride").or(opt("--demo-armas")) {
+    if let Some(dir) = opt("--demo-ride").or(opt("--demo-armas")).or(opt("--demo-tanke")) {
         let mut t = demo::Trip::default();
         t.armas = opt("--demo-armas").is_some();
+        t.tanke = opt("--demo-tanke").is_some();
         t.third = args.iter().any(|a| a == "--third");
         app.insert_resource(demo::Demo::new(dir, None)).insert_resource(t).add_systems(Update, demo::trip.before(session::predict));
     }

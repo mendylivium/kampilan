@@ -8,7 +8,10 @@ Ctrl/C yuko | Z dapa
 Mouse 1 putok | Mouse 2 tutok | R reload | F pulot, buksan ang crate, sakay o baba | X bitaw ng armas
 1 2 mahabang baril | 3 pistola | 4 bolo o balisong | 5 o G granada, molotov, smoke (pindutin ulit para lumipat)
 6 bandage | 7 first aid | H gamot | Q huling armas
-Jeep, tricycle, Rider 150: WASD maneho | Space preno | Mouse 1 busina | Mouse 2 bomba (jeep) | E lipat ng upuan
+Jeep, tricycle, Rider 150, Touch 150, TROPA EV: WASD maneho | Space preno | Mouse 1 busina | Mouse 2 bomba (jeep) | E lipat ng upuan
+Tanke: nasa Kampo, o hulog ng eroplano. WASD takbo | mouse turret | Mouse 1 putok ng kanyon. RPG, mortar at granada lang ang nakakasira.
+Squad: kapag naubos ang buhay, NAKADOWN muna. HAWAKAN ang F sa tabi ng kakampi nang 6 segundo para buhayin.
+Granada, molotov, smoke: hawakan ang Mouse 1 para bumwelo, bitawan para ihagis.
 Sabit: lumapit sa likod ng jeep na may driver, tapos F. Pwedeng bumaril habang nakasabit.
 Boses: hawakan ang V (hanggang 45 m) | N mute ng lahat
 B 1st o 3rd person | P simulan na ang laban (host ng room)

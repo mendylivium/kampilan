@@ -1,0 +1,8 @@
+"""Sunog na bakal para sa mga wasak na sasakyan: uling, kalawang, abo at baga. Takbo: python3 tools/sasakyan/sunog.py -> assets/textures/sunog_{c,n,orm,e}.jpg"""
+import os, sys, cv2, numpy as np; D = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, D); from pinta import noise
+O = os.path.join(D, "..", "..", "assets", "textures"); S = 1024; rng = np.random.default_rng(3); n = [noise(S, a, b, c) for a, b, c in ((5, 3, 11), (6, 4, 23), (7, 3, 37), (4, 5, 51))]
+st = lambda x, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1)); L = lambda c: np.array(c, np.float32)
+ru, ab, ng = st(n[0], .50, .72), st(n[1], .62, .80), st(n[2], .30, .8); c = L((.016, .015, .015)) * (.7 + .8 * ng[..., None]); c = c * (1 - ru[..., None]) + (L((.062, .027, .013)) * (.5 + .9 * n[1][..., None])) * ru[..., None]; c = c * (1 - ab[..., None] * .75) + L((.21, .20, .19)) * ab[..., None] * .75
+srgb = np.where(c < .0031308, c * 12.92, 1.055 * np.power(np.maximum(c, 1e-6), 1 / 2.4) - .055); w = lambda k, a: cv2.imwrite(f"{O}/sunog_{k}.jpg", np.clip(a * 255, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 90]); w("c", srgb[..., ::-1])
+h = (n[2] * .6 + n[1] * .5 + ru * .25 + rng.random((S, S)) * .05).astype(np.float32); h = cv2.GaussianBlur(h, (0, 0), 1.2) * 9; N = np.dstack([-cv2.Sobel(h, cv2.CV_32F, 1, 0) * .5, cv2.Sobel(h, cv2.CV_32F, 0, 1) * .5, np.ones((S, S), np.float32)]); N /= np.linalg.norm(N, axis=2, keepdims=True); w("n", (N * .5 + .5)[..., ::-1])
+w("orm", np.dstack([.15 + .25 * (1 - ru), .72 + .25 * n[0], .75 + .25 * n[1]])); e = st(1 - np.abs(n[1] - .5) * 16, .5, 1.) * st(n[0], .60, .80); w("e", np.dstack([e * .03, e * .24, e]))

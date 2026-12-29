@@ -59,6 +59,12 @@ pub const VEST: [(f32, u16); 4] = [(0.0, 0), (0.30, 100), (0.40, 150), (0.52, 22
 pub const HELMET: [(f32, u16); 4] = [(0.0, 0), (0.30, 70), (0.42, 120), (0.55, 170)];
 pub const MAX_BANDAGE: u8 = 10;
 pub const MAX_MEDKIT: u8 = 3;
+/// Gaano katagal buhayin ang nakadown, gaano kalapit dapat, at ang HP niya pagbangon.
+pub const REVIVE: f32 = 6.0;
+pub const REVIVE_R: f32 = 1.9;
+pub const REVIVE_HP: f32 = 30.0;
+/// Segundo bago maubusan ng dugo: una, ikalawa, ikatlong down, at mga kasunod.
+pub const BLEED: [f32; 4] = [60.0, 40.0, 25.0, 12.0];
 pub const MAX_THROW: u8 = 4;
 
 /// (segundo, hanggang anong HP, dagdag)

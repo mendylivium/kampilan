@@ -18,7 +18,7 @@ pub use world::*;
 
 pub const TICK_HZ: u32 = 60;
 pub const DT: f32 = 1.0 / TICK_HZ as f32;
-pub const PROTOCOL_ID: u64 = 0x4B41_4D50_0032;
+pub const PROTOCOL_ID: u64 = 0x4B41_4D50_0033;
 pub const DEFAULT_PORT: u16 = 27100;
 /// Mga character na mapipili; kapareho ng pagkakasunod sa tools/blender/people.py.
 pub const LOOKS: [(&str, bool); 10] =

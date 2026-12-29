@@ -21,7 +21,7 @@ pub fn model(k: &Krate) -> &'static str {
     match (k.air, k.open) { (false, false) => "krate0", (false, true) => "krate0_b", (true, false) => "krate1", _ => "krate1_b" }
 }
 pub fn sync(
-    mut commands: Commands, session: Option<Res<Session>>, lib: Res<Library>, kits: Res<Kits>, mut have: Local<HashMap<u8, Seen>>, mut q: Query<(&mut Transform, &mut Visibility), Without<crate::assets::ViewModelRoot>>, time: Res<Time>, mut fx: Fx, mut sfx: Sfx, cam: Query<&GlobalTransform, With<MainCam>>,
+    scenes: Res<crate::cars::CarScenes>, mut commands: Commands, session: Option<Res<Session>>, lib: Res<Library>, kits: Res<Kits>, mut have: Local<HashMap<u8, Seen>>, mut q: Query<(&mut Transform, &mut Visibility), Without<crate::assets::ViewModelRoot>>, time: Res<Time>, mut fx: Fx, mut sfx: Sfx, cam: Query<&GlobalTransform, With<MainCam>>,
 ) {
     let dt = time.delta_secs();
     let crates = session.as_ref().map(|s| &s.crates);
@@ -30,7 +30,7 @@ pub fn sync(
         if !keep {
             commands.entity(c.e).try_despawn();
             // binuksan
-            if let Some(k) = crates.and_then(|m| m.get(id)).filter(|k| k.open) {
+            if let Some(k) = crates.and_then(|m| m.get(id)).filter(|k| k.open && !k.tank) {
                 sfx.play("crate_bukas", 1.1, Some(k.pos + Vec3::Y * 0.6));
                 for n in 0..6 {
                     let a = n as f32 * 1.05;
@@ -46,13 +46,19 @@ pub fn sync(
     }
     let eye = cam.single().map_or(Vec3::ZERO, |c| c.translation());
     let now = s.now();
-    for (id, k) in &s.crates {
+    // ang tankeng nakalapag ay nasa listahan na ng mga sasakyan
+    for (id, k) in s.crates.iter().filter(|c| !(c.1.tank && c.1.open)) {
         let c = have.entry(*id).or_insert_with(|| {
             let e = commands.spawn((Transform::from_translation(k.pos).with_rotation(k.rot()), Visibility::Inherited)).id();
-            spawn_parts(&mut commands, &lib, &kits, model(k), e, 0);
+            if k.tank {
+                let b = crate::cars::spawn_car(&mut commands, &scenes, 255, Ride::Tank, 1, Transform::default());
+                commands.entity(b).insert((crate::cars::Hulog, ChildOf(e)));
+            } else {
+                spawn_parts(&mut commands, &lib, &kits, model(k), e, 0);
+            }
             let landed = k.landed(now);
             let chute = (k.air && !landed).then(|| {
-                let c = commands.spawn((Transform::default(), Visibility::Inherited, ChildOf(e))).id();
+                let c = commands.spawn((if k.tank { Transform::from_xyz(0.0, 1.4, 0.0).with_scale(Vec3::splat(2.1)) } else { Transform::default() }, Visibility::Inherited, ChildOf(e))).id();
                 spawn_parts(&mut commands, &lib, &kits, "krate_p", c, 0);
                 c
             });
@@ -96,7 +102,7 @@ pub fn sync(
             }
         }
         // pulang usok hangga't hindi nabubuksan
-        if !k.open && far < 700.0 {
+        if !k.open && !k.tank && far < 700.0 {
             c.puff -= dt;
             if c.puff <= 0.0 {
                 c.puff = if far > 220.0 { 0.55 } else { 0.30 };
@@ -108,7 +114,7 @@ pub fn sync(
 }
 /// Crate na mabubuksan ng F.
 pub fn beside(s: &Session, wish: &Wish) -> Option<(u8, bool)> {
-    let me = s.me.filter(|m| m.mode == Mode::Walk && m.vault.is_none())?;
+    let me = s.me.filter(|m| m.mode == Mode::Walk && m.vault.is_none() && !m.down)?;
     let dir = look_dir(wish.yaw, 0.0);
     s.crates.iter().filter(|(_, c)| !c.open && c.landed(s.now())).map(|(id, c)| (*id, c, c.pos - me.pos)).filter(|(_, _, v)| v.length() < 2.6 && v.with_y(0.0).normalize_or(dir).dot(dir) > 0.3)
         .min_by(|a, b| a.2.length().total_cmp(&b.2.length())).map(|x| (x.0, x.1.air))

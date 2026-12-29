@@ -43,9 +43,9 @@ fn look(s: Sky) -> Look {
     match s {
         // golden hour: mababa at mainit ang araw, mahahaba ang anino
         Sky::Araw => Look { sky: "ginto", bright: 800.0, env: 900.0, sun: 8200.0, tint: [1.0, 0.70, 0.40], fog: [0.40, 0.345, 0.30], glow: 0.62, see: 4600.0, inside: 0.92, dir: [-0.715, 0.292, 0.635], pools: 0.85, ..day },
-        Sky::Hamog => Look { sky: "hamog", bright: 640.0, env: 520.0, sun: 3000.0, tint: [1.0, 0.90, 0.74], fog: [0.415, 0.422, 0.419], glow: 0.55, see: 250.0, inside: 0.9, mist: 1.0, ..day },
+        Sky::Hamog => Look { sky: "hamog", bright: 640.0, env: 520.0, sun: 3000.0, tint: [1.0, 0.90, 0.74], fog: [0.415, 0.422, 0.419], glow: 0.55, see: 620.0, inside: 0.9, mist: 0.62, ..day },
         Sky::Kulimlim => Look { sky: "ulap", bright: 620.0, env: 640.0, sun: 1150.0, tint: [0.94, 0.97, 1.0], fog: [0.282, 0.300, 0.319], glow: 0.0, see: 1700.0, inside: 0.85, ..day },
-        Sky::Ulan => Look { sky: "ulap", bright: 430.0, env: 470.0, sun: 420.0, tint: [0.90, 0.95, 1.0], fog: [0.196, 0.209, 0.221], glow: 0.0, see: 480.0, inside: 0.65, wet: 1.0, mist: 0.35, ..day },
+        Sky::Ulan => Look { sky: "ulap", bright: 430.0, env: 470.0, sun: 420.0, tint: [0.90, 0.95, 1.0], fog: [0.196, 0.209, 0.221], glow: 0.0, see: 900.0, inside: 0.65, wet: 1.0, mist: 0.20, ..day },
     }
 }
 
@@ -97,7 +97,7 @@ struct MistMats(Vec<Handle<StandardMaterial>>);
 pub struct PanahonPlugin;
 impl Plugin for PanahonPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<UlanMat>::default()).add_systems(Startup, begin.after(crate::assets::load)).add_systems(Update, (change, rain, mist, thunder).chain());
+        app.add_plugins(MaterialPlugin::<UlanMat>::default()).add_systems(Startup, begin.after(crate::assets::load)).add_systems(Update, (change, clear, rain, mist, thunder).chain());
     }
 }
 
@@ -196,6 +196,20 @@ fn change(
     }
 }
 
+/// Mula sa himpapawid, manipis ang hamog para kita ang babagsakan; kumakapal lang pagbaba.
+fn clear(p: Res<Panahon>, isla: Res<Isla>, mut cam: Query<(&mut DistanceFog, &GlobalTransform), With<MainCam>>, mut last: Local<f32>) {
+    let see = look(p.now).see;
+    for (mut f, t) in &mut cam {
+        let at = t.translation();
+        let up = ((at.y - isla.0.height(at.x, at.z).max(0.0) - 14.0) / 110.0).clamp(0.0, 1.0);
+        let want = see + (see.max(4600.0) - see) * up.sqrt();
+        if (want - *last).abs() > want * 0.004 || p.is_changed() {
+            *last = want;
+            f.falloff = FogFalloff::from_visibility_squared(knob("FOG", want));
+        }
+    }
+}
+
 /// Ipakita ang patak, at tingnan kung may bubong sa ibabaw.
 fn rain(mut p: ResMut<Panahon>, isla: Res<Isla>, set: Res<Settings>, cam: Query<&GlobalTransform, With<MainCam>>, mut q: Query<(&Mist, &mut Visibility, &MeshMaterial3d<UlanMat>), (With<Rain>, Without<crate::assets::ViewModelRoot>)>, mut mats: ResMut<Assets<UlanMat>>, time: Res<Time>, mut fx: Fx, mut near: Local<f32>, photo: Option<Res<crate::demo::Photo>>) {
     let on = look(p.now).wet > 0.0;
@@ -276,6 +290,8 @@ fn mist(p: Res<Panahon>, isla: Res<Isla>, set: Res<Settings>, mists: Res<MistMat
     }
 }
 
+/// Haba ng kidlat (segundo).
+const FLASH: f32 = 0.75;
 fn thunder(mut p: ResMut<Panahon>, session: Option<Res<Session>>, time: Res<Time>, mut cam: Query<&mut Skybox, With<MainCam>>, mut sun: Query<&mut DirectionalLight, With<Sun>>, mut sfx: Sfx) {
     if p.now != Sky::Ulan || session.is_none() {
         return;
@@ -294,20 +310,21 @@ fn thunder(mut p: ResMut<Panahon>, session: Option<Res<Session>>, time: Res<Time
     p.next -= dt;
     if p.next <= 0.0 {
         p.next = r.random_range(16.0..42.0);
-        p.flash = 0.32;
+        p.flash = FLASH;
         let wait = r.random_range(0.7..4.0);
         p.rumble.push(wait);
     }
     if p.flash > 0.0 {
         p.flash -= dt;
         let l = look(p.now);
-        // dalawang mabilis na kislap
-        let k = if p.flash <= 0.0 { 0.0 } else { ((p.flash * 38.0).sin().max(0.0)) * (p.flash / 0.32) };
+        // isang malambot na liwanag na dahan-dahang humihina, hindi kurap
+        let x = 1.0 - (p.flash / FLASH).max(0.0);
+        let k = (x / 0.12).min(1.0) * (1.0 - x).max(0.0).powf(1.6);
         for mut b in &mut cam {
-            b.brightness = l.bright * (1.0 + 2.2 * k);
+            b.brightness = l.bright * (1.0 + 0.9 * k);
         }
         for mut s in &mut sun {
-            s.illuminance = l.sun * (1.0 + 9.0 * k);
+            s.illuminance = l.sun * (1.0 + 3.0 * k);
         }
     }
 }

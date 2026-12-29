@@ -36,6 +36,8 @@ pub struct View {
     pub weapon: WeaponId,
     pub flags: u16,
     pub gear: u8,
+    /// Natitirang dugo ng nakadown (0-1).
+    pub blood: f32,
 }
 
 /// Isang sasakyan ayon sa huling balita ng server, at kung nasaan ito sa frame na ito.
@@ -97,6 +99,10 @@ pub struct Session {
     pub result: Option<(u8, u8, u16)>,
     pub watch: Option<u8>,
     pub dead_for: f32,
+    /// Nakadown: tagal ng dugo mula puno hanggang ubos (segundo).
+    pub bleed: HashMap<u8, f32>,
+    /// Binubuhay: sino ang bumubuhay, at kailan nagsimula (tick).
+    pub helps: HashMap<u8, (u8, u32)>,
 }
 
 /// Hiningi ng player sa frame na ito; pinupuno ng controls.
@@ -184,7 +190,7 @@ impl Session {
         Session {
         net, room: None, hello: false, auto: true, world, id: None, server: String::new(), roster: HashMap::new(), me: None,
         prev: None, pending: VecDeque::new(), seq: 0, acc: 0.0, error: Vec3::ZERO, corrections: 0, hp: 0, tick: None, last_snap: 0,
-        remotes: HashMap::new(), frags: HashMap::new(), cars: HashMap::new(), crates: HashMap::new(), loot: HashMap::new(), loot_rev: 0, zone: Zone { from: (Vec2::ZERO, 9999.0), to: (Vec2::ZERO, 9999.0), start: 0, end: 1, stage: 0, dps: 0.0 }, plane: None, alive: 0, squads: 0, left: 0, phase: Phase::Lobby, result: None, watch: None, dead_for: 0.0,
+        remotes: HashMap::new(), frags: HashMap::new(), cars: HashMap::new(), crates: HashMap::new(), loot: HashMap::new(), loot_rev: 0, zone: Zone { from: (Vec2::ZERO, 9999.0), to: (Vec2::ZERO, 9999.0), start: 0, end: 1, stage: 0, dps: 0.0 }, plane: None, alive: 0, squads: 0, left: 0, phase: Phase::Lobby, result: None, watch: None, dead_for: 0.0, bleed: HashMap::new(), helps: HashMap::new(),
         }
     }
 }
@@ -212,6 +218,25 @@ impl Session {
     }
     pub fn mate(&self, id: u8) -> bool {
         Some(id) != self.id && self.roster.get(&id).is_some_and(|p| p.squad == self.squad())
+    }
+    /// Binubuhay ko: sino, at gaano na (0-1).
+    pub fn helping(&self) -> Option<(u8, f32)> {
+        let id = self.id?;
+        self.helps.iter().find(|h| h.1.0 == id).map(|h| (*h.0, self.helped(h.1.1)))
+    }
+    /// Gaano na ang pagbuhay na nagsimula sa tick na ito (0-1).
+    pub fn helped(&self, tick: u32) -> f32 {
+        ((self.now() - tick as f32) * DT / REVIVE).clamp(0.0, 1.0)
+    }
+    /// Ilang segundo pa bago maubusan ng dugo ang nakadown.
+    pub fn left_of(&self, id: u8, blood: f32) -> f32 {
+        blood * self.bleed.get(&id).copied().unwrap_or(BLEED[0])
+    }
+    /// Nakadown na kakampi na abot ng kamay.
+    pub fn fallen(&self) -> Option<u8> {
+        let me = self.me.filter(|m| m.mode == Mode::Walk && m.vault.is_none() && !m.down)?;
+        self.remotes.iter().filter(|r| self.mate(*r.0)).filter_map(|(id, r)| r.now.map(|v| (*id, v))).filter(|(_, v)| v.flags & F_ALIVE != 0 && v.flags & F_DOWN != 0)
+            .map(|(id, v)| (id, v.pos.distance(me.pos), v.pos)).filter(|x| x.1 < REVIVE_R && self.world.line_of_sight(me.eye(), x.2 + Vec3::Y * 0.35)).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
     }
     pub fn look(&self) -> u8 {
         self.id.and_then(|i| self.roster.get(&i)).map_or(0, |p| p.look)
@@ -362,6 +387,8 @@ pub fn receive(
                 ServerMsg::Match { phase, alive, squads, seconds } => {
                     if matches!(phase, Phase::Lobby) && s.phase != *phase {
                         s.result = None;
+                        s.bleed.clear();
+                        s.helps.clear();
                         s.loot.clear();
                         s.cars.clear();
                         s.crates.clear();
@@ -379,6 +406,30 @@ pub fn receive(
                 }
                 ServerMsg::Crate { id, k } => {
                     s.crates.insert(*id, *k);
+                }
+                ServerMsg::Down { victim, secs, .. } => {
+                    s.bleed.insert(*victim, *secs);
+                    // ang nakadown ay hindi na makakabuhay ng iba
+                    s.helps.retain(|_, h| h.0 != *victim);
+                    if Some(*victim) == s.id {
+                        wish.slot = 255;
+                    }
+                }
+                ServerMsg::Up { id, .. } | ServerMsg::Kill { victim: id, .. } => {
+                    // sariling katawan: kita ng camera ang pagbagsak
+                    if matches!(m, ServerMsg::Kill { .. }) && Some(*id) == s.id && let Some(b) = s.me {
+                        s.remotes.insert(*id, Remote { buf: VecDeque::new(), now: Some(View { pos: b.pos, yaw: b.yaw, pitch: 0.0, crouch: b.crouch, prone: b.prone, seat: None, weapon: b.weapon(), flags: 0, gear: b.vest.0 | b.helmet.0 << 2, blood: 0.0 }) });
+                    }
+                    s.bleed.remove(id);
+                    s.helps.retain(|k, h| k != id && h.0 != *id);
+                }
+                ServerMsg::Help { id, by, tick } => {
+                    if s.helps.get(id).is_none_or(|h| h.0 == *by || tick.is_some()) {
+                        s.helps.remove(id);
+                    }
+                    if let Some(t) = tick {
+                        s.helps.insert(*id, (*by, *t));
+                    }
                 }
                 ServerMsg::Zone(z) => s.zone = *z,
                 ServerMsg::Loot { add, del } => {
@@ -417,12 +468,16 @@ pub fn receive(
             let d = y - x;
             x + (d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU) * f
         };
+        // ang nakadown ay laging nakadapa; ang numero ng yuko ay dugo niya
+        let stance = |p: &NetPlayer| if p.flags & F_DOWN != 0 { (1.0, 1.0) } else { unpack_stance(p.crouch) };
+        let (sa, sb) = (stance(&a), stance(&b));
         r.now = Some(View {
+            blood: if b.flags & F_DOWN != 0 { b.crouch as f32 / 100.0 } else { 0.0 },
             pos: unpack_pos(a.pos).lerp(unpack_pos(b.pos), f),
             yaw: turn(a.yaw, b.yaw),
             pitch: turn(a.pitch, b.pitch),
-            crouch: unpack_stance(a.crouch).0 + (unpack_stance(b.crouch).0 - unpack_stance(a.crouch).0) * f,
-            prone: unpack_stance(a.crouch).1 + (unpack_stance(b.crouch).1 - unpack_stance(a.crouch).1) * f,
+            crouch: sa.0 + (sb.0 - sa.0) * f,
+            prone: sa.1 + (sb.1 - sa.1) * f,
             seat: b.seat,
             weapon: b.weapon,
             flags: if f > 0.5 { b.flags } else { a.flags },
@@ -450,6 +505,7 @@ fn mix_car(a: &Car, b: &Car, f: f32) -> Car {
     Car {
         kind: b.kind, pos: a.pos.lerp(b.pos, f), yaw: a.yaw + (d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU) * f, pitch: l(a.pitch, b.pitch), roll: l(a.roll, b.roll), speed: l(a.speed, b.speed), steer: l(a.steer, b.steer), vy: l(a.vy, b.vy),
         brake: b.brake, rev: b.rev,
+        turret: a.turret + { let d = b.turret - a.turret; d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU } * f, gun: l(a.gun, b.gun),
     }
 }
 
@@ -538,19 +594,21 @@ pub fn predict(session: Option<ResMut<Session>>, time: Res<Time<Real>>, mut wish
         if let Some(id) = s.id {
             if matches!(b.mode, Mode::Fall | Mode::Chute) {
                 let r = s.remotes.entry(id).or_default();
-                r.now = Some(View { pos: a.pos.lerp(b.pos, f) + s.error, yaw: b.yaw, pitch: b.pitch, crouch: 0.0, prone: 0.0, seat: None, weapon: b.weapon(), flags: F_ALIVE | if b.mode == Mode::Fall { F_FALL } else { F_CHUTE }, gear: 0 });
+                r.now = Some(View { pos: a.pos.lerp(b.pos, f) + s.error, yaw: b.yaw, pitch: b.pitch, crouch: 0.0, prone: 0.0, seat: None, weapon: b.weapon(), flags: F_ALIVE | if b.mode == Mode::Fall { F_FALL } else { F_CHUTE }, gear: 0, blood: 0.0 });
             } else if b.car.is_some() {
                 // driver: nakikita ang sarili mula sa likod ng sasakyan
                 let gear = b.vest.0 | b.helmet.0 << 2;
                 let r = s.remotes.entry(id).or_default();
-                r.now = Some(View { pos: b.pos, yaw: b.yaw, pitch: 0.0, crouch: 1.0, prone: 0.0, seat: b.seat, weapon: b.weapon(), flags: F_ALIVE, gear });
+                r.now = Some(View { pos: b.pos, yaw: b.yaw, pitch: 0.0, crouch: 1.0, prone: 0.0, seat: b.seat, weapon: b.weapon(), flags: F_ALIVE, gear, blood: 0.0 });
             } else if set.third && matches!(b.mode, Mode::Walk | Mode::Ride) {
                 // 3rd person: iguhit ang sariling katawan ayon sa hula ng client
                 let f_ = |c: bool, bit: u16| if c { bit } else { 0 };
+                let (help, blood) = (s.helping().is_some(), if b.down { s.hp as f32 / 100.0 } else { 0.0 });
                 let r = s.remotes.entry(id).or_default();
                 r.now = Some(View {
                     pos: a.pos.lerp(b.pos, f) + s.error, yaw: wish.yaw + wish.shift.x, pitch: wish.pitch + wish.shift.y + b.punch[0], crouch: a.crouch + (b.crouch - a.crouch) * f, prone: a.prone + (b.prone - a.prone) * f, seat: b.seat, weapon: b.weapon(), gear: b.vest.0 | b.helmet.0 << 2,
-                    flags: F_ALIVE | f_(!b.grounded, F_AIR) | f_(b.reload > 0.0, F_RELOAD) | f_(b.aim > 0.5 || b.streak > 0.3 || wish.buttons & btn::FIRE != 0, F_AIM) | f_(b.heal > 0.0, F_HEAL) | f_(b.sprint > 0.6, F_SPRINT) | f_(b.swimming(), F_SWIM) | f_(b.vault.is_some(), F_VAULT),
+                    flags: F_ALIVE | f_(!b.grounded, F_AIR) | f_(b.reload > 0.0, F_RELOAD) | f_(b.aim > 0.5 || b.streak > 0.3 || wish.buttons & btn::FIRE != 0, F_AIM) | f_(b.heal > 0.0, F_HEAL) | f_(b.sprint > 0.6, F_SPRINT) | f_(b.swimming(), F_SWIM) | f_(b.vault.is_some(), F_VAULT) | f_(b.wind > 0.0, F_COOK) | f_(b.down, F_DOWN) | f_(help, F_HELP),
+                    blood,
                 });
             } else if s.remotes.get(&id).is_some_and(|r| r.buf.is_empty()) {
                 s.remotes.remove(&id);

@@ -125,19 +125,22 @@ pub struct NetCar {
     pub brake: bool,
     /// Porsyento; 0 = sunog na.
     pub hp: u8,
+    /// Turret ng tanke, radians x 40, at angat ng kanyon x 100.
+    pub turret: i8,
+    pub gun: i8,
 }
 impl NetCar {
     pub fn new(id: u8, paint: u8, hp: u8, c: &Car) -> NetCar {
         let t = std::f32::consts::TAU;
         NetCar {
             id, kind: c.kind, paint, pos: pack_pos(c.pos), yaw: ((c.yaw / t - (c.yaw / t).round()) * 65534.0) as i16, pitch: (c.pitch * 100.0) as i8, roll: (c.roll * 100.0) as i8,
-            speed: (c.speed * 4.0).clamp(-127.0, 127.0) as i8, steer: (c.steer * 100.0) as i8, brake: c.brake, hp,
+            speed: (c.speed * 4.0).clamp(-127.0, 127.0) as i8, steer: (c.steer * 100.0) as i8, brake: c.brake, hp, turret: (c.turret * 40.0) as i8, gun: (c.gun * 100.0) as i8,
         }
     }
     pub fn car(&self) -> Car {
         Car {
             kind: self.kind, pos: unpack_pos(self.pos), yaw: self.yaw as f32 / 65534.0 * std::f32::consts::TAU, pitch: self.pitch as f32 / 100.0, roll: self.roll as f32 / 100.0,
-            speed: self.speed as f32 / 4.0, steer: self.steer as f32 / 100.0, vy: 0.0, brake: self.brake, rev: 0.0,
+            speed: self.speed as f32 / 4.0, steer: self.steer as f32 / 100.0, vy: 0.0, brake: self.brake, rev: 0.0, turret: self.turret as f32 / 40.0, gun: self.gun as f32 / 100.0,
         }
     }
 }
@@ -167,6 +170,12 @@ pub const F_HEAL: u16 = 64;
 pub const F_SPRINT: u16 = 128;
 pub const F_SWIM: u16 = 256;
 pub const F_VAULT: u16 = 512;
+/// Nakadown. Ang `crouch` ng NetPlayer ay natitirang dugo (0-100) kapag ganito.
+pub const F_DOWN: u16 = 1024;
+/// May binubuhay na kakampi.
+pub const F_HELP: u16 = 2048;
+/// Bumubwelo ng granada.
+pub const F_COOK: u16 = 4096;
 
 pub fn pack_stance(crouch: f32, prone: f32) -> u8 {
     if prone > 0.0 { 100 + (prone * 100.0) as u8 } else { (crouch * 100.0) as u8 }
@@ -261,6 +270,12 @@ pub enum ServerMsg {
     Spawned { id: PlayerId },
     /// `at` = kung saan natumba.
     Kill { killer: Option<PlayerId>, victim: PlayerId, cause: Cause, head: bool, at: Vec3 },
+    /// Nakadown ang isang player; `secs` = tagal bago maubusan ng dugo.
+    Down { by: Option<PlayerId>, victim: PlayerId, cause: Cause, head: bool, at: Vec3, secs: f32 },
+    /// Nakabangon.
+    Up { id: PlayerId, by: PlayerId },
+    /// Sinimulan (tick) o natigil (None) ang pagbuhay kay `id`. Sa squad lang ipinapadala.
+    Help { id: PlayerId, by: PlayerId, tick: Option<u32> },
     /// Para sa bumaril: hit marker.
     Hit { part: Part, killed: bool, damage: u8 },
     /// Para sa tinamaan: direksyon ng pinanggalingan.

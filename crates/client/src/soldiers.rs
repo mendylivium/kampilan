@@ -2,6 +2,7 @@
 use crate::assets::Library;
 use crate::fx::{Fx, Sfx};
 use crate::isla::{Isla, Kits, spawn_parts};
+use crate::lambot::{Falls, Rag};
 use crate::rig::{self, Act, Bones, Grips, PoseIn, marks, smooth, solve, stride};
 use crate::session::{GameMsg, Session, Wish};
 use crate::view::{Feel, MainCam};
@@ -28,6 +29,12 @@ pub struct Soldier {
     crouch: f32,
     prone: f32,
     vault: f32,
+    /// Pag-akyat: gaano na, at saan ang gilid sa mundo.
+    climb: f32,
+    ledge: Vec3,
+    /// Bwelo at pagbitaw ng ibinabato.
+    wind: f32,
+    toss: f32,
     aim: f32,
     sprint: f32,
     reload: f32,
@@ -37,13 +44,14 @@ pub struct Soldier {
     gear: [(u8, Option<Entity>); 2],
     canopy: Option<Entity>,
     hair: Vec<Entity>,
+    rag: Option<Box<Rag>>,
     pub head: Vec3,
     pub muzzle: Vec3,
 }
 impl Soldier {
     fn new(id: u8, look: u8, at: Vec3) -> Soldier {
         Soldier {
-            id, look, bones: None, phase: id as f32, vel: Vec3::ZERO, last: at, dead: 0.0, kick: 0.0, alive: false, crouch: 0.0, prone: 0.0, vault: 0.0, aim: 0.0, sprint: 0.0, reload: 0.0, chute: 0.0, step: 0.0, gun: None, gear: [(0, None); 2], canopy: None, hair: vec![],
+            id, look, bones: None, phase: id as f32, vel: Vec3::ZERO, last: at, dead: 0.0, kick: 0.0, alive: false, crouch: 0.0, prone: 0.0, vault: 0.0, climb: 0.0, ledge: Vec3::ZERO, wind: 0.0, toss: 1.0, aim: 0.0, sprint: 0.0, reload: 0.0, chute: 0.0, step: 0.0, gun: None, gear: [(0, None); 2], canopy: None, hair: vec![], rag: None,
             head: at, muzzle: at,
         }
     }
@@ -170,12 +178,14 @@ fn put(c: &Soldier, pose: &rig::Joints, gun: Transform, nodes: &mut Query<&mut T
 
 pub fn animate(
     mut commands: Commands, session: Option<Res<Session>>, time: Res<Time>, lib: Res<Library>, kits: Res<Kits>, grips: Res<Grips>, isla: Res<Isla>, mut q: Query<(Entity, &mut Soldier, &mut Transform, &mut Visibility), Without<Dummy>>,
-    mut nodes: Query<&mut Transform, Without<Soldier>>, mut sfx: Sfx, cam: Query<&GlobalTransform, With<MainCam>>, frame: Res<bevy::diagnostic::FrameCount>,
+    mut nodes: Query<&mut Transform, Without<Soldier>>, mut sfx: Sfx, cam: Query<&GlobalTransform, With<MainCam>>, frame: Res<bevy::diagnostic::FrameCount>, falls: Res<Falls>,
 ) {
     let Some(s) = session else { return };
     let dt = time.delta_secs().max(1e-4);
     let eye = cam.single().map_or(Vec3::ZERO, |c| c.translation());
     let w = &isla.0;
+    let mut soft = q.iter().filter(|c| c.1.rag.as_ref().is_some_and(|r| !r.asleep())).count();
+    let moving: Vec<Car> = s.cars.values().map(|c| c.now).filter(|c| c.pos.distance_squared(eye) < 14400.0).collect();
     for (root, mut c, mut t, mut vis) in &mut q {
         let c = &mut *c;
         let now = s.remotes.get(&c.id).and_then(|r| r.now);
@@ -189,12 +199,35 @@ pub fn animate(
             continue;
         };
         let alive = v.flags & F_ALIVE != 0;
+        // nasa loob ng tanke ang driver
+        if alive && car.is_some_and(|c| c.0.kind.armor() && c.1 == 0) {
+            vis.set_if_neq(Visibility::Hidden);
+            (c.last, c.rag) = (v.pos, None);
+            continue;
+        }
         if alive && !c.alive {
             (c.last, c.vel, c.dead) = (v.pos, Vec3::ZERO, 0.0);
         }
         c.alive = alive;
         if !alive {
             c.dead += dt;
+        } else if c.rag.as_ref().is_some_and(|r| r.age > 0.5) {
+            c.rag = None;
+        }
+        // malambot na bagsak na ang humahawak sa katawan
+        if let Some(r) = &mut c.rag {
+            for b in falls.blasts.iter().filter(|b| b.age == 0.0) {
+                r.blast(b);
+            }
+            let near: Vec<Car> = moving.iter().filter(|k| k.pos.distance_squared(r.root()) < 60.0).copied().collect();
+            r.step(dt, w, &near);
+            let (pose, gun) = r.pose();
+            *t = Transform::from_translation(r.root());
+            c.head = r.head();
+            vis.set_if_neq(Visibility::Inherited);
+            equip(&mut commands, &lib, &kits, root, c, v.weapon, v.gear, false);
+            put(c, &pose, gun, &mut nodes);
+            continue;
         }
         if c.last == Vec3::ZERO {
             c.last = v.pos;
@@ -229,11 +262,26 @@ pub fn animate(
         let ease = |a: f32, b: f32, r: f32| a + (b - a) * (1.0 - (-r * dt).exp());
         let on = |f: u16| (v.flags & f != 0) as i32 as f32;
         c.phase += dt * speed.max(if act == Act::Swim { 2.2 } else { 0.0 }) * std::f32::consts::TAU / stride(speed, 0.86);
-        c.crouch = ease(c.crouch, v.crouch, 16.0);
+        c.crouch = ease(c.crouch, if v.flags & F_HELP != 0 { 1.0 } else { v.crouch }, 16.0);
         c.prone = ease(c.prone, v.prone, 16.0);
         if c.prone < 0.01 { c.prone = 0.0 } else if c.prone > 0.99 { c.prone = 1.0 }
-        c.vault = ease(c.vault, on(F_VAULT), 18.0);
+        if v.flags & F_VAULT != 0 && c.vault == 0.0 {
+            // hanapin ang gilid na hahawakan
+            c.climb = 0.0;
+            let f = look_dir(v.yaw, 0.0);
+            let edge = (2..13).map(|k| v.pos + f * (k as f32 * 0.09)).find_map(|p| { let y = w.floor(p, 0.03, v.pos.y + 1.85); (y > v.pos.y + 0.35).then_some(p.with_y(y)) });
+            c.ledge = edge.unwrap_or(v.pos + f * 0.55 + Vec3::Y) + f * 0.05;
+        }
+        let mine = if Some(c.id) == s.id { s.me.and_then(|m| m.vault) } else { None };
+        c.climb = mine.map_or((c.climb + dt / 0.80).min(1.0), |m| m.t);
+        c.vault = ease(c.vault, on(F_VAULT), if on(F_VAULT) > 0.0 { 22.0 } else { 12.0 });
         if c.vault < 0.02 { c.vault = 0.0 }
+        // granada: pagbaba ng kamay = pagbitaw
+        if v.flags & F_COOK != 0 { c.wind = (c.wind + dt / WINDUP).min(1.0) } else if c.wind > 0.0 {
+            if c.wind > 0.45 { c.toss = 0.0 }
+            c.wind = 0.0;
+        }
+        c.toss = (c.toss + dt / 0.52).min(1.0);
         c.aim = ease(c.aim, on(F_AIM), if on(F_AIM) > 0.0 { 13.0 } else { 6.0 });
         c.sprint = ease(c.sprint, on(F_SPRINT) * (1.0 - on(F_AIM)), 9.0);
         c.kick *= (-14.0 * dt).exp();
@@ -257,7 +305,7 @@ pub fn animate(
         let inv = t.rotation.inverse() * flat;
         let input = PoseIn {
             fwd: if car.is_some() { 0.0 } else { -inv.z }, side: ride.map_or(inv.x, |c| if c.1 >= HANG { (c.0.paint >= 4) as i32 as f32 } else { c.0.now.steer }), phase: c.phase, crouch: c.crouch, pitch: v.pitch, air, dead: if alive { 0.0 } else { (c.dead / 0.85).clamp(0.02, 1.0) }, way: c.id % 3, kick: c.kick, aim: c.aim, sprint: c.sprint,
-            reload: if c.reload > 0.0 { c.reload.min(1.0) } else { -1.0 }, heal: v.flags & F_HEAL != 0, act, prone: c.prone, vault: c.vault, ride: car.map(|(n, k)| (n.kind, k, turn)), time: time.elapsed_secs() + c.id as f32 * 1.7, weapon: v.weapon,
+            reload: if c.reload > 0.0 { c.reload.min(1.0) } else { -1.0 }, heal: v.flags & (F_HEAL | F_HELP) != 0, down: v.flags & F_DOWN != 0, lean: car.map_or(0.0, |c| if c.0.kind.bike() { c.0.roll } else { 0.0 }), act, prone: c.prone, vault: c.vault, climb: c.climb, ledge: t.rotation.inverse() * (c.ledge - t.translation), wind: c.wind, toss: c.toss, ride: car.map(|(n, k)| (n.kind, k, turn)), time: time.elapsed_secs() + c.id as f32 * 1.7, weapon: v.weapon,
         };
         let female = c.female();
         let (at, rot) = (t.translation, t.rotation);
@@ -269,7 +317,26 @@ pub fn animate(
             let p = at + rot * Vec3::new(x, 0.0, z);
             (w.floor(p, 0.04, at.y + 0.42) - at.y).clamp(-0.40, 0.42)
         };
-        let (pose, gun, _) = solve(&c.bones.as_ref().unwrap().rest, &grips.get(female, v.weapon), &grips.get(female, WeaponId::Ar4), &input, &ground);
+        // naubos na ang ibinabato: tapusin muna ang hagis bago ang susunod na hawak
+        let shown = if c.toss < 0.8 && !v.weapon.throwable() { WeaponId::Frag } else { v.weapon };
+        let (pose, mut gun, _) = solve(&c.bones.as_ref().unwrap().rest, &grips.get(female, shown), &grips.get(female, WeaponId::Ar4), &PoseIn { weapon: shown, ..input }, &ground);
+        if shown != v.weapon {
+            gun.scale = Vec3::splat(0.0001);
+        }
+        // kakamatay lang: mula sa mismong tindig na ito ang simula ng bagsak
+        if !alive && c.dead < 0.4 && act == Act::Walk && far < 130.0 && soft < 14 {
+            let (pose, gun, _) = solve(&c.bones.as_ref().unwrap().rest, &grips.get(female, v.weapon), &grips.get(female, WeaponId::Ar4), &PoseIn { dead: 0.0, ..input }, &ground);
+            let world: rig::Joints = std::array::from_fn(|b| (t.transform_point(pose[b].0), t.rotation * pose[b].1));
+            let mut r = Rag::new(world, *t * Transform { scale: Vec3::ONE, ..gun }, c.vel.clamp_length_max(18.0), t.rotation * Vec3::NEG_Z);
+            for b in &falls.blasts {
+                r.blast(b);
+            }
+            if let Some((h, _)) = falls.hits.get(&c.id) {
+                r.hit(*h);
+            }
+            soft += 1;
+            c.rag = Some(Box::new(r));
+        }
         put(c, &pose, gun, &mut nodes);
         c.head = t.transform_point(pose[rig::HEAD].0 + Vec3::Y * 0.36);
         c.muzzle = t.transform_point(gun.transform_point(marks(v.weapon).muzzle));
@@ -308,7 +375,7 @@ pub fn blobs(mut commands: Commands, q: Query<Entity, Added<Soldier>>, set: Res<
 }
 
 /// Putok, tama at pagsabog mula sa server.
-pub fn events(mut balas: ResMut<crate::lipad::Balas>, mut commands: Commands, snd: Res<crate::fx::Sounds>, mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, mut fx: Fx, mut sfx: Sfx, mut feel: ResMut<Feel>, mut q: Query<&mut Soldier>, cam: Query<&GlobalTransform, With<MainCam>>) {
+pub fn events(mut recoil: ResMut<crate::yupi::Putok>, mut balas: ResMut<crate::lipad::Balas>, mut commands: Commands, snd: Res<crate::fx::Sounds>, mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, mut fx: Fx, mut sfx: Sfx, mut feel: ResMut<Feel>, mut q: Query<&mut Soldier>, cam: Query<&GlobalTransform, With<MainCam>>) {
     let Some(s) = session else {
         msgs.clear();
         return;
@@ -330,8 +397,12 @@ pub fn events(mut balas: ResMut<crate::lipad::Balas>, mut commands: Commands, sn
                     continue;
                 }
                 sfx.shot(*weapon, *origin);
-                if *weapon == WeaponId::Mortar {
+                if matches!(weapon, WeaponId::Mortar | WeaponId::Kanyon) {
                     from = *origin;
+                }
+                if *weapon == WeaponId::Kanyon {
+                    fx.cannon(from, *dir);
+                    recoil.0.push(from);
                 }
                 fx.flash_world(from, *dir);
                 if *weapon == WeaponId::Rpg {
@@ -431,7 +502,7 @@ pub fn loot(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Libr
 }
 /// Gamit na tinitingnan o pinakamalapit sa paa; ito ang kukunin ng F.
 pub fn looked_at(s: &Session, wish: &Wish) -> Option<Loot> {
-    let me = s.me.filter(|m| m.mode == Mode::Walk)?;
+    let me = s.me.filter(|m| m.mode == Mode::Walk && !m.down)?;
     let eye = me.eye();
     let dir = look_dir(wish.yaw, wish.pitch);
     s.loot.values().filter_map(|l| {
@@ -457,8 +528,11 @@ pub fn looked_at(s: &Session, wish: &Wish) -> Option<Loot> {
 /// Nakatayong modelo: pose, vest at helmet.
 #[derive(Component)]
 pub struct Dummy(pub PoseIn, pub u8);
-pub fn dummies(mut commands: Commands, lib: Res<Library>, kits: Res<Kits>, grips: Res<Grips>, isla: Res<Isla>, time: Res<Time>, squad: Query<(), With<Squad>>, mut q: Query<(Entity, &mut Soldier, &Dummy, &mut Visibility, &Transform)>, mut nodes: Query<&mut Transform, Without<Soldier>>) {
-    for (root, mut c, d, mut vis, t) in &mut q {
+/// Para sa larawan: ragdoll na ganito na katagal mula sa sabog sa puntong ito.
+#[derive(Component)]
+pub struct Tapon(pub f32, pub Vec3);
+pub fn dummies(mut commands: Commands, lib: Res<Library>, kits: Res<Kits>, grips: Res<Grips>, isla: Res<Isla>, time: Res<Time>, squad: Query<(), With<Squad>>, mut q: Query<(Entity, &mut Soldier, &Dummy, &mut Visibility, &mut Transform, Option<&Tapon>)>, mut nodes: Query<&mut Transform, Without<Soldier>>) {
+    for (root, mut c, d, mut vis, mut t, tapon) in &mut q {
         if c.bones.is_none() || !kits.ready() {
             continue;
         }
@@ -475,6 +549,22 @@ pub fn dummies(mut commands: Commands, lib: Res<Library>, kits: Res<Kits>, grips
             (isla.0.floor(p, 0.04, at.y + 0.42) - at.y).clamp(-0.4, 0.42)
         };
         let (pose, gun, _) = solve(&c.bones.as_ref().unwrap().rest, &grips.get(female, p.weapon), &grips.get(female, WeaponId::Ar4), &p, &ground);
+        if let Some(x) = tapon {
+            if c.rag.is_none() {
+                let world: rig::Joints = std::array::from_fn(|b| (t.transform_point(pose[b].0), t.rotation * pose[b].1));
+                let mut r = Rag::new(world, *t * gun, Vec3::ZERO, t.rotation * Vec3::NEG_Z);
+                r.blast(&crate::lambot::Sabog { at: x.1, size: 1.0, age: 0.0 });
+                for _ in 0..(x.0 * 60.0) as i32 {
+                    r.step(1.0 / 60.0, &isla.0, &[]);
+                }
+                c.rag = Some(Box::new(r));
+            }
+            let r = c.rag.as_ref().unwrap();
+            let (pose, gun) = r.pose();
+            *t = Transform::from_translation(r.root());
+            put(c, &pose, gun, &mut nodes);
+            continue;
+        }
         put(c, &pose, gun, &mut nodes);
     }
 }

@@ -82,14 +82,20 @@ impl Library {
 }
 
 /// Modelo at pintura ng sasakyan. May dalawang disenyo ang jeep: ang una (0-3) at ang may bilog na likod (4 pataas).
+/// Mga modelo ng sasakyan; sa cars.rs pinipinturahan.
+const KOTSE: [&str; 7] = ["jeep", "jeepb", "trike", "motor", "scoot", "ebike", "tank"];
 pub fn body(k: shared::Ride, paint: u8) -> (&'static str, u8) {
     let p = paint % k.stats().paints;
     if k == shared::Ride::Jeep && p >= 4 { ("jeepb", p - 4) } else { (k.stats().file, p) }
 }
 impl Library {
-    pub fn car(&self, k: shared::Ride, paint: u8, burnt: bool) -> Handle<StandardMaterial> {
+    pub fn car(&self, k: shared::Ride, paint: u8, burnt: bool, lit: bool) -> Handle<StandardMaterial> {
         let (f, i) = body(k, paint);
-        self.materials[&if burnt { format!("{f}_sunog") } else if i == 0 { f.to_string() } else { format!("{f}{i}") }].clone()
+        let n = if i == 0 { f.to_string() } else { format!("{f}{i}") };
+        if burnt {
+            return self.materials["sunog"].clone();
+        }
+        self.materials.get(&format!("{n}_ilaw")).filter(|_| lit).unwrap_or_else(|| &self.materials[&n]).clone()
     }
 }
 
@@ -111,20 +117,21 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     let mut skins = HashMap::new();
     let names: Vec<String> = [
         "asphalt", "floor", "concrete", "container0", "container1", "container2", "container3", "metal", "steel", "bark", "rail", "wood", "burlap", "paint", "wallin", "hollow", "bamboo", "roof", "yero", "tiles", "planks", "pawid", "bato1", "bato2",
-        "k30_acc", "trapal", "graba", "tinda", "korte", "rocket", "bala81", "mortar_t",
+        "k30_acc", "trapal", "graba", "tinda", "korte", "rocket", "bala81", "mortar_t", "sunog",
     ]
     .into_iter()
     .map(String::from)
-    .chain([("jeep", 4), ("jeepb", 6), ("trike", 6), ("motor", 5)].into_iter().flat_map(|(k, n)| (0..n).map(move |i| if i == 0 { k.to_string() } else { format!("{k}{i}") })))
+    .chain([("jeep", 4), ("jeepb", 6), ("trike", 6), ("motor", 8), ("scoot", 5), ("ebike", 5), ("tank", 2)].into_iter().flat_map(|(k, n)| (0..n).map(move |i| if i == 0 { k.to_string() } else { format!("{k}{i}") })))
     .chain(WeaponId::ALL.iter().map(|w| w.stats().file.to_string()))
     .chain(LOOKS.iter().map(|l| l.0.to_string()))
     // mga props na na-scan; galing sa mga modelo ng gusali
     .chain(include_str!("../../../assets/textures/props.txt").lines().filter(|l| !l.is_empty()).map(String::from))
     .collect();
     let mut maps: HashMap<&str, (Handle<Image>, Handle<Image>)> = HashMap::new();
+    let mut lamps: HashMap<&str, Handle<Image>> = HashMap::new();
     let lm = crate::knob("LM", 330.0);
     for n in &names {
-        let shared = ["container", "jeepb", "jeep", "trike", "motor"].into_iter().find(|k| n.starts_with(k)).unwrap_or(n);
+        let shared = ["container", "jeepb", "jeep", "trike", "motor", "scoot", "ebike", "tank"].into_iter().find(|k| n.starts_with(k)).unwrap_or(n);
         let (orm, normal) = maps.entry(shared).or_insert_with(|| (img(format!("{shared}_orm.jpg"), false), img(format!("{shared}_n.jpg"), false))).clone();
         let m = StandardMaterial {
             base_color_texture: Some(img(format!("{n}_c.jpg"), true)),
@@ -142,10 +149,15 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
         if LOOKS.iter().any(|l| l.0 == n.as_str()) {
             skins.insert(n.to_string(), balat.add(BalatMat { base: m.clone(), extension: BalatExt { k: Vec4::new(1.0, 0.0, 0.0, 0.0) } }));
         }
-        if ["jeep", "jeepb", "trike", "motor"].contains(&n.as_str()) {
-            // sunog na sasakyan
-            let t = StandardMaterial { base_color: Color::linear_rgb(0.07, 0.06, 0.055), metallic: 0.3, reflectance: 0.15, ..m.clone() };
-            materials.insert(format!("{n}_sunog"), mats.add(t));
+        if n == "sunog" {
+            // bagong sabog: may baga pa sa mga siwang
+            let e = img("sunog_e.jpg".into(), true);
+            materials.insert("sunog_baga".into(), mats.add(StandardMaterial { emissive: LinearRgba::rgb(2.2, 2.2, 2.2), emissive_texture: Some(e), ..m.clone() }));
+        }
+        if let Some(k) = ["motor", "scoot", "ebike", "tank"].into_iter().find(|k| n.starts_with(k)) {
+            // may nagmamaneho: bukas ang mga ilaw
+            let e = lamps.entry(k).or_insert_with(|| img(format!("{k}_e.jpg"), true)).clone();
+            materials.insert(format!("{n}_ilaw"), mats.add(StandardMaterial { emissive: LinearRgba::rgb(3.2, 3.2, 3.2), emissive_texture: Some(e), ..m.clone() }));
         }
         let mut tint = |i: usize, c: [f32; 3]| {
             let t = StandardMaterial { base_color: Color::linear_rgb(c[0], c[1], c[2]), ..m.clone() };
@@ -302,7 +314,7 @@ pub struct Sun;
 pub fn dress(mut commands: Commands, q: Query<(Entity, &GltfMaterialName), Added<GltfMaterialName>>, parents: Query<&ChildOf>, vm: Query<(), With<ViewModelRoot>>, lib: Res<Library>) {
     for (e, name) in &q {
         // sa cars.rs pinipinturahan ang mga sasakyan
-        if ["jeep", "jeepb", "trike", "motor"].contains(&name.0.as_str()) {
+        if KOTSE.contains(&name.0.as_str()) {
             continue;
         }
         let mut ec = commands.entity(e);

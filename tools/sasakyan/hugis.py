@@ -20,15 +20,18 @@ class Hugis:
             P = [me.vertices[i].co for i in p.vertices]; n, c = p.normal, p.center; k = max(range(3), key=lambda i: abs(n[i])); t = how; r = None
             if how == "skin":
                 labas = n[k] * c[k] > 0 if s.name != "trike" else (n[k] * (c - V((.52, -.2, 0)))[k] > 0 if c.x > -.1 else k == 1 and n.y > 0)
-                if k == 0 and labas: r = S["R" if n.x > 0 else "L"]; a = [((q.y - S["yb"]) / (S["yf"] - S["yb"]), q.z) for q in P]; a = a if n.x > 0 else [(1 - u, z) for u, z in a]
-                elif k == 1 and labas: w = dict(jeep=1.1, jeepb=1.1, trike=1.25, motor=.45)[s.name]; r = S["F" if n.y > 0 else "B"]; a = [((q.x + w) / (2 * w), q.z) for q in P]; a = [(1 - u, z) for u, z in a] if n.y > 0 else a
+                if s.name == "tank" and k == 2: r = S["T"]; b = None; a = [((q.y - S["yb"]) / (S["yf"] - S["yb"]), S["z1"] - (q.x + 1.6) / 3.2 * (S["z1"] - S["z0"])) for q in P]
+                elif k == 0 and labas: r = S["R" if n.x > 0 else "L"]; a = [((q.y - S["yb"]) / (S["yf"] - S["yb"]), q.z) for q in P]; a = a if n.x > 0 else [(1 - u, z) for u, z in a]
+                elif k == 1 and labas: w = dict(jeep=1.1, jeepb=1.1, trike=1.25, motor=.45, scoot=.45, ebike=.55, tank=1.6)[s.name]; r = S["F" if n.y > 0 else "B"]; a = [((q.x + w) / (2 * w), q.z) for q in P]; a = [(1 - u, z) for u, z in a] if n.y > 0 else a
                 if r: b = [(r[0] + u * r[2], r[1] + (S["z1"] - z) / (S["z1"] - S["z0"]) * r[3]) for u, z in a]
-                else: t = "main" if s.name == "motor" else "galva"
+                else: t = "main" if s.name in ("motor", "scoot", "ebike", "tank") else "galva"
+            elif how in ("hl", "tl"):   # mga ilaw: diretsong tama ng larawan mula sa harap (hl) o likod (tl)
+                x0, x1, z0, z1 = S[how]; r = S[how.upper()]; cl = lambda v: min(.995, max(.005, v)); b = [(r[0] + (cl((x1 - q.x) / (x1 - x0)) if how == "hl" else cl((q.x - x0) / (x1 - x0))) * r[2], r[1] + cl((z1 - q.z) / (z1 - z0)) * r[3]) for q in P]
             elif how == "bubong":
                 if n.z > .15 or k != 2: r = S["T"]; b = [(r[0] + (q.y - S["yb"]) / (S["yf"] - S["yb"]) * r[2], r[1] + min(1, max(0, (q.x + 1.25) / 2.5)) * r[3]) for q in P]
                 else: t = "loob"
             if r is None:
-                i = pinta.SWATCH.index(t); x0, y0 = sx + (i % 4) * (sw + 8) + 10, sy + (i // 4) * (sh + 8) + 10; W, H = sw - 20, sh - 20; f, g = ((1, 2), (0, 2), (0, 1))[k]; u0, v0 = min(q[f] for q in P), min(q[g] for q in P); d = max(max(q[f] for q in P) - u0, max(q[g] for q in P) - v0, .8); b = [(x0 + (q[f] - u0) / d * W, y0 + (q[g] - v0) / d * min(W, H)) for q in P]
+                x0, y0, W, H = pinta.swbox(S, pinta.SWATCH.index(t)); x0, y0, W, H = x0 + 10, y0 + 10, W - 20, H - 20; f, g = ((1, 2), (0, 2), (0, 1))[k]; u0, v0 = min(q[f] for q in P), min(q[g] for q in P); d = max(max(q[f] for q in P) - u0, max(q[g] for q in P) - v0, .8); b = [(x0 + (q[f] - u0) / d * W, y0 + (q[g] - v0) / d * min(W, H)) for q in P]
             for li, (u, v) in zip(p.loop_indices, b): l.data[li].uv = (u / N, 1 - v / N)
         o.data.materials.clear(); o.data.materials.append(mat(s.name))
     # ---- mga hugis ----
@@ -57,14 +60,42 @@ class Hugis:
     def arch(s, y, r0, x0, x1, z=.38, how="skin", a0=-8, a1=188, flare=.05, n=14, drop=0.):
         """Tapaludo: balat sa ibabaw ng gulong mula x0 hanggang x1"""
         A = [math.radians(a0 + (a1 - a0) * i / n) for i in range(n + 1)]; return s.loft([[V((x, y + math.cos(a) * r, z + math.sin(a) * r)) for a in A] for x, r in ((x0, r0), (x1 - math.copysign(.05, x1 - x0), r0), (x1, r0 - flare))], how, thick=.012)
-    def gulong(s, name, at, r, w, hub="main", spokes=0, mags=False, rotor=.135):
+    def mukha(s, pts, f, how, kapal=.02, hati=2, mag=.05):
+        """Balat na sumusunod sa kurbang y = f(x, z); pts = gilid sa (x, z); may lalim na kapal papasok"""
+        bm = bmesh.new(); vs = [bm.verts.new((x, 0, z)) for x, z in pts]; bm.faces.new(vs); bmesh.ops.triangulate(bm, faces=bm.faces[:], ngon_method="EAR_CLIP")
+        for _ in range(hati):
+            e = [e for e in bm.edges if e.calc_length() > mag]
+            if e: bmesh.ops.subdivide_edges(bm, edges=e, cuts=1); bmesh.ops.triangulate(bm, faces=[g for g in bm.faces if len(g.verts) > 3]); bmesh.ops.beautify_fill(bm, faces=bm.faces[:], edges=[e for e in bm.edges if not e.is_boundary])
+        for v in bm.verts: v.co.y = f(v.co.x, v.co.z)
+        sg = 1 if kapal > 0 else -1; x = bmesh.ops.extrude_edge_only(bm, edges=[e for e in bm.edges if e.is_boundary])
+        for v in x["geom"]:
+            if isinstance(v, bmesh.types.BMVert): v.co.y -= kapal
+        o = obj_from_bm(bm, "m", "dark", 34, uv=False)
+        if sum(p.normal.y * p.area for p in o.data.polygons) * sg < 0: o.data.flip_normals()
+        return s.add(o, how)
+    def butas(s, labas, mga, x, w, how):
+        """Lapat na bakal sa plano ng YZ na may mga butas"""
+        bm = bmesh.new(); E = []
+        for q in [labas] + mga: vs = [bm.verts.new((x, y, z)) for y, z in q]; E += [bm.edges.new((vs[i], vs[(i + 1) % len(vs)])) for i in range(len(vs))]
+        bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=E); g = bmesh.ops.extrude_face_region(bm, geom=bm.faces[:]); bmesh.ops.translate(bm, vec=(w, 0, 0), verts=[v for v in g["geom"] if isinstance(v, bmesh.types.BMVert)])
+        return s.add(obj_from_bm(bm, "b", "dark", 30, uv=False), how)
+    def disko(s, x, R, n=48):
+        """Disc ng preno: singsing na may walong malaking butas, walong paikot na hiwa at mga pares ng butas; apat na baluktot na braso at gitnang singsing"""
+        P = lambda r, a: (math.cos(a) * r * R, math.sin(a) * r * R); C = lambda r, a, c, k=6: [(P(r, a)[0] + math.cos(i * math.tau / k) * c * R, P(r, a)[1] + math.sin(i * math.tau / k) * c * R) for i in range(k)]; K = []
+        for i in range(8):
+            b = i * math.tau / 8; D = lambda L: [P(r, b + math.radians(d)) for d, r in L]
+            K += [C(.93, b, .026), C(.825, b + .035, .026), D([(7, .90), (9, .945), (17, .945), (22, .935), (22.5, .86), (20, .78), (17, .80), (15, .845), (9, .85)]), D([(28, .79), (30, .765), (33, .81), (36, .87), (39.5, .915), (39, .945), (35, .93), (32, .87)])]
+        s.butas([P(1, i * math.tau / n) for i in range(n)], [[P(.735 - (.02 if i % 8 in (0, 1) else 0), i * math.tau / 32) for i in range(32)]] + K, x, .0045, "bakal")
+        s.butas([P(.40, i * math.tau / 32) for i in range(32)], [[P(.25, i * math.tau / 24) for i in range(24)]] + [C(.33, i * math.tau / 4 + .1, .04, 8) for i in range(4)] + [[P(r, i * math.tau / 4 + .1 + math.radians(d)) for r, d in ((.30, 18), (.36, 18), (.365, 45), (.36, 72), (.30, 72), (.295, 45))] for i in range(4)], x - .001, .0045, "galva")
+        for i in range(4): a = i * math.tau / 4 + .1; m = [(.38, .12), (.50, .085), (.62, .06), (.76, .04)]; q = [P(r_, a + (r_ - .38) * .55 + w_ * 1.0) for r_, w_ in m] + [P(r_, a + (r_ - .38) * .55 - w_ * 1.0) for r_, w_ in m[::-1]]; s.butas(q, [], x + .0005, .0035, "galva")
+    def gulong(s, name, at, r, w, hub="main", spokes=0, mags=False, rotor=.135, panig=1, tadyang=5):
         """Isang gulong bilang sariling node, gitna sa zero"""
         keep, s.parts = s.parts, []; h = w / 2; t = r * (.21 if mags else .30)
         o = lathe([(r - t, -h * .8), (r - t * .35, -h), (r - .02, -h * .86), (r, -h * .5), (r, h * .5), (r - .02, h * .86), (r - t * .35, h), (r - t, h * .8)], "dark", 26 if not spokes else 24); bm = bmesh.new(); bm.from_mesh(o.data); [bmesh.ops.delete(bm, geom=[f for f in bm.faces if len(f.verts) > 8], context="FACES_ONLY")]; bm.to_mesh(o.data); bm.free(); o.data.transform(Matrix.Rotation(math.pi / 2, 4, "Y")); s.add(o, "goma")
         if mags:   # aloy na rim, limang tadyang, at rotor ng preno
-            s.lathe([(r - t + .004, -h * .8), (r - t + .004, h * .8), (r - t - .016, h * .8), (r - t - .026, 0), (r - t - .016, -h * .8)], (0, 0, 0), "X", "upuan", 32, True); s.add(cyl((-h * .8, 0, 0), (h * .8, 0, 0), .032, "dark", seg=12), "loob"); [s.lathe([(rot - .034, 0), (rot, 0), (rot, .004), (rot - .034, .004)], (h * .95, 0, 0), "X", "chrome", 28, True) for rot in (rotor,)]; [s.tube([(h * .95 + .002, math.cos(a) * .03, math.sin(a) * .03), (h * .95 + .002, math.cos(a + .5) * (rotor - .03), math.sin(a + .5) * (rotor - .03))], .006, "loob", 5) for a in [i * math.tau / 5 for i in range(5)]]
-            for i in range(5):   # nakahating tadyang
-                for sg in (-1, 1): q = plate([(-.011, .02), (.011, .02), (sg * .046 + .008, r - t - .010), (sg * .046 - .008, r - t - .010)], .018, "dark", bevel=.003, seg=1); q.data.transform(Matrix.Rotation(i * math.tau / 5, 4, "X")); s.add(q, "upuan")
+            s.lathe([(r - t + .004, -h * .8), (r - t + .004, h * .8), (r - t - .016, h * .8), (r - t - .026, 0), (r - t - .016, -h * .8)], (0, 0, 0), "X", "upuan", 32, True); s.add(cyl((-h * .8, 0, 0), (h * .8, 0, 0), .032, "dark", seg=12), "loob"); s.disko(h * .95 if panig > 0 else -h * .95 - .0045, rotor) if rotor else None
+            for i in range(tadyang):   # nakahating tadyang
+                for sg in (-1, 1): q = plate([(-.011, .02), (.011, .02), (sg * .046 + .008, r - t - .010), (sg * .046 - .008, r - t - .010)], .018, "dark", bevel=.003, seg=1); q.data.transform(Matrix.Rotation(i * math.tau / tadyang, 4, "X")); s.add(q, "upuan")
         for d in () if mags else (1, -1):
             if spokes: s.lathe([(r - t + .004, -.012), (r - t + .004, .012), (r - t - .022, .012), (r - t - .022, -.012)], (d * h * .45, 0, 0), "X", "chrome", 24) if d > 0 else None
             else:
@@ -76,7 +107,7 @@ class Hugis:
         o = join(s.parts, name); tatlo(o); o.location = at; s.parts = keep; return o
     def ilaw(s, at, r, d=1): s.lathe([(r * .7, -.10), (r * 1.12, -.02), (r * 1.15, .025), (r, .03)], at, "Y" if d > 0 else "-Y", "chrome", 18); s.lathe([(r, .02), (r * .8, .045), (r * .4, .06), (.001, .064)], at, "Y" if d > 0 else "-Y", "ilaw" if d > 0 else "pula", 18)
     def tapos(s, wheels):
-        b = join(s.parts, "katawan"); tatlo(b); me = b.data.copy(); lo = bpy.data.objects.new("malayo", me); bpy.context.scene.collection.objects.link(lo); q = lo.modifiers.new("d", "DECIMATE"); q.ratio = .16; bpy.context.view_layer.objects.active = lo; bpy.ops.object.select_all(action="DESELECT"); lo.select_set(True); bpy.ops.object.modifier_apply(modifier="d"); wheels = wheels + [lo]; export(f"{MODELS}/{s.name}.glb", [b] + wheels); print(s.name, sum(len(p.vertices) - 2 for o in [b] + wheels for p in o.data.polygons), "tatsulok", [round(v, 2) for v in b.dimensions])
+        b = join(s.parts, "katawan"); tatlo(b); me = b.data.copy(); lo = bpy.data.objects.new("malayo", me); bpy.context.scene.collection.objects.link(lo); q = lo.modifiers.new("d", "DECIMATE"); q.ratio = .16 if s.name[0] in "jt" else .30; bpy.context.view_layer.objects.active = lo; bpy.ops.object.select_all(action="DESELECT"); lo.select_set(True); bpy.ops.object.modifier_apply(modifier="d"); wheels = wheels + [lo]; export(f"{MODELS}/{s.name}.glb", [b] + wheels); print(s.name, sum(len(p.vertices) - 2 for o in [b] + wheels for p in o.data.polygons), "tatsulok", [round(v, 2) for v in b.dimensions])
 
 
 def sulok(q, off, n=7, dulo=-2.36, simula=.50):
@@ -247,14 +278,25 @@ def motor():
         s.tube([(q * .078, .45, .985), (q * .15, .435, 1.005), (q * .25, .385, 1.005), (q * .345, .325, .99)], .011, "loob", 8); s.tube([(q * .235, .392, 1.006), (q * .355, .320, .988)], .0175, "goma", 10); s.lathe([(.019, 0), (.019, .014), (.010, .018)], (q * .36, .317, .987), "X" if q > 0 else "-X", "chrome", 10)
         s.tube([(q * .19, .435, 1.00), (q * .25, .455, 1.00), (q * .345, .405, .985)], .005, "loob", 5); s.box((lo(q * .18, q * .225)[0], .385, .985), (lo(q * .18, q * .225)[1], .425, 1.035), "loob", .008)
         s.tube([(q * .20, .41, 1.03), (q * .205, .405, 1.09), (q * .245, .40, 1.155)], .006, "goma", 6); s.loft([[V((q * (.265 + a * .062 * k), .395 + d + abs(a) * .006, 1.190 + b * .036 * k)) for a, b in ((-1, -.3), (-.55, .75), (.5, 1), (1, .35), (.75, -.75), (-.3, -1))] for d, k in ((.022, .55), (.010, 1.), (-.004, 1.))], "loob", close=True); s.loft([[V((q * (.265 + a * .054), .3895 + abs(a) * .006, 1.190 + b * .030)) for a, b in ((-1, -.3), (-.55, .75), (.5, 1), (1, .35), (.75, -.75), (-.3, -1))] for _ in (0,)] + [[V((q * .265, .3895, 1.19)) for _ in range(6)]], "chrome", close=False)
-        s.loft([[V((q * (.105 + a * .030), y, .865 + b * .012)) for a, b in ((-1, -1), (-1, 1), (1, .6), (1, -.6))] for y in (.50, .545)], "pula", close=True)   # signal light
     s.box((-.105, .435, .955), (.105, .485, .985), "loob", .010); s.box((-.10, .495, .70), (.10, .555, .735), "loob", .010); s.tube([(0, .44, .98), (0, .525, .71)], .026, "loob", 8)
     A = [math.radians(18 + 128 * i / 13) for i in range(14)]; s.loft([[V((x, .64 + math.cos(a) * (.322 + dz + (.010 if i in (0, 13) else 0)), .29 + math.sin(a) * (.322 + dz))) for i, a in enumerate(A)] for x, dz in ((-.060, -.030), (-.050, .0), (-.018, .016), (.018, .016), (.050, .0), (.060, -.030))], "skin", thick=.006, smooth=30)
-    # ulo: matulis na takip, malinaw na ilaw, maliit na windscreen
-    s.loft([[V((a * w, y + ys * b, z0 + b * (z1 - z0))) for a, b in ((-.35, 0), (-.85, .22), (-1, .55), (-.62, 1), (.62, 1), (1, .55), (.85, .22), (.35, 0))] for y, ys, w, z0, z1 in ((.36, .0, .070, .90, 1.015), (.43, -.02, .125, .80, 1.05), (.52, -.05, .130, .755, 1.045), (.60, -.10, .100, .745, .985), (.645, -.13, .055, .755, .91))], "skin", close=True, smooth=22)
-    s.loft([[V((a * w, y, z)) for a, y, z in ((-1, .585, .895), (-.55, .645, .775), (0, .662, .752), (.55, .645, .775), (1, .585, .895), (.45, .605, .915), (0, .618, .895), (-.45, .605, .915))] for w in (.080, .088)] , "ilaw", close=False) if False else None
-    for q in Q: s.loft([[V((q * x, y + o, z)) for x, y, z in ((.010, .668, .770), (.045, .652, .775), (.088, .598, .868), (.104, .560, .915), (.052, .600, .905), (.010, .628, .872))] for o in (-.03, .008)], "ilaw", close=True, smooth=20)
-    s.box((-.012, .625, .76), (.012, .672, .875), "loob", .004); s.loft([[V((x * w, y, z)) for x in (-1, -.5, 0, .5, 1)] for w, y, z in ((.082, .565, 1.000), (.072, .505, 1.060), (.050, .455, 1.095))], "loob", thick=.006); s.box((-.055, .385, 1.005), (.055, .415, 1.045), "loob", .010); s.box((-.042, .382, 1.012), (.042, .386, 1.038), "ilaw", .0)
+    # ulo: malaking lente na hugis kalasag, ilaw sa gilid na may kahel, maliit na V sa itaas, at itim na visor
+    X = lambda z, T: next((a[1] + (b[1] - a[1]) * (z - a[0]) / (b[0] - a[0]) for a, b in zip(T, T[1:]) if z <= b[0]), T[-1][1])
+    ff = lambda x, z: X(max(z, .70), ((.70, .640), (.735, .668), (.775, .684), (.83, .683), (.905, .652), (.955, .610), (1.01, .545))) - 4.6 * x * x
+    kal = lambda p: p + [(-x, z) for x, z in p[::-1] if x > .0005]
+    gilid = kal([(0, .985), (.05, .992), (.100, .990), (.152, 1.000), (.160, .972), (.146, .905), (.124, .842), (.106, .775), (.074, .722), (.034, .700), (0, .697)])
+    s.mukha(gilid, lambda x, z: ff(x, z) - .010, "skin", .012, 3, .035)
+    R = lambda k, y, dz: [V((x * k, (ff(x, z) - .020) * (1 - t) + y * t, (z - .87) * k + .87 + dz)) for x, z in gilid for t in (1. if y else 0.,)]
+    s.loft([R(1., 0, 0), [V((x * 1.04, ff(x, z) - .055, (z - .87) * 1.02 + .872)) for x, z in gilid], [V((x * .92, .47 - .25 * abs(x), (z - .87) * .92 + .885)) for x, z in gilid], [V((x * .62, .39, (z - .87) * .66 + .90)) for x, z in gilid]], "skin", close=True, smooth=30)
+    s.mukha(kal([(0, .903), (.080, .905), (.092, .866), (.086, .828), (.076, .780), (.050, .746), (.026, .730), (0, .728)]), lambda x, z: ff(x, z) + .012 - 1.2 * x * x, "hl", .026)
+    s.mukha([(.095, .908), (.100, .842), (.130, .882), (.150, .976), (.133, .965)], lambda x, z: ff(x, z) + .006, "hl", .02); s.mukha([(-x, z) for x, z in [(.095, .908), (.100, .842), (.130, .882), (.150, .976), (.133, .965)]][::-1], lambda x, z: ff(x, z) + .006, "hl", .02)
+    s.mukha(kal([(0, .945), (.024, .959), (.040, .959), (.031, .934), (0, .912)]), lambda x, z: ff(x, z) + .004, "hl", .014)
+    vv = lambda x, z: .622 - (z - .955) * .92 - 2.6 * x * x
+    s.mukha(kal([(0, .955), (.022, .969), (.050, .969), (.062, .955), (.082, .992), (.098, .985), (.088, 1.060), (.066, 1.098), (.030, 1.112), (0, 1.114)]), vv, "dalawa", .014); s.mukha(kal([(0, 1.040), (.018, 1.048), (.018, 1.062), (0, 1.072)]), lambda x, z: vv(x, z) + .0015, "kintab", .002, 0)
+    for q in Q:   # tangkay ng signal light sa ilalim ng ilaw, itim na baba
+        s.tube([(q * .05, .600, .705), (q * .13, .605, .712)], .009, "loob", 6); s.lathe([(.012, -.034), (.024, -.012), (.025, .010), (.021, .020)], (q * .150, .610, .713), "Y", "loob", 12); s.lathe([(.022, .018), (.020, .032), (.010, .042), (.001, .044)], (q * .150, .610, .713), "Y", "amber", 12)
+    s.loft([[V((a * w, y, z)) for a, z in ((-1, z0), (-1, z1), (1, z1), (1, z0))] for y, w, z0, z1 in ((.56, .060, .690, .715), (.635, .066, .686, .706), (.690, .030, .694, .704))], "loob", close=True)
+    s.box((-.055, .385, 1.005), (.055, .415, 1.050), "loob", .010); s.box((-.042, .382, 1.012), (.042, .386, 1.040), "led", .0)
     # gulugod ng kaha: mula ulo pababa sa ilalim ng upuan
     s.loft([sec(y, w, z0, z1, .7) for y, w, z0, z1 in ((.46, .050, .74, .90), (.38, .070, .66, .855), (.24, .082, .60, .785), (.10, .090, .57, .745), (-.05, .092, .58, .745), (-.16, .090, .62, .75))], "loob", close=True, smooth=35); s.lathe([(.028, 0), (.032, .010), (.022, .020), (.001, .022)], (0, .16, .765), "Z", "chrome", 14)
     for q in Q:
@@ -271,12 +313,12 @@ def motor():
     # radiator
     s.box((-.088, .345, .46), (.088, .375, .665), "loob", .006); [s.box((-.078, .374, .475 + i * .012), (.078, .379, .480 + i * .012), "galva", .0) for i in range(15)]
     # buntot at upuan
-    s.loft([[V((a * w, y, z0 + b * (z1 - z0))) for a, b in ((-.35, .05), (-.95, .40), (-1, .75), (-.6, 1), (.6, 1), (1, .75), (.95, .40), (.35, .05))] for y, w, z0, z1 in ((-.04, .092, .610, .735), (-.18, .108, .625, .765), (-.40, .112, .675, .815), (-.62, .096, .740, .865), (-.82, .066, .800, .905), (-.94, .030, .850, .920))], "skin", close=True, smooth=28)
+    s.loft([[V((a * w, y, z0 + b * (z1 - z0))) for a, b in ((-.35, .0), (-.95, .12), (-1, .80), (-.6, 1), (.6, 1), (1, .80), (.95, .12), (.35, .0))] for y, w, z0, z1 in ((-.04, .092, .610, .735), (-.18, .108, .625, .765), (-.40, .112, .675, .815), (-.62, .096, .740, .865), (-.82, .066, .800, .905), (-.94, .030, .850, .920))], "skin", close=True, smooth=28)
     s.loft([[V((a * w, y, z + b * .032)) for a, b in ((-1, -1), (-1, .2), (-.6, 1), (.6, 1), (1, .2), (1, -1))] for y, w, z in ((.06, .055, .765), (.0, .082, .772), (-.18, .118, .782), (-.32, .122, .790), (-.38, .112, .826), (-.54, .106, .846), (-.72, .084, .880), (-.80, .055, .895))], "goma", close=True, smooth=60)
     for q in Q: s.tube([(q * .090, -.60, .845), (q * .105, -.76, .905), (q * .085, -.92, .950), (q * .03, -.965, .955)], .011, "loob", 8)
-    s.tube([(-.03, -.965, .955), (.03, -.965, .955)], .011, "loob", 8); s.loft([[V((a * w, y, z)) for a, z in ((-1, .905), (-.6, .925), (.6, .925), (1, .905), (.5, .862), (-.5, .862))] for y, w in ((-.90, .055), (-.965, .040))], "pula", close=True)
+    s.tube([(-.03, -.965, .955), (.03, -.965, .955)], .011, "loob", 8); s.loft([[V((a * w, y, z)) for a, z in ((-1, .905), (-.6, .925), (.6, .925), (1, .905), (.5, .862), (-.5, .862))] for y, w in ((-.90, .055), (-.965, .040))], "ledpula", close=True)
     s.plate(0, [(-.74, .74), (-.88, .80), (-1.06, .565), (-1.035, .555), (-.87, .70), (-.76, .68)], .075, "goma", .006); s.box((-.10, -1.066, .55), (.10, -1.058, .65), "skin", .0)
-    for q in Q: s.tube([(q * .03, -.965, .69), (q * .10, -.985, .695)], .006, "goma", 5); s.loft([[V((q * (.12 + a * .030), y, .697 + b * .012)) for a, b in ((-1, -1), (-1, 1), (1, .6), (1, -.6))] for y in (-1.00, -.965)], "pula", close=True)
+    for q in Q: s.tube([(q * .03, -.965, .69), (q * .10, -.985, .695)], .006, "goma", 5); s.loft([[V((q * (.12 + a * .030), y, .697 + b * .012)) for a, b in ((-1, -1), (-1, 1), (1, .6), (1, -.6))] for y in (-1.00, -.965)], "amber", close=True)
     # makina
     s.box((-.090, -.12, .225), (.090, .15, .40), "loob", .03); s.lathe([(.086, 0), (.092, .010), (.082, .030), (.05, .038)], (.088, -.03, .315), "X", "loob", 20); s.lathe([(.040, 0), (.040, .006), (.001, .008)], (.126, -.03, .315), "X", "chrome", 14); s.lathe([(.070, 0), (.078, .012), (.068, .028), (.04, .034)], (-.088, .03, .315), "-X", "loob", 18); [s.lathe([(.007, 0), (.006, .008)], (.108 * q, -.03 + math.cos(a) * .078, .315 + math.sin(a) * .078), "X" if q > 0 else "-X", "chrome", 6) for q in Q for a in [i * math.tau / 7 for i in range(7)]]
     for i in range(6): z = .395 + i * .020; y = .12 + i * .012; s.box((-.066, y - .066, z), (.066, y + .066, z + .009), "galva", .003)
@@ -288,5 +330,189 @@ def motor():
     s.tapos([s.gulong("g0", (0, .64, .29), .29, .080, mags=True, rotor=.140), s.gulong("g1", (0, -.62, .29), .29, .105, mags=True, rotor=.105)])
 
 
+def salamin(s, q, y=.40, x=.265, z=1.19, matulis=False):
+    """Salamin sa manibela: tangkay, itim na likod, makintab na harap"""
+    O = ((-1, -.3), (-.55, .75), (.5, 1), (1, .35), (.75, -.75), (-.3, -1)) if matulis else ((-1, -.2), (-.8, .6), (-.2, 1), (.5, .95), (1, .4), (.95, -.4), (.5, -.95), (-.4, -.9))
+    s.tube([(q * (x - .070), y + .01, z - .17), (q * (x - .065), y + .008, z - .10), (q * (x - .015), y + .004, z - .035)], .006, "goma", 6); s.loft([[V((q * (x + a * .058 * k), y + d + abs(a) * .006, z + b * .040 * k)) for a, b in O] for d, k in ((.024, .55), (.010, 1.), (-.004, 1.))], "loob", close=True)
+    s.loft([[V((q * (x + a * .051), y - .0055 + abs(a) * .006, z + b * .034)) for a, b in O], [V((q * x, y - .0055, z)) for _ in O]], "bakal", close=False)
+
+
+def scoot():
+    """Touch 150: scooter na patag ang tapakan"""
+    reset(); s = Hugis(pinta.SCOOT, "scoot"); Q = (-1, 1); lo = lambda *v: (min(v), max(v)); kal = lambda p: p + [(-x, z) for x, z in p[::-1] if x > .0005]
+    X = lambda z, T: next((a[1] + (b[1] - a[1]) * (z - a[0]) / (b[0] - a[0]) for a, b in zip(T, T[1:]) if z <= b[0]), T[-1][1])
+    side = lambda q, pts, x, w=.012, how="skin", tilt=0., ty=0., y0=.4: s.loft([[V((q * (x + dx + tilt * (z - .5) + ty * (y - y0)), y, z)) for y, z in pts] for dx in (0, w)], how, close=True, smooth=25)
+    # mukha: ilong na matulis, dalawang lente sa ibaba, LED na paakyat sa gilid
+    ff = lambda x, z: X(max(z, .53), ((.53, .628), (.56, .650), (.635, .690), (.665, .680), (.74, .622), (.84, .535), (.95, .440), (.99, .405))) - (2.3 + 2.2 * max(0, z - .70)) * x * x
+    G = kal([(0, .978), (.050, .972), (.082, .925), (.122, .845), (.180, .772), (.224, .728), (.212, .685), (.158, .642), (.126, .566), (.072, .540), (0, .536)])
+    s.mukha(G, ff, "skin", .010, 3, .035); s.loft([[V((x, ff(x, z) - .008, z)) for x, z in G], [V((x * 1.02, ff(x, z) - .06, (z - .75) * .99 + .75)) for x, z in G], [V((x * .90, .33 + (z - .75) * .1, (z - .75) * .92 + .75)) for x, z in G]], "skin", close=True, smooth=30)
+    s.mukha([(.004, .632), (.122, .644), (.108, .556), (.062, .544), (.004, .544)], lambda x, z: ff(x, z) + .006, "hl", .014); s.mukha([(-.004, .632), (-.004, .544), (-.062, .544), (-.108, .556), (-.122, .644)], lambda x, z: ff(x, z) + .006, "hl", .014)
+    for q in Q: L = [(q * .050, .652), (q * .146, .680), (q * .209, .7125), (q * .207, .692), (q * .188, .664), (q * .138, .640), (q * .052, .640)]; s.mukha(L if q > 0 else L[::-1], lambda x, z: ff(x, z) + .005, "hl", .012)
+    s.mukha(kal([(0, .958), (.034, .955), (.050, .915), (.030, .76), (0, .70)]), lambda x, z: ff(x, z) + .006, "kintab", .010, 3, .03)   # makintab na gitna
+    # panangga sa binti: hiwang palabas sa gilid, at loob na nakaharap sa sakay
+    for q in Q:
+        side(q, [(.545, .690), (.42, .750), (.310, .775), (.268, .70), (.240, .55), (.212, .42), (.190, .335), (.34, .305), (.415, .370), (.440, .470), (.525, .560), (.600, .610)], .160, .020, "skin", .05, -.24)
+        side(q, [(.52, .575), (.46, .50), (.435, .400), (.385, .400), (.385, .520), (.44, .590)], .168, .020, "dalawa", .05, -.24)   # hiwa ng hangin
+        side(q, [(.36, .345), (.10, .350), (-.03, .372), (-.16, .455), (-.33, .490), (-.36, .400), (-.20, .320), (.02, .262), (.24, .250), (.36, .290)], .158, .020, "skin", .0)   # palda sa ilalim ng tapakan
+        s.tube([(q * .172, .30, .345), (q * .172, .02, .352), (q * .160, -.10, .405)], .010, "goma", 6)
+    s.loft([[V((a * w, y - .012 * (1 - abs(a)), z)) for a in (-1, -.55, 0, .55, 1)] for w, y, z in ((.185, .175, .335), (.198, .215, .45), (.200, .250, .62), (.178, .290, .80), (.120, .325, .925), (.075, .345, .975))], "dalawa", thick=.012, smooth=50)
+    s.box((-.045, .245, .66), (.045, .262, .74), "kintab", .006); s.lathe([(.014, 0), (.014, .006), (.004, .008)], (.075, .272, .80), "-Y", "bakal", 10)
+    # tapakan na may goma
+    s.box((-.170, -.06, .300), (.170, .30, .348), "dalawa", .012); [s.box((-.150 if q < 0 else .055, .00 + i * .045, .347), (-.055 if q < 0 else .150, .022 + i * .045, .353), "goma", .001) for q in Q for i in range(5)]; s.loft([[V((a * w, y, z)) for a, z in ((-1, z0), (-.7, z1), (.7, z1), (1, z0))] for y, w, z0, z1 in ((.22, .050, .34, .385), (.05, .055, .34, .390), (-.08, .075, .34, .470))], "dalawa", close=True, smooth=45)
+    # katawan sa ilalim ng upuan hanggang buntot
+    sec = lambda y, w, z0, z1: [V((a * w, y, z0 + b * (z1 - z0))) for a, b in ((-.45, 0), (-.98, .16), (-1, .50), (-.93, .80), (-.72, 1), (.72, 1), (.93, .80), (1, .50), (.98, .16), (.45, 0))]
+    s.loft([sec(*v) for v in ((-.055, .100, .360, .660), (-.10, .128, .375, .705), (-.20, .150, .410, .735), (-.36, .160, .470, .755), (-.54, .152, .560, .790), (-.72, .126, .655, .820), (-.86, .090, .735, .845), (-.935, .050, .785, .855))], "skin", close=True, smooth=32)
+    lap = lambda y: X(-y, ((.055, .100), (.10, .128), (.20, .150), (.36, .160), (.54, .152), (.72, .126), (.86, .090), (.935, .050)))
+    for q in Q: T_ = ((-.07, .505, .470), (-.18, .530, .500), (-.30, .565, .540), (-.42, .603, .580), (-.55, .648, .626), (-.72, .720, .700), (-.88, .795, .784)); s.loft([[V((q * (lap(y) + e), y, z)) for z, e in ((b, -.004), (b, .009), (a, .009), (a, -.004))] for y, a, b in T_], "dalawa", close=True, smooth=30)
+    # upuan na dalawang antas
+    s.loft([[V((a * w, y, z + b * .036)) for a, b in ((-1, -1), (-1.02, .1), (-.62, .95), (0, 1.05), (.62, .95), (1.02, .1), (1, -1))] for y, w, z in ((.005, .060, .705), (-.045, .098, .738), (-.14, .128, .748), (-.26, .150, .749), (-.38, .150, .758), (-.44, .142, .785), (-.55, .134, .800), (-.70, .112, .815), (-.80, .080, .826), (-.84, .045, .828))], "goma", close=True, smooth=60)
+    for q in Q: s.tube([(q * .110, -.70, .830), (q * .125, -.80, .868), (q * .105, -.93, .905), (q * .045, -.985, .912)], .0115, "loob", 8)
+    s.tube([(-.05, -.985, .912), (.05, -.985, .912)], .0115, "loob", 8)
+    # likod na ilaw, plaka, tapaludo
+    gg = lambda x, z: -(.962 - (z - .80) * .10) + 4.2 * x * x
+    s.mukha(kal([(0, .856), (.060, .852), (.124, .840), (.127, .800), (.110, .764), (.050, .753), (0, .752)]), gg, "tl", -.030); s.loft([[V((x * k, y, (z - .8) * k + .8)) for x, z in kal([(0, .866), (.060, .862), (.132, .848), (.136, .798), (.116, .754), (.050, .742), (0, .741)])] for y, k in ((-.915, 1.), (-.86, .86))], "dalawa", close=True, smooth=30)
+    s.plate(0, [(-.80, .72), (-.93, .750), (-1.065, .47), (-1.045, .455), (-.95, .60), (-.84, .56)], .070, "goma", .006); s.box((-.112, -1.072, .462), (.112, -1.064, .578), "skin", .0)
+    for q in Q: s.tube([(q * .03, -.965, .655), (q * .09, -.985, .660)], .006, "goma", 5); s.loft([[V((q * (.112 + a * .028), y, .662 + b * .012)) for a, b in ((-1, -1), (-1, 1), (1, .6), (1, -.6))] for y in (-1.00, -.968)], "amber", close=True)
+    A = [math.radians(48 + 95 * i / 9) for i in range(10)]; s.loft([[V((x, -.62 + math.cos(a_) * (.300 + dz), .275 + math.sin(a_) * (.300 + dz))) for a_ in A] for x, dz in ((-.060, -.02), (-.048, .008), (.048, .008), (.060, -.02))], "loob", thick=.006)
+    # tinidor, tapaludo at preno
+    for q in Q: s.tube([(q * .072, .470, .70), (q * .074, .560, .50), (q * .074, .625, .335), (q * .074, .655, .262)], .021, "loob", 9); s.tube([(q * .072, .400, .88), (q * .072, .475, .69)], .015, "bakal", 8)
+    s.box((.050, .555, .300), (.086, .625, .385), "loob", .010); s.tube([(0, .34, 1.0), (0, .45, .74)], .026, "loob", 8)
+    A = [math.radians(8 + 138 * i / 15) for i in range(16)]; K_ = lambda i: .25 + .75 * min(1, i / 4); s.loft([[V((x * K_(i), .66 + math.cos(a) * (.300 + dz + (.020 if i == 0 else 0)), .265 + math.sin(a) * (.300 + dz))) for i, a in enumerate(A)] for x, dz in ((-.074, -.045), (-.066, -.004), (-.030, .020), (0, .026), (.030, .020), (.066, -.004), (.074, -.045))], "skin", thick=.006, smooth=34)
+    # manibela at takip nito, panukat
+    s.loft([[V((a * w, y, z0 + b * (z1 - z0))) for a, b in ((-.5, 0), (-1, .35), (-.9, .8), (-.45, 1), (.45, 1), (.9, .8), (1, .35), (.5, 0))] for y, w, z0, z1 in ((.315, .085, .965, 1.045), (.36, .155, .955, 1.060), (.41, .150, .950, 1.075), (.455, .090, .955, 1.050), (.485, .040, .968, 1.010))], "skin", close=True, smooth=34)
+    s.mukha(kal([(0, 1.128), (.040, 1.118), (.070, 1.075), (.078, 1.035), (.040, .990), (0, .978)]), lambda x, z: .500 - (z - .98) * .72 - 3.2 * x * x, "kintab", .012); s.loft([[V((a * .072, .345 + .06 * t, 1.040 + .036 * t + .010 * k)) for t, k in ((0, 0), (1, 0), (1, -1), (0, -1))] for a in (-1, 1)], "usok", close=True); s.loft([[V((a * .052, .3525 + .045 * t, 1.0465 + .027 * t)) for a in (-1, 1)] for t in (0, 1)], "led", thick=.001)
+    for q in Q:
+        s.tube([(q * .12, .385, 1.005), (q * .22, .372, 1.010), (q * .345, .318, .990)], .011, "loob", 8); s.tube([(q * .235, .367, 1.008), (q * .355, .314, .988)], .0175, "goma", 10); s.lathe([(.019, 0), (.019, .014), (.010, .018)], (q * .36, .311, .987), "X" if q > 0 else "-X", "bakal", 10); s.tube([(q * .19, .420, 1.00), (q * .25, .440, 1.00), (q * .345, .390, .985)], .005, "bakal", 5); s.box((lo(q * .18, q * .225)[0], .365, .990), (lo(q * .18, q * .225)[1], .405, 1.032), "loob", .008); salamin(s, q, .395, .270, 1.205)
+    # makina at CVT sa kaliwa, tambutso sa kanan, shock
+    s.loft([[V((-.052 - w * dx, y, z)) for y, z in ((-.14, .245), (-.10, .330), (-.18, .395), (-.34, .385), (-.56, .365), (-.70, .325), (-.725, .265), (-.66, .205), (-.50, .195), (-.24, .205))] for dx, w in ((0, 1), (.085, 1), (.100, .97))], "loob", close=True, smooth=28); [s.lathe([(r_, 0), (r_ * .94, .010), (r_ * .5, .012)], (-.150, y, z), "-X", "usok", 18) for r_, y, z in ((.070, -.20, .305), (.062, -.60, .270))]; [s.lathe([(.007, 0), (.006, .008)], (-.150, y, z), "-X", "bakal", 6) for y, z in ((-.14, .26), (-.27, .375), (-.42, .375), (-.52, .355), (-.40, .205), (-.28, .215), (-.67, .335))]
+    s.box((-.055, -.30, .225), (.085, .00, .385), "loob", .03); s.box((-.045, -.06, .28), (.045, .10, .37), "galva", .02); s.lathe([(.055, 0), (.050, .018), (.03, .022)], (.085, -.17, .30), "X", "loob", 16)
+    s.tube([(-.095, -.60, .315), (-.105, -.50, .600)], .020, "loob", 8); s.tube([(-.095, -.585, .36), (-.103, -.52, .55)], .030, "pula", 10); s.tube([(.080, -.62, .275), (.085, -.30, .30)], .016, "loob", 7)
+    s.tube([(.02, .06, .31), (.05, .04, .225), (.085, -.12, .195), (.110, -.27, .215)], .016, "bakal", 9); a, b = V((.128, -.25, .222)), V((.160, -.86, .375)); C_ = lambda t0, t1, r0, r1, how, o=(0, 0, 0): s.add(cyl(a.lerp(b, t0) + V(o), a.lerp(b, t1) + V(o), r0, "dark", r2=r1, seg=18, bevel=0), how)
+    C_(0, .16, .026, .056, "loob"); C_(.16, .86, .060, .064, "loob"); C_(.86, .97, .064, .046, "loob"); C_(.955, .975, .026, .026, "goma"); C_(.22, .74, .050, .054, "bakal", (.020, -.002, .006)); C_(.28, .50, .052, .054, "usok", (.0225, -.002, .007))
+    s.tube([(-.09, .00, .255), (-.15, .10, .08), (-.17, .13, .03)], .009, "loob", 6); s.tube([(-.07, -.10, .22), (-.09, -.26, .15), (.09, -.26, .15), (.07, -.10, .22)], .010, "loob", 6)
+    for q in Q: s.tube([(q * .11, -.42, .400), (q * .20, -.42, .405)], .012, "goma", 8)
+    s.tapos([s.gulong("g0", (0, .66, .265), .265, .085, mags=True, rotor=.118), s.gulong("g1", (0, -.62, .275), .275, .105, mags=True, rotor=None)])
+
+
+def ebike():
+    """TROPA EV: apat na gulong, apat na upuan, bubong at basket sa likod"""
+    reset(); s = Hugis(pinta.EBIKE, "ebike"); Q = (-1, 1); lo = lambda *v: (min(v), max(v)); kur = lambda x: .55 * abs(x) ** 3
+    arko = lambda y, r_=.285, a0=8, a1=172, n=12: [(y + math.cos(math.radians(a0 + (a1 - a0) * i / n)) * r_, .23 + math.sin(math.radians(a0 + (a1 - a0) * i / n)) * r_) for i in range(n + 1)]
+    side = lambda q, pts, x, w=.012, how="skin": s.butas(pts, [], q * x if q > 0 else -x - w, w, how)
+    # harap: ilong, hood, gilid na may arko ng gulong
+    Pf = [(1.150, .335), (1.185, .420), (1.212, .560), (1.208, .700), (1.170, .820), (1.090, .885), (.960, .925), (.80, .970), (.700, 1.000)]; W_ = (-.50, -.485, -.44, -.34, -.18, 0, .18, .34, .44, .485, .50); dz = lambda x, z: z - (.030 * max(0, abs(x) - .40) / .10 if z > .8 else 0)
+    H_ = lambda a, b, how: s.loft([[V((x, y - kur(x) * (1 if y > 1 else .5), dz(x, z))) for y, z in Pf[a:b]] for x in W_], how, thick=.012, smooth=40)
+    H_(0, 2, "skin"); H_(1, 7, "hl"); H_(6, 9, "skin")
+    for q in Q:
+        side(q, [(.592, .345), (.60, .955), (.700, .972)] + [(y - .035 - (.034 if y > 1 else 0), z - .030) for y, z in Pf[7:5:-1]] + [(y - .069, z - (.030 if z > .8 else 0)) for y, z in Pf[5:0:-1]] + arko(.86, a0=35, a1=158), .455, .045, "skin")
+        s.loft([[V((q * x, .86 + math.cos(math.radians(a)) * .285, .23 + math.sin(math.radians(a)) * .285)) for a in range(0, 181, 15)] for x in (.30, .47)], "loob", thick=.006); s.loft([[V((q * x, .86 + math.cos(math.radians(a)) * (.285 + e), .23 + math.sin(math.radians(a)) * (.285 + e))) for a in range(4, 177, 14)] for x, e in ((.495, .0), (.515, .004), (.515, .024), (.500, .026))], "dalawa", thick=.004)
+    # bumper na itim na tubo
+    s.tube([(-.50, 1.10, .425), (-.47, 1.235, .425), (-.38, 1.290, .425), (0, 1.310, .425), (.38, 1.290, .425), (.47, 1.235, .425), (.50, 1.10, .425)], .018, "kintab", 9); s.tube([(-.40, 1.16, .325), (-.34, 1.255, .325), (0, 1.275, .325), (.34, 1.255, .325), (.40, 1.16, .325)], .015, "kintab", 8); [s.tube([(x, 1.283 - abs(x) * .03, .435), (x, 1.262 - abs(x) * .03, .32), (x, 1.10, .29)], .012, "kintab", 7) for x in (-.24, 0, .24)]
+    s.box((-.17, 1.206, .462), (.17, 1.214, .592), "skin", .0) if False else None
+    # sahig, sill, at panel sa paanan
+    s.box((-.46, -.52, .255), (.46, .66, .318), "dalawa", .012); [s.box((lo(q * .455, q * .500)[0], -.55, .235), (lo(q * .455, q * .500)[1], .60, .335), "loob", .014) for q in Q]; [s.box((-.40, -.44 + i * .075, .317), (.40, -.40 + i * .075, .323), "goma", .001) for i in range(13)]
+    s.loft([[V((x, y, z)) for x in (-.455, -.2, .2, .455)] for y, z in ((.600, .31), (.655, .55), (.640, .80), (.585, .900), (.585, .975), (.70, 1.000))], "dalawa", thick=.014, smooth=30); s.box((.08, .575, .72), (.40, .640, .86), "loob", .012); s.box((-.34, .568, .905), (-.16, .590, .965), "kintab", .006); s.box((-.325, .566, .912), (-.175, .569, .958), "led", .0)
+    # manibela sa kaliwa
+    c, d, u = V((-.25, .345, 1.020)), V((0, .58, -.62)).normalized(), V((0, .62, .58)).normalized() ; e1 = V((1, 0, 0)); e2 = d.cross(e1).normalized()
+    n = 22; pt = [c + (e1 * math.cos(i * math.tau / n) + e2 * math.sin(i * math.tau / n)) * .165 for i in range(n)]; s.tube(pt + [pt[0], pt[1]], .013, "goma", 8); s.tube([c + d * .02, c + d * .30, c + d * .48], .020, "loob", 8); s.add(cyl(c - d * .008, c + d * .035, .046, "dark", seg=14), "loob"); [s.tube([c + d * .015, c + (e1 * math.cos(a) + e2 * math.sin(a)) * .160], .009, "loob", 6) for a in (0, math.pi, -math.pi / 2 if e2.z > 0 else math.pi / 2)]
+    s.box((-.31, .545, .335), (-.24, .575, .43), "goma", .008); s.box((-.20, .550, .335), (-.14, .580, .41), "goma", .008)
+    # hamba ng windshield at bubong
+    fr = [(.685, .990), (.560, 1.260), (.445, 1.500), (.370, 1.635)]
+    for q in Q:
+        s.loft([[V((q * (x + a * .024), y + b * .026, z + b * .012)) for a, b in ((-1, -1), (-1, 1), (1, 1), (1, -1))] for (y, z), x in zip(fr, (.470, .468, .464, .460))], "dalawa", close=True, smooth=30)
+        s.tube([(q * .465, -1.185, 1.66), (q * .472, -1.215, 1.40), (q * .472, -1.205, 1.00), (q * .465, -1.170, .70)], .021, "dalawa", 9)
+        s.tube([(q * .475, .585, 1.215), (q * .555, .600, 1.235)], .008, "goma", 6); s.loft([[V((q * (.585 + a * .062 * k), .600 + d_, 1.245 + b * .085 * k)) for a, b in ((-1, -.8), (-1, .8), (-.7, 1), (.7, 1), (1, .8), (1, -.8), (.7, -1), (-.7, -1))] for d_, k in ((.030, .7), (.012, 1), (-.010, 1))], "dalawa", close=True, smooth=30); s.box((lo(q * .533, q * .637)[0], .5885, 1.175), (lo(q * .533, q * .637)[1], .590, 1.315), "bakal", .0)
+    [s.loft([[V((x, y + b * .024, z + b * .012 + c_)) for b, c_ in ((-1, 0), (1, 0), (1, h_), (-1, h_))] for x in (-.47, .47)], "dalawa", close=True) for y, z, h_ in ((.680, .985, .045), (.400, 1.560, .075))]
+    s.tube([(-.30, .667, 1.045), (-.10, .565, 1.260), (.02, .553, 1.285)], .005, "goma", 5); s.box((-.05, .37, 1.50), (.07, .385, 1.55), "loob", .006)
+    sb = lambda e, k: [(.445 + e, 1.615 - e * .3), (.36, 1.690 + e), (.20, 1.735 + e), (-.10, 1.752 + e), (-.60, 1.752 + e), (-1.00, 1.740 + e), (-1.18, 1.705 + e), (-1.255 - e, 1.640), (-1.275 - e, 1.565), (-1.272 - e, 1.505)]; XB = (-.505, -.49, -.42, -.2, 0, .2, .42, .49, .505); s.loft([[V((x, y, z - (.040 if abs(x) > .5 else .012 if abs(x) > .45 else 0))) for y, z in sb(.0, 0)] for x in XB], "dalawa", thick=.030, smooth=50)
+    [s.tube([(-.46, y, 1.700), (0, y, 1.715), (.46, y, 1.700)], .012, "loob", 7) for y in (-.2, -.75)]; [s.tube([(x, -.22, 1.70), (x, -.225, 1.58)], .010, "amber", 6) for x in (-.18, .18)]; [s.loft([[V((x + math.cos(i * math.tau / 10) * .026, y_, 1.548 + math.sin(i * math.tau / 10) * .032)) for i in range(10)] for y_ in (-.231, -.219)], "goma", close=True) for x in (-.18, .18)]
+    # pulang ilaw sa likod ng bubong
+    s.loft([[V((x * k, y, z)) for x, z in ((-.21, 1.618), (-.235, 1.590), (-.20, 1.556), (.20, 1.556), (.235, 1.590), (.21, 1.618))] for y, k in ((-1.262, 1.), (-1.292, .96))], "kintab", close=True); s.loft([[V((x, y, z)) for x, z in ((-.19, 1.606), (-.21, 1.590), (-.185, 1.568), (.185, 1.568), (.21, 1.590), (.19, 1.606))] for y in (-1.285, -1.296)], "ledpula", close=True); s.box((-.13, -1.299, 1.582), (.13, -1.294, 1.592), "kintab", .0)
+    # upuan sa harap: puting kahon ng baterya, kutson, sandalan, hawakan
+    s.loft([[V((x, y, z)) for x, y in ((-w, y0), (-w, y1), (w, y1), (w, y0))] for w, y0, y1, z in ((.400, -.190, .150, .318), (.415, -.205, .165, .50), (.430, -.215, .185, .650))], "skin", close=True); s.box((-.30, -.226, .37), (.30, -.195, .60), "dalawa", .008); s.box((-.435, -.225, .650), (.435, .195, .672), "loob", .006)
+    def upo(y, z=.675, w=.43, sandal=None):
+        for q in Q: a, b = lo(q * .010, q * w); s.loft([[V((a + (b - a) * u, y + v_, z + h_)) for u, v_ in ((.0, -.2), (0, .19), (.06, .225), (.94, .225), (1, .19), (1, -.2), (.94, -.235), (.06, -.235))] for h_ in (0, .075)] + [[V((a + (b - a) * (.5 + (u - .5) * .86), y + v_ * .86, z + .105)) for u, v_ in ((.0, -.2), (0, .19), (.06, .225), (.94, .225), (1, .19), (1, -.2), (.94, -.235), (.06, -.235))]], "goma", close=True, smooth=50)
+        yb = sandal; O = lambda k, m=.12: [(x, z_) for x, z_ in ((-w * k, .93), (-w * k, 1.24), (-w * k + m * .5, 1.30), (-w * k + m * 1.3, 1.325), (w * k - m * 1.3, 1.325), (w * k - m * .5, 1.30), (w * k, 1.24), (w * k, .93), (w * k - m * .5, .895), (-w * k + m * .5, .895))]; t_ = lambda z_: -(z_ - .9) * .12
+        s.loft([[V((x * k, yb + d_ + t_(z_), (z_ - 1.1) * k + 1.1)) for x, z_ in O(1.)] for d_, k in ((.075, .90), (.055, .99), (.012, 1.))], "goma", close=True, smooth=50); s.loft([[V((x * k, yb + d_ + t_(z_), (z_ - 1.1) * k + 1.1)) for x, z_ in O(1.)] for d_, k in ((.012, 1.01), (-.012, 1.01), (-.022, .97))], "skin", close=True, smooth=40)
+        for q in Q: s.tube([(q * .33, yb + .02, .68), (q * .33, yb - .005, .92), (q * .33, yb - .030, 1.10)], .014, "dalawa", 7); s.tube([(q * .452, yb + .02, .69), (q * .458, yb + .03, .90), (q * .458, yb + .09, .965), (q * .458, yb + .30, .965), (q * .455, yb + .38, .93), (q * .450, yb + .40, .69)], .015, "dalawa", 8); s.tube([(q * .458, yb + .09, .972), (q * .458, yb + .31, .972)], .022, "goma", 8)
+    upo(.015, .672, .43, -.285); upo(-.865, .700, .43, -1.150)
+    # likod na katawan
+    for q in Q:
+        side(q, [(-.520, .335), (-.545, .620), (-.60, .700), (-1.200, .690), (-1.225, .640), (-1.232, .400), (-1.150, .300)] + arko(-.86)[::-1][0:], .440, .060, "skin")
+        s.loft([[V((q * x, -.86 + math.cos(math.radians(a)) * .285, .23 + math.sin(math.radians(a)) * .285)) for a in range(0, 181, 15)] for x in (.30, .47)], "loob", thick=.006); s.loft([[V((q * x, -.86 + math.cos(math.radians(a)) * (.285 + e), .23 + math.sin(math.radians(a)) * (.285 + e))) for a in range(4, 177, 14)] for x, e in ((.495, .0), (.515, .004), (.515, .024), (.500, .026))], "dalawa", thick=.004)
+    s.loft([[V((x, y, z)) for y, z in ((-.545, .32), (-.560, .62), (-.60, .700))] for x in (-.45, .45)], "skin", thick=.012); s.box((-.45, -1.20, .685), (.45, -.59, .702), "loob", .004)
+    s.loft([[V((x, y + kur(x) * .35, z)) for y, z in ((-1.255, .455), (-1.258, .60), (-1.250, .690), (-1.225, .725), (-1.17, .728))] for x in (-.50, -.42, -.2, 0, .2, .42, .50)], "tl", thick=.010, smooth=40); s.loft([[V((x, y + kur(x) * .35, z)) for y, z in ((-1.20, .325), (-1.240, .37), (-1.255, .455))] for x in (-.50, -.2, .2, .50)], "skin", thick=.010); s.box((-.172, -1.268, .498), (.172, -1.260, .642), "skin", .0)
+    s.tube([(-.50, -1.235, .425), (-.45, -1.285, .425), (.45, -1.285, .425), (.50, -1.235, .425)], .014, "kintab", 8); [s.tube([(q * .215, -1.250, .76), (q * .215, -1.285, .72), (q * .215, -1.288, .40), (q * .215, -1.20, .30)], .013, "kintab", 7) for q in Q]
+    # basket na alambre sa likod
+    x1, y0, y1, z0, z1 = .46, -1.215, -1.455, .790, 1.030; W2 = lambda p, r_=.0042: s.tube(p, r_, "bakal", 4)
+    for z, k, r_ in ((z0, .90, .005), (z0 + .08, .933, .004), (z0 + .16, .966, .004), (z1, 1., .008)): W2([(-x1 * k, y0, z), (-x1 * k, y1 * k + y0 * (1 - k), z), (x1 * k, y1 * k + y0 * (1 - k), z), (x1 * k, y0, z)], r_)
+    for i in range(17): x = -1 + i / 8; W2([(x * x1 * .90, y0 - .01, z0), (x * x1 * .90, y1 * .90 + y0 * .10, z0), (x * x1, y1, z1)], .0032)
+    for q in Q: [W2([(q * x1 * .90, y0 + (y1 - y0) * t * .9, z0), (q * x1, y0 + (y1 - y0) * t, z1)], .0032) for t in (.05, .28, .52, .76)]; s.tube([(q * .30, -1.21, .705), (q * .30, -1.235, .785), (q * .30, -1.40, .785)], .010, "dalawa", 6)
+    # ilalim: ehe, motor, bakal
+    s.tube([(-.40, -.86, .23), (.40, -.86, .23)], .028, "loob", 8); s.lathe([(.075, -.09), (.085, -.07), (.085, .07), (.075, .09)], (.08, -.86, .235), "X", "bakal", 16); s.tube([(-.40, .86, .23), (.40, .86, .23)], .020, "loob", 8); [s.box((lo(q * .26, q * .31)[0], -1.15, .24), (lo(q * .26, q * .31)[1], 1.10, .285), "loob", .008) for q in Q]
+    s.tapos([s.gulong(f"g{i}", (x, y, .23), .23, .135, mags=True, rotor=None, tadyang=6) for i, (x, y) in enumerate(((-.47, .86), (.47, .86), (-.47, -.86), (.47, -.86)))])
+
+
+def tank():
+    """TANKE KALABAW: katawan at uod; hiwalay na node ang turret ("tore") at kanyon ("kanyon")"""
+    reset(); s = Hugis(pinta.TANK, "tank"); Q = (-1, 1); lo = lambda *v: (min(v), max(v))
+    def bx(x0, x1, y0, y1, z0, z1, how="skin", bv=.012): return s.box((min(x0, x1), y0, z0), (max(x0, x1), y1, z1), how, bv)
+    # katawan: ibaba, at itaas na may nakahilig na harap
+    s.plate(0, [(-2.55, .40), (-2.82, .98), (2.78, .98), (2.30, .40)], 1.84, "skin", .02)
+    s.plate(0, [(-2.86, .96), (-2.86, 1.38), (-2.66, 1.48), (1.50, 1.48), (2.86, 1.02), (2.82, .92)], 3.02, "skin", .02)
+    s.plate(0, [(-1.35, 1.47), (-1.35, 1.52), (1.18, 1.52), (1.30, 1.47)], 1.9, "skin", .008)
+    for q in Q:
+        for i in range(5): y = -2.52 + i * 1.02; bx(q * 1.50, q * 1.555, y, y + .99, .60, 1.12, "skin", .012); [s.lathe([(.022, 0), (.016, .012)], (q * 1.555, y + dy, 1.04), "X" if q > 0 else "-X", "bakal", 6) for dy in (.10, .89)]
+        # uod: ikot sa mga gulong
+        f, b_ = (2.42, .76, .33), (-2.42, .74, .34); pt = [(1.85 - i * .37, .035) for i in range(11)] + [(b_[0] + math.cos(math.radians(a)) * b_[2], b_[1] + math.sin(math.radians(a)) * b_[2]) for a in range(235, 80, -17)] + [(-1.7 + i * .68, 1.02 + .03 * (i % 2)) for i in range(6)] + [(f[0] + math.cos(math.radians(a)) * f[2], f[1] + math.sin(math.radians(a)) * f[2]) for a in range(98, -62, -17)]
+        n = len(pt); x0, x1 = lo(q * .97, q * 1.44); L = []
+        for i in range(n + 1): p = V((0, *pt[i % n])); d = (V((0, *pt[(i + 1) % n])) - V((0, *pt[i - 1 if i else n - 1]))).normalized(); o = V((0, d.z, -d.y)) * .034; L.append([V((x0, 0, 0)) + p + o, V((x1, 0, 0)) + p + o, V((x1, 0, 0)) + p - o, V((x0, 0, 0)) + p - o])
+        s.loft(L, "goma", close=False, smooth=20); s.loft([[l[3], l[0]] for l in L], "goma", smooth=20)
+        for i in range(n):   # mga ngipin ng uod
+            a, c = V((0, *pt[i])), V((0, *pt[(i + 1) % n])); m = max(1, round((c - a).length / .19)); d = (c - a).normalized(); o = V((0, d.z, -d.y))
+            for j in range(m): h = a.lerp(c, (j + .5) / m); e = d * .055; out = o * (-.066); mid = o * (-.030); r = [[V((x, 0, 0)) + h + e * u + w for u, w in ((-1, mid), (-.8, out), (.8, out), (1, mid))] for x in (x0 + .01, x1 - .01)]; s.loft(r, "bakal", close=True, smooth=10)
+        # gulong na pang-ibabaw, sprocket at idler
+        for y, z, r in ((b_[0], b_[1], .25), (f[0], f[1], .24)): s.lathe([(r, -.17), (r, .17), (r * .75, .19), (.08, .16), (.07, .21), (.001, .215)], (q * 1.205, y, z), "X" if q > 0 else "-X", "upuan", 18)
+        for y in (-1.4, .0, 1.4): s.add(cyl((q * 1.02, y, .93), (q * 1.36, y, .93), .075, "dark", seg=10), "upuan")
+        # tapaludo, ilaw, tow hook, kahon
+        bx(q * .95, q * 1.50, 2.62, 3.02, .98, 1.02, "skin", .008); bx(q * .95, q * 1.50, -3.02, -2.80, 1.00, 1.04, "skin", .008); s.loft([[V((x, y, z)) for x in (q * .97, q * 1.48)] for y, z in ((3.02, 1.0), (3.05, .74))], "goma", thick=.012)
+        s.lathe([(.085, -.10), (.105, .0), (.105, .02), (.085, .03)], (q * 1.12, 2.44, 1.24), "Y", "loob", 14); s.lathe([(.084, .028), (.05, .045), (.001, .05)], (q * 1.12, 2.44, 1.24), "Y", "led", 14); s.box((q * 1.12 - .13, 2.36, 1.12), (q * 1.12 + .13, 2.42, 1.38), "loob", .01) if False else None
+        s.tube([(q * .55, 2.68, .82), (q * .55, 2.82, .84), (q * .55, 2.84, .72), (q * .55, 2.66, .70)], .026, "bakal", 7); s.tube([(q * .55, -2.70, .82), (q * .55, -2.88, .82), (q * .55, -2.88, .70), (q * .55, -2.66, .70)], .026, "bakal", 7)
+        bx(q * 1.10, q * 1.50, -1.15, .55, 1.48, 1.66, "skin", .02); [bx(q * 1.495, q * 1.51, -.95 + i * .55, -.82 + i * .55, 1.52, 1.60, "bakal", .003) for i in range(3)]; bx(q * 1.24, q * 1.48, -2.80, -2.86 if False else -2.62, 1.12, 1.22, "ledpula", .006)
+        bx(q * 1.16, q * 1.44, .75, 1.12, 1.48, 1.60, "skin", .015)
+    # likod: rehas ng makina, tambutso, jerrycan
+    for i in range(13): s.box((-.86, -2.60 + i * .085, 1.485), (.86, -2.545 + i * .085, 1.515), "loob", .004)
+    s.box((-.92, -2.66, 1.47), (.92, -1.45, 1.492), "loob", .004); [s.add(cyl((q * .55, -2.80, 1.16), (q * .55, -3.02, 1.22), .07, "dark", seg=12), "loob") for q in Q]; [bx(-.30 + i * .32, -.02 + i * .32, -3.02, -2.86, 1.05, 1.42, "dalawa", .03) for i in range(2)]
+    s.tube([(-.75, 2.30, 1.23), (-.35, 2.42, 1.20), (.35, 2.42, 1.20), (.75, 2.30, 1.23)], .020, "bakal", 7)   # kable
+    for x in (-.42, .42): s.lathe([(.25, 0), (.25, .035), (.21, .05), (.001, .052)], (x, 1.05, 1.52), "Z", "skin", 16); bx(x - .11, x + .11, 1.30, 1.38, 1.50, 1.58, "kintab", .008)   # hatch ng driver
+    s.box((-.5, 2.02, 1.18), (.5, 2.08, 1.36), "skin", .012)   # panangga ng alon
+    hull = s.parts; s.parts = []
+    # ---- turret
+    o = V((0, .10, 1.88)); base = [(-.50, 1.16), (.50, 1.16), (1.06, .30), (1.10, -.70), (.82, -1.12), (-.82, -1.12), (-1.10, -.70), (-1.06, .30)]; R = lambda k, z, dy=0.: [V((x * k, y * k + dy + .10, z)) for x, y in base]
+    s.loft([R(.80, 1.52), R(1.0, 1.66), R(1.0, 1.86), R(.84, 2.22, -.03), R(.70, 2.27, -.04)], "skin", close=True, smooth=24); s.lathe([(.86, -.42), (.86, -.33)], (0, .10, 1.88), "Z", "loob", 28)
+    for x, y, r in ((-.42, -.12, .27), (.40, -.22, .25)):   # hatch at cupola
+        s.lathe([(r + .05, -.06), (r + .05, .03), (r, .06), (r, .09), (r * .8, .115), (.001, .12)], (x, y, 2.26), "Z", "skin", 20); [s.box((x + math.cos(a) * (r + .06) - .035, y + math.sin(a) * (r + .06) - .035, 2.25), (x + math.cos(a) * (r + .06) + .035, y + math.sin(a) * (r + .06) + .035, 2.32), "kintab", .006) for a in [i * math.tau / 7 for i in range(7)]]
+    for q in Q:
+        for i in range(4): a = V((q * (1.00 + .02 * i), .30 - i * .13, 1.92)); s.add(cyl(a, a + V((q * .15, .10, .12)), .042, "dark", seg=10), "loob")   # bomba ng usok
+        s.tube([(q * 1.06, -.15, 1.98), (q * 1.14, -.15, 2.02), (q * 1.12, -.60, 2.02), (q * 1.02, -.60, 1.98)], .013, "bakal", 6)
+        s.tube([(q * .70, -1.02, 1.72), (q * .72, -1.52, 1.72), (0, -1.54, 1.72)], .014, "bakal", 6); s.tube([(q * .70, -1.02, 2.02), (q * .72, -1.52, 2.02), (0, -1.54, 2.02)], .014, "bakal", 6); [s.tube([(q * x, y, 1.72), (q * x, y, 2.02)], .010, "bakal", 5) for x, y in ((.72, -1.52), (.36, -1.535), (.71, -1.28))]
+    s.box((-.66, -1.48, 1.72), (-.05, -1.08, 1.98), "dalawa", .06); s.box((.02, -1.46, 1.72), (.62, -1.10, 1.92), "loob", .06); s.add(cyl((-.60, -1.28, 2.03), (.55, -1.28, 2.03), .085, "dark", seg=12), "dalawa")   # mga bag at rolyo
+    s.tube([(-.78, -.80, 2.18), (-.80, -.84, 3.05), (-.82, -.90, 3.75)], .007, "goma", 5); s.lathe([(.04, 0), (.03, .10)], (-.78, -.80, 2.16), "Z", "loob", 8); s.box((.12, .34, 2.24), (.42, .60, 2.42), "skin", .02); s.box((.16, .598, 2.28), (.38, .606, 2.38), "kintab", .0)
+    # machine gun sa bubong
+    s.tube([(.40, .02, 2.36), (.40, .06, 2.52)], .022, "loob", 8); s.box((.36, -.22, 2.50), (.44, .22, 2.60), "loob", .010); s.add(cyl((.40, .20, 2.555), (.40, .92, 2.565), .016, "dark", seg=8), "loob"); s.box((.27, -.06, 2.48), (.355, .12, 2.60), "dalawa", .008)
+    tore = join(s.parts, "tore"); tatlo(tore); tore.data.transform(Matrix.Translation(-o)); tore.location = o; s.parts = []
+    # ---- kanyon
+    g = V((0, 1.02, 1.88)); s.loft([[V((x * k, y, 1.88 + z * k)) for x, z in ((-.30, -.17), (-.33, .02), (-.24, .19), (.24, .19), (.33, .02), (.30, -.17))] for y, k in ((.92, 1.), (1.20, 1.), (1.34, .62))], "skin", close=True, smooth=26)
+    C_ = lambda y0, y1, r, how="skin", r2=None: s.add(cyl((0, y0, 1.88), (0, y1, 1.88), r, "dark", r2=r2, seg=18, bevel=.002), how)
+    C_(1.30, 2.05, .092, r2=.080); C_(2.05, 2.55, .118); C_(2.55, 3.86, .072, r2=.066); C_(3.86, 4.07, .088, "loob"); C_(4.066, 4.074, .052, "kintab"); [s.box((-.10, y, 1.83), (.10, y + .05, 1.93), "kintab", .004) for y in (3.91, 3.99)]; s.add(cyl((.20, 1.25, 1.90), (.20, 1.50, 1.90), .020, "dark", seg=8), "loob")
+    baril = join(s.parts, "kanyon"); tatlo(baril); baril.data.transform(Matrix.Translation(-g)); baril.location = g; s.parts = hull
+    W = []
+    for q in Q:
+        for i in range(6):
+            y = 1.72 - i * .69; keep, s.parts = s.parts, []; k = 1 if q > 0 else -1; s.lathe([(.27, -.17), (.325, -.17), (.325, -.03), (.27, -.03), (.27, .03), (.325, .03), (.325, .17), (.26, .17)], (0, 0, 0), "X", "goma", 22, True); s.lathe([(.27, .165), (.24, .13), (.12, .10), (.095, .175), (.001, .18)], (0, 0, 0), "X" if q > 0 else "-X", "upuan", 22); s.add(cyl((-.02 * k, 0, 0), (.02 * k, 0, 0), .27, "dark", seg=22, bevel=0), "upuan"); [s.lathe([(.016, 0), (.012, .012)], (k * .118, math.cos(a) * .165, math.sin(a) * .165), "X" if q > 0 else "-X", "bakal", 6) for a in [j * math.tau / 8 for j in range(8)]]
+            w = join(s.parts, f"g{len(W)}"); tatlo(w); w.location = (q * 1.205, y, .395); s.parts = keep; W.append(w)
+    s.tapos(W + [tore, baril])
+
+
 if __name__ == "__main__":
-    for n in sys.argv[1:] or ("jeep", "jeepb", "trike", "motor"): globals()[n]()
+    for n in sys.argv[1:] or ("jeep", "jeepb", "trike", "motor", "scoot", "ebike", "tank"): globals()[n]()

@@ -16,6 +16,8 @@ pub mod btn {
     pub const AIM: u16 = 256;
     pub const RELOAD: u16 = 512;
     pub const PRONE: u16 = 1024;
+    /// Hawak ang F: buhayin ang nakadown na kakampi.
+    pub const USE: u16 = 2048;
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -41,6 +43,10 @@ pub const STAND_H: f32 = 1.8;
 pub const CROUCH_H: f32 = 1.25;
 pub const PRONE_H: f32 = 0.55;
 /// Kailangang espasyo habang lumulusot sa bintana.
+/// Segundo ng bwelo bago mabitawan ang granada.
+pub const WINDUP: f32 = 0.30;
+/// Bilis ng ikot ng turret (radians bawat segundo).
+pub const TURRET_V: f32 = 0.95;
 const TUCK_H: f32 = 0.78;
 /// Pinakamababa at pinakamataas na naaakyat ng Space mula sa tinatapakan.
 const VAULT: (f32, f32) = (0.46, 1.75);
@@ -74,10 +80,12 @@ pub struct Vault {
     pub t: f32,
     /// Lumampas sa kabila, hindi tumungtong.
     pub over: bool,
+    /// Usog patagilid papunta sa gitna ng bintana habang umaakyat.
+    pub side: Vec3,
 }
 impl Vault {
     pub fn secs(&self) -> f32 {
-        0.42 + 0.3 * (self.top - self.from.y - VAULT.0).max(0.0)
+        0.62 + 0.34 * (self.top - self.from.y - VAULT.0).max(0.0)
     }
     /// Paakyat muna, tapos pasulong, tapos pababa sa tutuntungan.
     fn at(&self, t: f32) -> Vec3 {
@@ -85,9 +93,11 @@ impl Vault {
             let k = ((t - a) / (b - a)).clamp(0.0, 1.0);
             k * k * (3.0 - 2.0 * k)
         };
-        let flat = self.from.lerp(self.to, s(0.22, 1.0));
-        let up = self.from.y + (self.top - self.from.y) * s(0.0, 0.5);
-        flat.with_y(up + (self.to.y - self.top) * s(0.8, 1.0))
+        // hawak muna sa gilid, saka hatak pataas, lusot, at baba
+        let base = self.from + self.side * s(0.06, 0.46);
+        let flat = base + (self.to - self.from - self.side) * s(0.40, 0.94);
+        let up = self.from.y + (self.top - self.from.y) * s(0.10, 0.50);
+        flat.with_y(up + (self.to.y - self.top) * s(0.76, 1.0))
     }
 }
 
@@ -107,6 +117,8 @@ pub struct PlayerSim {
     pub sprint: f32,
     pub grounded: bool,
     pub mode: Mode,
+    /// Nakadown: gumagapang lang hanggang buhayin ng kakampi.
+    pub down: bool,
     /// 0-1 mahabang baril, 2 pistola, 3 bolo, 4 ibinabato
     pub slots: [Option<WeaponId>; 5],
     pub slot: u8,
@@ -134,11 +146,15 @@ pub struct PlayerSim {
     pub give: f32,
     pub streak: f32,
     pub shots: u32,
+    /// Bwelo ng ibinabato: 0 wala, 1 handa nang bitawan.
+    pub wind: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum SimEvent {
     Fire { weapon: WeaponId, origin: Vec3, dir: Vec3, pellet: u8 },
+    /// Hinugot ang pin at bumubwelo.
+    Windup,
     Throw { weapon: WeaponId, origin: Vec3, vel: Vec3 },
     DryFire,
     Reload,
@@ -176,9 +192,9 @@ fn hash(mut x: u32) -> f32 {
 impl PlayerSim {
     pub fn spawn(pos: Vec3, vel: Vec3, mode: Mode) -> Self {
         PlayerSim {
-            pos, vel, yaw: (-vel.x).atan2(-vel.z), pitch: 0.0, crouch: 0.0, prone: 0.0, vault: None, seat: None, car: None, aim: 0.0, sprint: 0.0, grounded: mode == Mode::Walk, mode, slots: [None, None, None, Some(WeaponId::Bolo), None],
+            pos, vel, yaw: (-vel.x).atan2(-vel.z), pitch: 0.0, crouch: 0.0, prone: 0.0, vault: None, seat: None, car: None, aim: 0.0, sprint: 0.0, grounded: mode == Mode::Walk, mode, down: false, slots: [None, None, None, Some(WeaponId::Bolo), None],
             slot: 3, mag: [0; 3], pool: [0; 7], frags: 0, smokes: 0, molos: 0, heals: [0; 2], vest: (0, 0), helmet: (0, 0), cooldown: 0.4, reload: 0.0, heal: 0.0, heal_kind: 0, trigger: true, jump_held: true,
-            bloom: 0.0, punch: [0.0; 2], give: 0.0, streak: 0.0, shots: 0,
+            bloom: 0.0, punch: [0.0; 2], give: 0.0, streak: 0.0, shots: 0, wind: 0.0,
         }
     }
 
@@ -319,6 +335,7 @@ impl PlayerSim {
         left
     }
     fn draw(&mut self) {
+        self.wind = 0.0;
         self.reload = 0.0;
         self.heal = 0.0;
         self.aim = 0.0;
@@ -353,7 +370,15 @@ impl PlayerSim {
 
     // ---- galaw ----
 
+    /// Babagsak: walang magagawa kundi gumapang.
+    pub fn fall_down(&mut self) {
+        self.down = true;
+        self.wind = 0.0;
+        (self.aim, self.sprint, self.reload, self.heal, self.streak, self.punch, self.give) = (0.0, 0.0, 0.0, 0.0, 0.0, [0.0; 2], 0.0);
+    }
     pub fn step(&mut self, i: &Input, w: &World, ev: &mut Vec<SimEvent>) {
+        let crawl = Input { buttons: i.buttons & (btn::FWD | btn::BACK | btn::LEFT | btn::RIGHT) | btn::PRONE, slot: 255, ..*i };
+        let i = if self.down { &crawl } else { i };
         self.yaw = if i.yaw.is_finite() { i.yaw } else { 0.0 };
         let old = self.pitch + self.give;
         self.pitch = if i.pitch.is_finite() { i.pitch.clamp(-1.54, 1.54) } else { 0.0 };
@@ -379,7 +404,7 @@ impl PlayerSim {
             Mode::Walk if self.vault.is_some() => self.vaulting(i),
             Mode::Walk => {
                 self.movement(i, w, jump, ev);
-                if self.vault.is_none() {
+                if self.vault.is_none() && !self.down {
                     self.weapons(i, w, ev);
                 }
             }
@@ -400,7 +425,26 @@ impl PlayerSim {
         if hit > 3.0 {
             ev.push(SimEvent::Crash(hit));
         }
-        if i.has(btn::FIRE) && !self.trigger {
+        if c.kind == Ride::Tank {
+            // turret: sinusundan ang tingin, may bigat
+            let t = std::f32::consts::TAU;
+            let d = self.yaw - c.yaw - c.turret;
+            let d = d - (d / t).round() * t;
+            c.turret += d.clamp(-TURRET_V * DT, TURRET_V * DT);
+            c.turret -= (c.turret / t).round() * t;
+            let (sy, cy) = c.turret.sin_cos();
+            // hilig ng lupa: ang nais na angat ay sa mundo, hindi sa katawan
+            let want = (self.pitch - c.pitch * cy - c.roll * sy).clamp(-0.14, 0.36);
+            c.gun += (want - c.gun).clamp(-0.55 * DT, 0.55 * DT);
+            if i.has(btn::FIRE) && !self.trigger && c.rev <= 0.0 {
+                c.rev = WeaponId::Kanyon.stats().reload;
+                let (origin, dir) = c.muzzle();
+                // tulak pabalik ng putok
+                c.speed -= 0.9 * c.turret.cos();
+                self.shots = self.shots.wrapping_add(1);
+                ev.push(SimEvent::Fire { weapon: WeaponId::Kanyon, origin, dir, pellet: 0 });
+            }
+        } else if i.has(btn::FIRE) && !self.trigger {
             ev.push(SimEvent::Horn);
         }
         c.rev = (c.rev - DT).max(0.0);
@@ -474,41 +518,61 @@ impl PlayerSim {
 
     /// Hanapin kung may maaakyatan o malulusutan sa harap.
     fn ledge(&self, w: &World) -> Option<Vault> {
-        let dir = look_dir(self.yaw, 0.0);
+        let look = look_dir(self.yaw, 0.0);
+        // diretso sa pader kahit pahilis ang tingin
+        let flat = if look.x.abs() > look.z.abs() { Vec3::new(look.x.signum(), 0.0, 0.0) } else { Vec3::new(0.0, 0.0, look.z.signum()) };
+        if let Some(v) = self.ledge_at(w, look, Vec3::ZERO).or_else(|| self.ledge_at(w, flat, Vec3::ZERO)) {
+            return Some(v);
+        }
+        // hindi eksakto sa gitna ng bintana: umusog nang kaunti habang umaakyat
+        let r = Vec3::new(-flat.z, 0.0, flat.x);
+        let lean = if look.dot(r) < 0.0 { -1.0 } else { 1.0 };
+        for k in [0.14f32, 0.28, 0.42, 0.56] {
+            for m in [lean, -lean] {
+                if let Some(v) = self.ledge_at(w, flat, r * k * m).filter(|v| v.over) {
+                    return Some(v);
+                }
+            }
+        }
+        None
+    }
+    fn ledge_at(&self, w: &World, dir: Vec3, side: Vec3) -> Option<Vault> {
+        let at = self.pos + side;
         // payat nang kaunti habang dumadaan, buong lapad sa babagsakan
         let room = |p: Vec3, h: f32, r: f32| !w.overlaps(p - Vec3::new(r, 0.0, r), p + Vec3::new(r, h, r)) && w.height(p.x, p.z) < p.y + 0.06;
         let free = |p: Vec3, h: f32| room(p + Vec3::Y * 0.02, h, RADIUS - 0.02);
         // gaano kalayo ang sagabal
-        let near = (1..=9).map(|k| k as f32 * 0.09).find(|d| {
-            let p = self.pos + dir * *d;
+        let far = if self.vel.with_y(0.0).length() > 2.0 { 12 } else { 9 };
+        let near = (1..=far).map(|k| k as f32 * 0.09).find(|d| {
+            let p = at + dir * *d;
             let r = Vec3::new(RADIUS, 0.0, RADIUS);
             w.overlaps(p - r + Vec3::Y * VAULT.0, p + r + Vec3::Y * 1.0)
         })?;
         let steps = ((VAULT.1 - VAULT.0) / 0.05) as i32;
-        let edge = self.pos + dir * (near + 0.2);
+        let edge = at + dir * (near + 0.2);
         let top = (0..=steps).map(|k| self.pos.y + VAULT.0 + k as f32 * 0.05).find(|y| free(edge.with_y(*y), TUCK_H))?;
         // sapat ba ang taas sa kinatatayuan para umangat
-        if !free(self.pos.with_y(top), TUCK_H) {
+        if !free(self.pos.with_y(top), TUCK_H) || side != Vec3::ZERO && !(free(at.with_y(top), TUCK_H) && free((self.pos + side * 0.5).with_y(top), TUCK_H)) {
             return None;
         }
         // manipis na sagabal: lumampas sa kabila
         for d in [0.95, 1.15, 1.4] {
-            let p = self.pos + dir * (near + d);
+            let p = at + dir * (near + d);
             let y = w.floor(p, RADIUS, top + 0.1);
             if y > top - 0.42 {
                 break;
             }
-            let mid = |k: f32| free((self.pos + dir * (near + d * k)).with_y(top), TUCK_H);
+            let mid = |k: f32| free((at + dir * (near + d * k)).with_y(top), TUCK_H);
             let land = p.with_y((top - 1.3).max(y + 0.02));
             if mid(0.45) && mid(0.7) && mid(1.0) && room(land, CROUCH_H, RADIUS + 0.005) {
-                return Some(Vault { from: self.pos, to: land, top, t: 0.0, over: true });
+                return Some(Vault { from: self.pos, to: land, top, t: 0.0, over: true, side });
             }
         }
         // makapal: tumungtong sa ibabaw
-        let p = (self.pos + dir * (near + 0.42)).with_y(top);
+        let p = (at + dir * (near + 0.42)).with_y(top);
         let y = w.floor(p, RADIUS, top + 0.02).min(top);
         let p = p.with_y(y + 0.01);
-        (top - y < 0.12 && room(p, CROUCH_H, RADIUS + 0.005)).then_some(Vault { from: self.pos, to: p, top, t: 0.0, over: false })
+        (top - y < 0.12 && room(p, CROUCH_H, RADIUS + 0.005)).then_some(Vault { from: self.pos, to: p, top, t: 0.0, over: false, side })
     }
     fn vaulting(&mut self, i: &Input) {
         let Some(mut v) = self.vault else { return };
@@ -539,6 +603,7 @@ impl PlayerSim {
             self.vault = Some(v);
             self.heal = 0.0;
             self.reload = 0.0;
+            self.wind = 0.0;
             self.vel = Vec3::ZERO;
             ev.push(SimEvent::Vault);
             return;
@@ -585,6 +650,9 @@ impl PlayerSim {
         }
         if self.swimming() {
             speed *= 0.55;
+        }
+        if self.down {
+            speed *= 0.72;
         }
 
         let target = wish * speed;
@@ -774,8 +842,24 @@ impl PlayerSim {
                 return;
             }
         }
-        let fire = pressed && (st.auto || !self.trigger);
+        let mut fire = pressed && (st.auto || !self.trigger);
         self.trigger = pressed;
+        if id.throwable() {
+            // bwelo muna; nananatiling nakataas ang kamay habang hawak ang click, at bibitaw pagkabitaw
+            if self.wind == 0.0 {
+                if fire && self.cooldown == 0.0 && self.sprint <= 0.6 && !self.swimming() {
+                    self.wind = DT / WINDUP;
+                    ev.push(SimEvent::Windup);
+                }
+                return;
+            }
+            self.wind = (self.wind + DT / WINDUP).min(1.0);
+            if self.wind < 1.0 || pressed {
+                return;
+            }
+            self.wind = 0.0;
+            fire = true;
+        }
         if !fire || self.cooldown > 0.0 || self.sprint > 0.6 || self.swimming() {
             return;
         }
@@ -1022,6 +1106,41 @@ mod tests {
         println!("{stat:?}");
         // walang makakalusot sa mga ito kung sira ang vault
         assert!(stat["bahay1"].0 > 4, "{stat:?}");
+    }
+    /// Pahilis at hindi eksaktong lapit sa bintana: isang pindot lang ng Space habang naglalakad.
+    #[test]
+    fn windows_forgive_bad_aim() {
+        let w = World::isla();
+        let o = w.objects.iter().find(|o| o.prefab == "bahay1").unwrap();
+        let (a, b) = turn_box(w.extents["bahay1"].0, w.extents["bahay1"].1, o.rot);
+        let mut clean = vec![];
+        for (yaw, n, len, at) in [(0.0f32, 0, b.x - a.x, 0.0), (std::f32::consts::PI, 1, b.x - a.x, 0.0), (std::f32::consts::FRAC_PI_2, 2, b.z - a.z, 0.0), (-std::f32::consts::FRAC_PI_2, 3, b.z - a.z, 0.0)] {
+            let _: f32 = at;
+            for k in 0..(len / 0.1) as i32 {
+                let u = k as f32 * 0.1;
+                let p = o.pos.with_y(0.0) + match n { 0 => Vec3::new(a.x + u, 0.0, b.z + 1.5), 1 => Vec3::new(a.x + u, 0.0, a.z - 1.5), 2 => Vec3::new(b.x + 1.5, 0.0, a.z + u), _ => Vec3::new(a.x - 1.5, 0.0, a.z + u) };
+                clean.push((p.with_y(w.floor(p, RADIUS, o.pos.y + 0.6) + 0.02), yaw));
+            }
+        }
+        let mut score = [0; 5];
+        let mut worst = 0.0f32;
+        for (p, yaw) in clean {
+            for (n, skew) in [0.0f32, 0.30, -0.30, 0.55, -0.55].into_iter().enumerate() {
+                let mut s = PlayerSim::spawn(p, Vec3::ZERO, Mode::Walk);
+                s.yaw = yaw + skew;
+                let mut through = false;
+                for t in 0..110 {
+                    let wall = w.overlaps(s.pos + look_dir(yaw, 0.0) * 0.55 - Vec3::new(0.1, -0.5, 0.1), s.pos + look_dir(yaw, 0.0) * 0.55 + Vec3::new(0.1, 1.0, 0.1));
+                    let was = s.pos;
+                    run(&mut s, &w, btn::FWD | if wall && t % 2 == 0 { btn::JUMP } else { 0 }, 1);
+                    worst = worst.max((s.pos - was).with_y(0.0).length());
+                    through |= s.vault.is_some_and(|v| v.over);
+                }
+                score[n] += (through && (s.pos - p).dot(look_dir(yaw, 0.0)) > 1.6) as i32;
+            }
+        }
+        println!("lusot sa bintana ng bahay1 (diretso, 17 at 31 degrees na pahilis): {score:?}, pinakamabilis na galaw {worst:.2} m bawat tick");
+        assert!(score.iter().all(|s| *s > 5) && worst < 0.25);
     }
     #[test]
     fn prone_lowers_and_stands_up() {

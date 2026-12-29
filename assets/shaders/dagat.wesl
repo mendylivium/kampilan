@@ -56,8 +56,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var out: FragmentOutput;
     var lit = apply_pbr_lighting(pbr);
     if glass.x > 0.5 && abs(glass.y) < 0.2 {
-        let clip = mirror * vec4(p.x, 0.0, p.y, 1.0);
-        let m_uv = clip.xy / max(clip.w, 0.001) * vec2(0.5, -0.5) + 0.5 + n * vec2(0.06, 0.09);
+        // ang nasa ibabaw ng tubig ay pareho ang pwesto sa salamin at sa mata, baligtad lang ang kaliwa at kanan
+        let clip = view.clip_from_world * vec4(p.x, 0.0, p.y, 1.0);
+        let m_uv = clip.xy / max(clip.w, 0.001) * vec2(-0.5, -0.5) + 0.5 + n * vec2(0.06, 0.09);
         let seen = textureSampleLevel(mirror_t, mirror_s, clamp(m_uv, vec2(0.002), vec2(0.998)), 0.0).rgb;
         let V = normalize(view.world_position - in.world_position.xyz);
         let k2 = 0.02 + 0.98 * pow(1.0 - clamp(dot(V, normalize(vec3(n.x, 1.0, n.y))), 0.0, 1.0), 5.0);

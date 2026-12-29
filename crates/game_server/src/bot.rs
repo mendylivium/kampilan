@@ -11,6 +11,8 @@ pub struct Seen {
     pub vel: Vec3,
     pub chest: Vec3,
     pub walk: bool,
+    pub down: bool,
+    pub bot: bool,
 }
 /// Lahat ng nakikita ng bot sa isang tick.
 pub struct Scene<'a> {
@@ -151,6 +153,11 @@ impl Bot {
             Mode::Walk | Mode::Ride => {}
         }
         let w = s.world;
+        if me.down {
+            // naghihintay ng kakampi
+            (self.target, self.want, self.yaw) = (None, None, me.yaw);
+            return Input { slot: 255, yaw: me.yaw, ..Default::default() };
+        }
         let eye = me.eye();
         self.think = (self.think + 1) % 8;
         let gun = me.weapon();
@@ -165,9 +172,9 @@ impl Bot {
                     (a + d * t).distance(*c + Vec3::Y * 1.5) < SMOKE_RADIUS * 0.75
                 })
             };
-            let mut near: Vec<(&Seen, f32)> = s.others.iter().filter(|o| o.id != id && o.squad != squad).map(|o| (o, o.pos.distance(me.pos))).filter(|(o, d)| *d < sight && (o.walk || *d < 90.0)).collect();
+            let mut near: Vec<(&Seen, f32)> = s.others.iter().filter(|o| o.id != id && o.squad != squad).map(|o| (o, o.pos.distance(me.pos))).filter(|(o, d)| *d < sight && (o.walk || *d < 90.0) && (!o.down || *d < 9.0)).collect();
             near.sort_by(|a, b| {
-                let k = |x: &(&Seen, f32)| x.1 * if Some(x.0.id) == self.target { 0.6 } else { 1.0 };
+                let k = |x: &(&Seen, f32)| x.1 * if x.0.down { 4.0 } else if Some(x.0.id) == self.target { 0.6 } else { 1.0 };
                 k(a).total_cmp(&k(b))
             });
             let best = near.iter().take(5).find(|(o, d)| {
@@ -313,11 +320,25 @@ impl Bot {
                     slot = 10;
                 }
             }
+            // nakadown na kakampi: ang pinakamalapit na bot ang lalapit at bubuhay
+            let fallen = s.others.iter().filter(|o| o.squad == squad && o.down && o.id != id).map(|o| (o, o.pos.distance(me.pos))).filter(|(_, d)| *d < 90.0).min_by(|a, b| a.1.total_cmp(&b.1));
+            let fallen = fallen.filter(|(m, d)| (self.lost_for > 2.2 || !has_gun) && me.grounded && !s.others.iter().any(|o| o.id != id && o.squad == squad && !o.down && o.bot && o.pos.distance(m.pos) + 0.6 < *d));
+            if let Some((m, d)) = fallen && d < 1.55 && w.line_of_sight(eye, m.pos + Vec3::Y * 0.35) {
+                let v = m.pos - me.pos;
+                self.yaw += wrap((-v.x).atan2(-v.z) - self.yaw) * 0.15;
+                self.pitch += (-0.7 - self.pitch) * 0.1;
+                self.stuck = 0.0;
+                self.repath = 0.0;
+                return Input { buttons: btn::USE | btn::CROUCH, slot: 255, yaw: self.yaw, pitch: self.pitch, ..Default::default() };
+            }
             let healing = me.heal > 0.0;
             let here = Vec2::new(me.pos.x, me.pos.z);
             if self.repath <= 0.0 || (self.path.is_empty() && self.repath < 1.5) {
                 let far = here.distance(zc) > zr - 8.0;
-                if far && (out || self.want.is_none()) {
+                if let Some((m, _)) = fallen {
+                    self.want = None;
+                    self.go(m.pos);
+                } else if far && (out || self.want.is_none()) {
                     // lugar sa loob ng susunod na zone
                     let inside = Vec2::new(self.goal.x, self.goal.z).distance(zc) < zr * 0.9;
                     if !inside {

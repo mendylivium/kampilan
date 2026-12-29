@@ -40,6 +40,9 @@ pub enum Only {
 pub struct Cross(usize);
 #[derive(Component)]
 pub struct Dot;
+/// Saan nakatutok ang kanyon ng tanke.
+#[derive(Component)]
+pub struct Kanyon;
 #[derive(Component)]
 pub struct ScopeUi;
 #[derive(Component)]
@@ -206,6 +209,7 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
             let (w, h) = if k < 2 { (9.0, 2.0) } else { (2.0, 9.0) };
             root.spawn((Cross(k), Node { width: px(w), height: px(h), left: percent(50), top: percent(50), ..abs() }, BackgroundColor(Color::srgba(0.75, 1.0, 0.6, 0.9)), Outline { width: px(1), offset: px(0), color: Color::srgba(0.0, 0.0, 0.0, 0.45) }));
         }
+        root.spawn((Kanyon, Node { width: px(34), height: px(34), margin: UiRect { left: px(-17), top: px(-17), ..default() }, border: UiRect::all(px(2)), border_radius: BorderRadius::MAX, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..abs() }, BorderColor::all(PAPER.with_alpha(0.9)), Visibility::Hidden)).with_child((Node { width: px(4), height: px(4), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(PAPER)));
         root.spawn((Dot, Node { width: px(5), height: px(5), left: percent(50), top: percent(50), margin: UiRect { left: px(-2.5), top: px(-2.5), ..default() }, border_radius: BorderRadius::all(px(3)), ..abs() }, BackgroundColor(Color::srgb(1.0, 0.15, 0.1)), Visibility::Hidden));
         root.spawn((HitMark, Node { left: percent(50), top: percent(50), width: px(0), height: px(0), ..abs() }, Visibility::Hidden)).with_children(|p| {
             for (x, y, r) in [(-9.0, -9.0, 0.785f32), (9.0, -9.0, -0.785), (-9.0, 9.0, -0.785), (9.0, 9.0, 0.785)] {
@@ -408,11 +412,14 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
             continue;
         };
         match m {
-            ServerMsg::Kill { killer, victim, cause, head, at } => {
-                // marka sa mapa kung saan may natumba
-                h.downs.push((9.0, *at, s.mate(*victim) || Some(*victim) == s.id));
-                if h.downs.len() > FALLEN {
-                    h.downs.remove(0);
+            ServerMsg::Kill { killer, victim, cause, head, .. } | ServerMsg::Down { by: killer, victim, cause, head, .. } => {
+                let down = matches!(m, ServerMsg::Down { .. });
+                if let ServerMsg::Kill { at, .. } = m {
+                    // marka sa mapa kung saan may natumba
+                    h.downs.push((9.0, *at, s.mate(*victim) || Some(*victim) == s.id));
+                    if h.downs.len() > FALLEN {
+                        h.downs.remove(0);
+                    }
                 }
                 let col = |id: u8| if Some(id) == s.id { GOLD } else if s.mate(id) { GREEN } else { PAPER };
                 let how = match cause {
@@ -433,14 +440,29 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
                                 p.spawn((Text::new("HEADSHOT"), lib.text(14.0), TextColor(RED)));
                             }
                             p.spawn((Text::new(s.name(*victim)), lib.text(14.0), TextColor(col(*victim))));
+                            if down {
+                                p.spawn((Text::new("NAKADOWN"), lib.text(14.0), TextColor(RED)));
+                            }
                         });
                     });
                 }
-                if *killer == s.id && Some(*victim) != s.id {
-                    h.center = (2.2, if *head { "HEADSHOT".into() } else { "NAPATUMBA MO".into() }, format!("{}   {how}", s.name(*victim)));
-                } else if Some(*victim) == s.id {
+                if Some(*victim) == s.id {
                     let by = killer.filter(|k| Some(*k) != s.id).map_or(if *cause == Cause::Zone { "Naabutan ka ng zone".to_string() } else { how.clone() }, |k| format!("{}   {how}", s.name(k)));
-                    h.center = (4.0, "PATAY KA".into(), by);
+                    h.center = if down { (4.5, "NAKADOWN KA".into(), format!("{by}\nGumapang sa ligtas na lugar at hintayin ang kakampi")) } else { (4.0, "PATAY KA".into(), by) };
+                } else if *killer == s.id {
+                    h.center = (2.2, if down { "NAPADAPA MO".into() } else if *head { "HEADSHOT".into() } else { "NAPATUMBA MO".into() }, format!("{}   {how}", s.name(*victim)));
+                } else if down && s.mate(*victim) && s.me.is_some_and(|m| !m.down) {
+                    sfx.play("alarm", 0.22, None);
+                    h.center = (3.5, format!("NAKADOWN SI {}", s.name(*victim).to_uppercase()), "Lapitan at hawakan ang F para buhayin".into());
+                }
+            }
+            ServerMsg::Up { id, by } => {
+                if Some(*id) == s.id {
+                    sfx.play("heal", 0.7, None);
+                    h.center = (2.6, "NAKABANGON KA".into(), format!("Binuhay ka ni {}", s.name(*by)));
+                } else if Some(*by) == s.id {
+                    sfx.play("heal", 0.7, None);
+                    h.center = (2.2, format!("NABUHAY MO SI {}", s.name(*id).to_uppercase()), String::new());
                 }
             }
             ServerMsg::Got { item, n } => {
@@ -472,6 +494,10 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
             ServerMsg::Plane { cargo: true, .. } => {
                 sfx.play("start", 0.4, None);
                 h.center = (6.0, "PARATING ANG SUPPLY CRATE".into(), "Hintayin ang pulang parachute".into());
+            }
+            ServerMsg::Crate { k, .. } if k.tank && !k.open && !k.landed(s.now()) => {
+                sfx.play("alarm", 0.35, None);
+                h.center = (7.0, "BUMABAGSAK ANG TANKE".into(), "Unahan ang iba! Gintong kahon sa mapa (M)".into());
             }
             ServerMsg::Crate { k, .. } if k.air && !k.open && !k.landed(s.now()) => {
                 h.center = (6.0, "BUMABAGSAK ANG SUPPLY CRATE".into(), "Sundan ang gintong kahon sa mapa (M)".into());
@@ -557,9 +583,10 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
     h.center.0 -= time.delta_secs();
     *fps += (1.0 / time.delta_secs().max(1e-4) - *fps) * 0.05;
     let me = s.me;
-    let pick = looked_at(&s, &wish);
-    let crate_ = if pick.is_none() { crate::krate::beside(&s, &wish) } else { None };
-    let car = if pick.is_none() && crate_.is_none() { crate::cars::beside(&s, &wish) } else { None };
+    let help = s.fallen();
+    let pick = if help.is_none() { looked_at(&s, &wish) } else { None };
+    let crate_ = if help.is_none() && pick.is_none() { crate::krate::beside(&s, &wish) } else { None };
+    let car = if help.is_none() && pick.is_none() && crate_.is_none() { crate::cars::beside(&s, &wish) } else { None };
     for g in &mut h.got {
         g.0 -= time.delta_secs();
     }
@@ -568,6 +595,21 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
     let zone = s.zone.now(s.now());
     let to_go = me.map_or(0.0, |m| Vec2::new(m.pos.x, m.pos.z).distance(s.zone.to.0) - s.zone.to.1);
     let busy = me.and_then(|m| {
+        if let Some((k, x)) = s.helping() {
+            return Some((format!("Binubuhay si {}  {:.1}s", s.name(k), (1.0 - x) * REVIVE), x));
+        }
+        if m.down {
+            let blood = s.hp as f32 / 100.0;
+            let id = s.id.unwrap_or(255);
+            return Some(match s.helps.get(&id) {
+                Some((by, t)) => (format!("Binubuhay ka ni {}  {:.1}s", s.name(*by), (1.0 - s.helped(*t)) * REVIVE), s.helped(*t)),
+                None => (format!("Nauubusan ng dugo  {:.0}s", s.left_of(id, blood)), blood),
+            });
+        }
+        if let Some(c) = m.car.filter(|c| c.kind.armor() && c.rev > 0.0) {
+            let k = WeaponId::Kanyon.stats().reload;
+            return Some((format!("Ikinakarga ang kanyon  {:.1}s", c.rev), 1.0 - c.rev / k));
+        }
         if m.heal > 0.0 {
             let k = HEALS[m.heal_kind as usize].0;
             Some((format!("{}  {:.1}s", if m.heal_kind == 0 { "Nagbebenda" } else { "Gumagamot" }, m.heal), 1.0 - m.heal / k))
@@ -580,7 +622,7 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
     for (o, mut v, border) in &mut only {
         let on = match o {
             Only::Alive => me.is_some_and(|m| m.mode == Mode::Walk || m.mode == Mode::Ride),
-            Only::Pick => pick.is_some() || car.is_some() || crate_.is_some(),
+            Only::Pick => help.is_some() && s.helping().is_none() || pick.is_some() || car.is_some() || crate_.is_some(),
             Only::Act => busy.is_some(),
             Only::Air => me.is_some_and(|m| m.mode != Mode::Walk),
             Only::Watch => me.is_none() && s.id.is_some(),
@@ -598,7 +640,7 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
     for (t, mut text, mut c) in &mut q {
         let mut color = None;
         let v = match t {
-            T::Hp => s.hp.to_string(),
+            T::Hp => if me.is_some_and(|m| m.down) { "NAKADOWN".into() } else { s.hp.to_string() },
             T::Ammo => match me.and_then(|m| Some((m, m.rounds()?.0))) {
                 Some((m, n)) => {
                     color = Some(if n * 4 <= m.weapon().stats().mag { RED } else { PAPER });
@@ -644,6 +686,11 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
             },
             T::Center => if h.center.0 > 0.0 { h.center.1.clone() } else { String::new() },
             T::Sub => if h.center.0 > 0.0 { h.center.2.clone() } else { String::new() },
+            T::Pick if help.is_some() => format!("Buhayin si {}", s.name(help.unwrap_or(0))),
+            T::PickSub if help.is_some() => {
+                color = Some(GOLD);
+                format!("Hawakan ang F nang {REVIVE:.0} segundo")
+            }
             T::Pick if crate_.is_some() => "Buksan ang supply crate".into(),
             T::PickSub if crate_.is_some() => if crate_.is_some_and(|c| c.1) { "Hulog ng eroplano: RPG o mortar, at Lv.3 na gamit".into() } else { "Baril, bala at panangga".into() },
             T::Layo => {
@@ -689,6 +736,7 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                     }
                 }
                 _ if car.is_some_and(|c| c.2 == Hop::Hang) => "Pwedeng bumaril habang nakasabit".into(),
+                _ if car.is_some_and(|c| c.1.armor()) => "WASD   mouse turret   click putok ng kanyon".into(),
                 _ if car.is_some() => "WASD   SPACE preno   click busina".into(),
                 _ => String::new(),
             },
@@ -722,6 +770,8 @@ let base = format!("{:.0} km/h      Kondisyon {hp}%", c.map_or(0.0, |c| c.now.sp
                             base
                         } else if m.car.is_none() {
                             format!("{base}      E  Lipat upuan      F  Baba")
+                        } else if c.is_some_and(|c| c.now.kind.armor()) {
+                            format!("{base}      Mouse  Turret      Click  Kanyon      SPACE  Preno      E  Upuan      F  Baba")
                         } else if c.is_some_and(|c| c.now.kind == Ride::Jeep) {
                             format!("{base}      SPACE  Preno      Click  Busina      Kanan  Bomba      E  Upuan      F  Baba")
                         } else {
@@ -749,7 +799,7 @@ let base = format!("{:.0} km/h      Kondisyon {hp}%", c.map_or(0.0, |c| c.now.sp
     }
     if let Ok((mut n, mut c)) = bar.single_mut() {
         n.width = percent(s.hp.min(100) as f32);
-        c.0 = if s.hp <= 30 { RED } else if s.hp < 75 { Color::srgb(0.95, 0.80, 0.52) } else { PAPER };
+        c.0 = if s.hp <= 30 || me.is_some_and(|m| m.down) { RED } else if s.hp < 75 { Color::srgb(0.95, 0.80, 0.52) } else { PAPER };
     }
 }
 
@@ -776,7 +826,7 @@ pub fn marks(
     let height = win.single().map_or(720.0, |w| w.height()) / scale.0;
     let gap = me.map_or(0.0, |m| m.spread_deg().to_radians().tan() / (fov / 2.0).tan() * height / 2.0).clamp(3.0, 90.0);
     let walk = me.is_some_and(|m| m.mode == Mode::Walk && !m.swimming() && m.vault.is_none() || m.mode == Mode::Ride && m.car.is_none());
-    let show = walk && gun.is_some_and(|g| (!g.stats().scope || g == WeaponId::Dm14) && !g.melee() && g != WeaponId::Mortar) && (aim < 0.5 || feel.back > 0.5);
+    let show = walk && me.is_some_and(|m| !m.down) && s.helping().is_none() && gun.is_some_and(|g| (!g.stats().scope || g == WeaponId::Dm14) && !g.melee() && g != WeaponId::Mortar) && (aim < 0.5 || feel.back > 0.5);
     for (c, mut n, mut v) in &mut cross {
         v.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
         n.margin = match c.0 {
@@ -828,7 +878,7 @@ pub fn marks(
         }
     }
     if let Ok(mut b) = vig.single_mut() {
-        let low = if me.is_some() && s.hp <= 30 { 0.25 + 0.1 * (time.elapsed_secs() * 5.0).sin() } else { 0.0 };
+        let low = if me.is_some_and(|m| m.down) { 0.42 + 0.10 * (time.elapsed_secs() * 6.0).sin() } else if me.is_some() && s.hp <= 30 { 0.25 + 0.1 * (time.elapsed_secs() * 5.0).sin() } else { 0.0 };
         b.color = RED.with_alpha((h.pain * 0.26).max(low * 0.8));
     }
 }
@@ -922,7 +972,15 @@ pub fn maps(
                 }
             }
             What::Mate(i) => match mates.get(i as usize) {
-                Some(m) => place(&mut n, m.pos.x, m.pos.z, 4.5),
+                Some(m) => {
+                    // nakadown: pula, at nakadikit sa gilid ng mapa kapag malayo
+                    let down = m.flags & F_DOWN != 0;
+                    let (x, z) = if down { let c = clamp(m.pos.x, m.pos.z); (c.0, c.1) } else { (m.pos.x, m.pos.z) };
+                    place(&mut n, x, z, 4.5);
+                    if let Some(mut c) = bg {
+                        c.set_if_neq(BackgroundColor(if down { RED } else { GREEN }));
+                    }
+                }
                 None => show = false,
             },
             What::Ping(i) => match h.shots.get(i as usize).copied() {
@@ -1018,15 +1076,44 @@ pub fn tags(win: Query<&Window>, session: Option<Res<Session>>, scale: Res<UiSca
                 // mas maliit ang camera kaysa sa window kapag binabaan ang render scale
                 let k = c.logical_viewport_size().map_or(1.0, |v| win.single().map_or(1.0, |w| w.width() / v.x));
                 let p = p * k / scale.0;
-                let name = if mate { format!("{}  {:.0} m", info.name, d) } else { info.name.clone() };
+                let down = r.flags & F_DOWN != 0;
+                let name = if mate && down { format!("{}  NAKADOWN {:.0}s  {:.0} m", info.name, s.left_of(id, r.blood), d) } else if mate { format!("{}  {:.0} m", info.name, d) } else if down { format!("{}  NAKADOWN", info.name) } else { info.name.clone() };
                 (n.left, n.top) = (px(p.x - name.len() as f32 * 3.4), px(p.y - 16.0));
                 if text.0 != name {
                     text.0 = name;
                 }
-                col.0 = if mate { GREEN.with_alpha(0.9) } else { RED };
+                col.0 = if mate && !down { GREEN.with_alpha(0.9) } else { RED };
             }
         }
         v.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+/// Bilog sa kung saan talaga tatama ang kanyon; humahabol sa tingin habang umiikot ang turret.
+pub fn kanyon(win: Query<&Window>, session: Option<Res<Session>>, scale: Res<UiScale>, cam: Query<(&Camera, &GlobalTransform), With<MainCam>>, mut q: Query<(&mut Node, &mut Visibility, &mut BorderColor), With<Kanyon>>) {
+    let (Some(s), Ok((c, ct)), Ok((mut n, mut v, mut b))) = (session, cam.single(), q.single_mut()) else { return };
+    let car = s.me.and_then(|m| m.car).filter(|c| c.kind.armor());
+    let at = car.and_then(|k| {
+        let (from, dir) = k.muzzle();
+        // lipad ng bala hanggang tumama
+        let mut f = Bala::new(WeaponId::Kanyon, from, dir);
+        let mut hit = from + dir * 300.0;
+        while !f.spent() && f.far < 700.0 {
+            let (p, d, len) = f.step();
+            hit = p + d * len;
+            if let Some(h) = s.world.raycast(p, d, len, true) {
+                hit = p + d * h.t;
+                break;
+            }
+        }
+        c.world_to_viewport(ct, hit).ok()
+    });
+    v.set_if_neq(if at.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    if let (Some(p), Some(k)) = (at, car) {
+        let z = c.logical_viewport_size().map_or(1.0, |v| win.single().map_or(1.0, |w| w.width() / v.x));
+        let p = p * z / scale.0;
+        (n.left, n.top) = (px(p.x), px(p.y));
+        *b = BorderColor::all(if k.rev > 0.0 { RED.with_alpha(0.8) } else { GREEN });
     }
 }
 
