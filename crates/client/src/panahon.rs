@@ -33,11 +33,16 @@ struct Look {
     inside: f32,
     wet: f32,
     mist: f32,
+    /// Direksyon ng araw, kapareho ng nasa larawan ng langit.
+    dir: [f32; 3],
+    /// Mga sanaw sa daan na naiwan ng huling ulan.
+    pools: f32,
 }
 fn look(s: Sky) -> Look {
-    let day = Look { sky: "langit", bright: 640.0, env: 490.0, sun: 7200.0, tint: [1.0, 0.92, 0.80], fog: [0.27, 0.355, 0.47], glow: 0.30, see: 5200.0, inside: 1.0, wet: 0.0, mist: 0.0 };
+    let day = Look { sky: "ginto", bright: 640.0, env: 490.0, sun: 7200.0, tint: [1.0, 0.92, 0.80], fog: [0.27, 0.355, 0.47], glow: 0.30, see: 5200.0, inside: 1.0, wet: 0.0, mist: 0.0, dir: [-0.590, 0.614, 0.524], pools: 0.0 };
     match s {
-        Sky::Araw => day,
+        // golden hour: mababa at mainit ang araw, mahahaba ang anino
+        Sky::Araw => Look { sky: "ginto", bright: 800.0, env: 900.0, sun: 8200.0, tint: [1.0, 0.70, 0.40], fog: [0.40, 0.345, 0.30], glow: 0.62, see: 4600.0, inside: 0.92, dir: [-0.715, 0.292, 0.635], pools: 0.85, ..day },
         Sky::Hamog => Look { sky: "hamog", bright: 640.0, env: 520.0, sun: 3000.0, tint: [1.0, 0.90, 0.74], fog: [0.415, 0.422, 0.419], glow: 0.55, see: 250.0, inside: 0.9, mist: 1.0, ..day },
         Sky::Kulimlim => Look { sky: "ulap", bright: 620.0, env: 640.0, sun: 1150.0, tint: [0.94, 0.97, 1.0], fog: [0.282, 0.300, 0.319], glow: 0.0, see: 1700.0, inside: 0.85, ..day },
         Sky::Ulan => Look { sky: "ulap", bright: 430.0, env: 470.0, sun: 420.0, tint: [0.90, 0.95, 1.0], fog: [0.196, 0.209, 0.221], glow: 0.0, see: 480.0, inside: 0.65, wet: 1.0, mist: 0.35, ..day },
@@ -98,7 +103,7 @@ impl Plugin for PanahonPlugin {
 
 fn begin(mut commands: Commands, server: Res<AssetServer>, lib: Res<Library>, mut meshes: ResMut<Assets<Mesh>>, mut ulan: ResMut<Assets<UlanMat>>, mut mats: ResMut<Assets<StandardMaterial>>) {
     let load = |n: &str| ["", "_diff", "_spec"].map(|e| server.load(format!("env/{n}{e}.ktx2")));
-    let skies = ["langit", "hamog", "ulap"].map(|n| (n, load(n))).to_vec();
+    let skies = ["ginto", "hamog", "ulap"].map(|n| (n, load(n))).to_vec();
     commands.insert_resource(Panahon { now: Sky::Araw, shown: None, skies, flash: 0.0, next: 9.0, rumble: vec![], roof: false, check: 0.0 });
     // mga patak: random na pwesto sa loob ng kahon; ang shader ang gumagalaw
     for (part, count) in [(0u64, 900), (1, 1500)] {
@@ -128,7 +133,7 @@ fn begin(mut commands: Commands, server: Res<AssetServer>, lib: Res<Library>, mu
 
 fn change(
     mut p: ResMut<Panahon>, photo: Option<Res<crate::demo::Photo>>, mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, kits: Res<Kits>, mists: Res<MistMats>, mut cam: Query<(&mut DistanceFog, &mut Skybox), With<MainCam>>, mut envs: Query<(&mut EnvironmentMapLight, Has<MainCam>)>,
-    mut sun: Query<&mut DirectionalLight, With<Sun>>, mut lupa: ResMut<Assets<LupaMat>>, mut dumi: ResMut<Assets<DumiMat>>, mut mats: ResMut<Assets<StandardMaterial>>, mut count: Local<usize>,
+    mut sun: Query<(&mut DirectionalLight, &mut Transform), (With<Sun>, Without<MainCam>)>, mut lupa: ResMut<Assets<LupaMat>>, mut dumi: ResMut<Assets<DumiMat>>, mut mats: ResMut<Assets<StandardMaterial>>, mut count: Local<usize>,
 ) {
     for m in msgs.read() {
         if let GameMsg::Net(ServerMsg::Sky(s)) = m {
@@ -155,8 +160,8 @@ fn change(
     let Some((_, [sky, diff, spec])) = p.skies.iter().find(|s| s.0 == l.sky).cloned() else { return };
     for (mut f, mut b) in &mut cam {
         f.color = Color::linear_rgb(l.fog[0], l.fog[1], l.fog[2]);
-        f.directional_light_color = Color::linear_rgba(1.0, 0.80, 0.55, l.glow);
-        f.directional_light_exponent = if p.now == Sky::Hamog { 7.0 } else { 14.0 };
+        f.directional_light_color = if p.now == Sky::Araw { Color::linear_rgba(1.0, 0.62, 0.28, l.glow) } else { Color::linear_rgba(1.0, 0.80, 0.55, l.glow) };
+        f.directional_light_exponent = if p.now == Sky::Hamog { 7.0 } else if p.now == Sky::Araw { 9.0 } else { 14.0 };
         f.falloff = FogFalloff::from_visibility_squared(knob("FOG", l.see));
         (b.image, b.brightness) = (Some(sky.clone()), knob("SKY", l.bright));
     }
@@ -164,14 +169,15 @@ fn change(
         (e.diffuse_map, e.specular_map) = (diff.clone(), spec.clone());
         e.intensity = knob("ENV", l.env) * if main { 1.0 } else { 0.22 };
     }
-    for mut s in &mut sun {
+    for (mut s, mut t) in &mut sun {
+        t.look_to(-Vec3::from(l.dir), Vec3::Y);
         s.illuminance = knob("SUN", l.sun);
         s.color = Color::linear_rgb(l.tint[0], l.tint[1], l.tint[2]);
     }
     let ids: Vec<_> = lupa.ids().collect();
     for id in ids {
         if let Some(mut m) = lupa.get_mut(id) {
-            m.extension.air = Vec4::new(l.wet, 0.0, 0.0, 0.0);
+            m.extension.air = Vec4::new(l.wet, l.pools, 0.0, 0.0);
         }
     }
     let lm = knob("LM", 330.0) * l.inside;

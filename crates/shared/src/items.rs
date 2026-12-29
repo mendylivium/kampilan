@@ -9,18 +9,20 @@ pub enum Ammo {
     A9,
     A12,
     A338,
+    Rocket,
+    A81,
 }
 impl Ammo {
-    pub const ALL: [Ammo; 5] = [Self::A556, Self::A762, Self::A9, Self::A12, Self::A338];
+    pub const ALL: [Ammo; 7] = [Self::A556, Self::A762, Self::A9, Self::A12, Self::A338, Self::Rocket, Self::A81];
     pub fn name(self) -> &'static str {
-        ["5.56 mm", "7.62 mm", "9 mm", "12 gauge", ".338"][self as usize]
+        ["5.56 mm", "7.62 mm", "9 mm", "12 gauge", ".338", "Rocket", "81 mm"][self as usize]
     }
     /// Laman ng isang kahon sa lupa.
     pub fn pack(self) -> u16 {
-        [30, 30, 30, 10, 5][self as usize]
+        [30, 30, 30, 10, 5, 1, 2][self as usize]
     }
     pub fn max(self) -> u16 {
-        [180, 160, 180, 50, 30][self as usize]
+        [180, 160, 180, 50, 30, 5, 10][self as usize]
     }
 }
 

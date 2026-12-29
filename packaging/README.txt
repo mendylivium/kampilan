@@ -5,16 +5,28 @@ Dapat magkatabi ang program at ang assets folder. Kapag nag-crash, may crash.txt
 
 WASD galaw at lipad | Shift takbo | Space talon, tawid sa railing at bintana, lundag sa eroplano, parachute
 Ctrl/C yuko | Z dapa
-Mouse 1 putok | Mouse 2 tutok | R reload | F pulot, sakay o baba | X bitaw ng armas
+Mouse 1 putok | Mouse 2 tutok | R reload | F pulot, buksan ang crate, sakay o baba | X bitaw ng armas
 1 2 mahabang baril | 3 pistola | 4 bolo o balisong | 5 o G granada, molotov, smoke (pindutin ulit para lumipat)
 6 bandage | 7 first aid | H gamot | Q huling armas
 Jeep, tricycle, Rider 150: WASD maneho | Space preno | Mouse 1 busina | Mouse 2 bomba (jeep) | E lipat ng upuan
 Sabit: lumapit sa likod ng jeep na may driver, tapos F. Pwedeng bumaril habang nakasabit.
 Boses: hawakan ang V (hanggang 45 m) | N mute ng lahat
+B 1st o 3rd person | P simulan na ang laban (host ng room)
 M mapa | Tab listahan | T chat | Esc menu
 Pulang tuldok sa mapa at compass: may bumabaril doon. Pulang ekis: may natumba.
 
+Bala: may bilis at bagsak. Unahan ang gumagalaw, itaas ang tutok kapag malayo.
+Recoil: hilahin pababa ang mouse habang nagpapaputok nang tuloy-tuloy.
+RPG: isang rocket bawat karga, huwag tumayo sa likod ng bumabaril.
+Mortar: sa bukas na lugar, HAWAKAN ang Mouse 2. Galaw ng mouse = direksyon at layo, Mouse 1 = putok.
+Supply crate: pulang usok at parachute, makikita rin sa mapa. F para buksan.
+
+Maglaro online: Maglaro online (mga room) > i-type ang address ng server > sumali o gumawa ng room.
+Private room: ibigay sa kaibigan ang 5 letrang code.
+Sariling server sa VPS: i-download ang Kampilan-Server-Linux.tar.gz, nasa loob ang SERVER.txt.
+
 Graphics: Settings > Low, Medium, High, Ultra. Ibaba kung mabagal, pati ang Render scale.
+Settings > Mga epekto: ON/OFF bawat isa. Kung mabagal, unahing isara ang may bituin (*).
 Settings din ang auto pulot, boses at hangganan ng FPS.
 LAN server: game_server --name "Tropa" --port 27100  (buksan ang UDP 27100)
 Squad: idagdag ang --squad 4 | Bilis ng lobby: --lobby 30 | Bots: --bots 40

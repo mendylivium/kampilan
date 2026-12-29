@@ -1,0 +1,20 @@
+KAMPILAN SERVER (Linux VPS)
+
+1. Ilagay ang folder na ito sa VPS at i-extract:
+     tar xzf Kampilan-Server-Linux.tar.gz && cd Kampilan-Server
+2. I-install (30 rooms, 300 players):
+     sudo ./install.sh "Server ng Tropa" 30 300
+3. Buksan ang UDP 27100 sa firewall ng VPS provider mo.
+4. Sa laro: "Maglaro online (mga room)", i-type ang IP ng VPS, Kumonekta.
+   Doon gagawa ng room. Ang private room ay may 5 letrang code na ibibigay sa kaibigan.
+
+Ayos: /etc/kampilan-server.conf, tapos: sudo systemctl restart kampilan-server
+Takbo: journalctl -u kampilan-server -f
+Update: i-extract ang bagong bersyon at patakbuhin ulit ang install.sh
+Dapat magkapareho ang bersyon ng server at ng laro.
+
+Para hindi na mag-type ng address ang mga kaibigan mo: gumawa ng server.txt sa tabi ng kampilan.exe
+at isulat doon ang address, halimbawa 203.0.113.10:27100
+
+Kailangan: 64-bit Linux na may glibc 2.35 pataas (Ubuntu 22.04+, Debian 12+).
+Mas magaan sa CPU kapag kaunti ang bots.

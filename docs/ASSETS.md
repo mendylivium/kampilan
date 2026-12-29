@@ -27,7 +27,8 @@ python3 tools/audio/sounds.py            # sounds
 ## Characters
 
 ```sh
-python3 tools/blender/people.py 4096             # all eight, or only some: people.py tala lakan 4096
+python3 tools/blender/people.py 4096             # all ten, or only some: people.py tala lakan 4096
+python3 tools/blender/maskara.py                 # marks the skin, for subsurface scattering
 python3 tools/blender/grips.py                   # hands on every weapon, writes assets/grips.json
 python3 tools/mocap/gait.py $KMP_SRC/cmu-mocap   # walk and run cycles, writes crates/client/src/gait.rs
 ```
@@ -43,7 +44,8 @@ A 4096 bake needs about 5 GB of free memory. Run one bake at a time.
 ```sh
 python3 tools/blender/guns.py            # or only some: guns.py ar4 rk7
 python3 tools/blender/lowguns.py         # light versions for other players and loot
-python3 tools/blender/gamit.py           # plane, parachute, vests, helmets, pickups
+python3 tools/blender/gamit.py           # plane, parachute, vests, helmets, pickups, supply crates
+python3 tools/audio/bala.py              # bullets passing by, rocket, mortar, crates
 ```
 
 ## Vehicles
@@ -67,14 +69,13 @@ python3 tools/audio/muffler.py           # jeepney engine and brake alarm, from 
 ## Sky
 
 ```sh
-python3 tools/sky/hdri.py                # prints SUN_DIR
-python3 tools/sky/cubes.py langit /tmp/sky4k.f32
+python3 tools/sky/ginto.py               # golden hour, prints SUN_DIR
 python3 tools/sky/panahon.py             # overcast and foggy skies
 ```
 
 The fog color, sun and sky brightness of each weather are in `look()` in `crates/client/src/panahon.rs`.
 
-If `SUN_DIR` changes, copy it into `assets.rs`. The baked light in the buildings comes only from the sky, so it does not need to be redone.
+If the sun of a sky moves, copy its direction into `dir` there. The baked light in the buildings comes only from the sky, so it does not need to be redone.
 
 ## Island
 

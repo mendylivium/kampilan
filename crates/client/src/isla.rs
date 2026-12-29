@@ -46,9 +46,17 @@ pub struct LupaExt {
     macro_: Handle<Image>,
     #[texture(106)]
     shape: Handle<Image>,
-    /// x = basa ng ulan
+    /// x = basa ng ulan, y = mga sanaw na naiwan kahit tuyo na
     #[uniform(107)]
     pub air: Vec4,
+    /// Salamin ng tubig: mula mundo papunta sa larawan nito, at (bukas, taas, umuulan)
+    #[uniform(108)]
+    pub mirror: Mat4,
+    #[uniform(109)]
+    pub glass: Vec4,
+    #[texture(110)]
+    #[sampler(111)]
+    pub image: Handle<Image>,
 }
 impl MaterialExtension for LupaExt {
     fn fragment_shader() -> ShaderRef {
@@ -63,6 +71,13 @@ pub struct DagatExt {
     #[texture(102)]
     #[sampler(103)]
     wave: Handle<Image>,
+    #[uniform(104)]
+    pub mirror: Mat4,
+    #[uniform(105)]
+    pub glass: Vec4,
+    #[texture(106)]
+    #[sampler(107)]
+    pub image: Handle<Image>,
 }
 impl MaterialExtension for DagatExt {
     fn fragment_shader() -> ShaderRef {
@@ -164,7 +179,7 @@ fn begin(mut commands: Commands, server: Res<AssetServer>, isla: Res<Isla>, mut 
     names.sort();
     names.dedup();
     names.extend(PLANTS.iter().map(|p| format!("h_{}", p.0)));
-    names.extend(["eroplano", "parasyut", "l_bandage", "l_medkit"].map(String::from));
+    names.extend(["rocket", "bala81", "mortar_t", "krate0", "krate0_b", "krate1", "krate1_b", "krate_p", "eroplano", "parasyut", "l_bandage", "l_medkit"].map(String::from));
     names.extend((0..5).map(|i| format!("l_ammo{i}")));
     names.extend(["m", "f"].iter().flat_map(|s| (1..4).flat_map(move |l| [format!("vest{l}_{s}"), format!("helmet{l}_{s}")])));
     names.extend(WeaponId::ALL.iter().map(|w| format!("{}_lo", w.stats().file)));
@@ -194,11 +209,11 @@ fn begin(mut commands: Commands, server: Res<AssetServer>, isla: Res<Isla>, mut 
     let (c, n) = (images.reserve_handle(), images.reserve_handle());
     let lupa = lupa.add(LupaMat {
         base: StandardMaterial { perceptual_roughness: 0.95, reflectance: 0.32, ..default() },
-        extension: LupaExt { color: c.clone(), normal: n.clone(), splat: linear_image(&server, "terrain/isla_s.png"), macro_: linear_image(&server, "terrain/isla_m.png"), shape: shape.clone(), air: Vec4::ZERO },
+        extension: LupaExt { color: c.clone(), normal: n.clone(), splat: linear_image(&server, "terrain/isla_s.png"), macro_: linear_image(&server, "terrain/isla_m.png"), shape: shape.clone(), air: Vec4::ZERO, mirror: Mat4::IDENTITY, glass: Vec4::ZERO, image: default() },
     });
     let dagat = dagat.add(DagatMat {
         base: StandardMaterial { alpha_mode: AlphaMode::Blend, reflectance: 0.38, cull_mode: None, double_sided: true, ..default() },
-        extension: DagatExt { shape, wave: lib.wave.clone() },
+        extension: DagatExt { shape, wave: lib.wave.clone(), mirror: Mat4::IDENTITY, glass: Vec4::ZERO, image: default() },
     });
     let grass = hangin.add(HanginMat {
         base: StandardMaterial { base_color: Color::linear_rgb(0.80, 0.80, 0.50), base_color_texture: Some(lib.grass.clone()), alpha_mode: AlphaMode::Mask(0.35), perceptual_roughness: 0.75, reflectance: 0.22, cull_mode: None, diffuse_transmission: 0.35, ..default() },
@@ -715,7 +730,12 @@ fn patch(w: &World, splat: &[u8], k: (i32, i32)) -> Option<Mesh> {
 struct Wall;
 fn zone(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Library>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, mut q: Query<(&mut Transform, &mut Visibility, &MeshMaterial3d<StandardMaterial>), With<Wall>>, time: Res<Time>, cam: Query<&GlobalTransform, With<MainCam>>) {
     if q.is_empty() {
-        let mut m = Cylinder::new(1.0, 1.0).mesh().resolution(160).segments(1).without_caps().build();
+        let mut m = Cylinder::new(1.0, 1.0).mesh().resolution(160).segments(8).without_caps().build();
+        // unti-unting naglalaho pataas, para walang guhit sa langit
+        if let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) {
+            let c: Vec<[f32; 4]> = p.iter().map(|v| [1.0, 1.0, 1.0, 1.25 * (0.5 - v[1]).clamp(0.0, 1.0).powf(1.4)]).collect();
+            m.insert_attribute(Mesh::ATTRIBUTE_COLOR, c);
+        }
         if let Some(bevy::mesh::VertexAttributeValues::Float32x2(uv)) = m.attribute_mut(Mesh::ATTRIBUTE_UV_0) {
             uv.iter_mut().for_each(|v| *v = [v[0] * 160.0, v[1] * 14.0]);
         }

@@ -2,7 +2,7 @@
 
 <p align="center">
   A battle royale built with Rust and Bevy, set on a Philippine island.<br>
-  <b>Windows and Linux · 40 players · bots · jeepneys and motorcycles · weather · voice chat · host your own server</b>
+  <b>Windows and Linux · 40 players a match · bots · jeepneys and motorcycles · rockets and mortars · voice chat · private rooms on your own server</b>
 </p>
 
 <p align="center"><img src="docs/screenshots/banner.jpg" alt="Players fighting on the main street of San Pedro" width="100%"></p>
@@ -13,15 +13,17 @@
 
 | | |
 |---|---|
-| ![Driving a jeepney](docs/screenshots/jeep.jpg) | ![A jeepney blowing black smoke](docs/screenshots/bomba.jpg) |
-| ![Two players hanging on the back of a jeepney](docs/screenshots/sabit.jpg) | ![Riding a Rider 150 motorcycle](docs/screenshots/motor.jpg) |
+| ![Aiming the RPG in third person](docs/screenshots/rpg.jpg) | ![An explosion next to supply crates](docs/screenshots/putok.jpg) |
+| ![A supply crate coming down on a parachute](docs/screenshots/crate.jpg) | ![Setting up a mortar](docs/screenshots/mortar.jpg) |
+| ![Third person view, with sparks from a jeepney's side](docs/screenshots/third.jpg) | ![Faces and clothes in golden hour light](docs/screenshots/mukha.jpg) |
+| ![Driving a jeepney past puddles](docs/screenshots/jeep.jpg) | ![Two players hanging on the back of a jeepney](docs/screenshots/sabit.jpg) |
+| ![Riding a Rider 150 motorcycle](docs/screenshots/motor.jpg) | ![A tricycle with two riders](docs/screenshots/trike.jpg) |
 | ![Fog over the rice fields](docs/screenshots/hamog.jpg) | ![A molotov burning on a wet street in the rain](docs/screenshots/ulan.jpg) |
-| ![An abandoned sari-sari store](docs/screenshots/sarisari.jpg) | ![Red marks on the map and compass show gunfire](docs/screenshots/marka.jpg) |
-| ![A tricycle with two riders](docs/screenshots/trike.jpg) | ![Lying prone](docs/screenshots/dapa.jpg) |
-| ![A road still under construction, with its project sign](docs/screenshots/gawaan.jpg) | ![Rice fields](docs/screenshots/bukid.jpg) |
-| ![Parachuting onto the island](docs/screenshots/parachute.jpg) | ![Aiming down a sight](docs/screenshots/tutok.jpg) |
-| ![The beach](docs/screenshots/dagat.jpg) | ![The island map with the safe zone](docs/screenshots/mapa.jpg) |
-| ![Main menu](docs/screenshots/menu.jpg) | |
+| ![An abandoned sari-sari store](docs/screenshots/sarisari.jpg) | ![A road still under construction, with its project sign](docs/screenshots/gawaan.jpg) |
+| ![Lying prone](docs/screenshots/dapa.jpg) | ![Rice fields](docs/screenshots/bukid.jpg) |
+| ![Parachuting onto the island](docs/screenshots/parachute.jpg) | ![The beach](docs/screenshots/dagat.jpg) |
+| ![Red marks on the map and compass show gunfire](docs/screenshots/marka.jpg) | ![The island map with the safe zone](docs/screenshots/mapa.jpg) |
+| ![Rooms on a server](docs/screenshots/rooms.jpg) | ![Effects you can switch on or off](docs/screenshots/epekto.jpg) |
 
 All screenshots come from the game engine; some are posed scenes. The weapon picture is a render of the game models. The screenshots were captured with a software renderer, so any FPS shown in them does not reflect real performance.
 
@@ -31,18 +33,24 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Solo or squads** of up to 4
 - **A 2 × 2 km island** with ten named places: towns, a pier, a school, a military camp, a resort, a mine, rice fields and a radio tower on a mountain
 - **Jeepneys, tricycles and motorcycles** you can drive or ride with your squad. There are two jeepney designs and ten liveries, each with its own name. Two people can hang on the back of a jeepney and still shoot
-- **Weather** that changes from match to match: sunny, foggy, overcast or rain with thunder
+- **Weather** that changes from match to match: golden hour, foggy, overcast or rain with thunder
 - **See where the shooting is**: gunfire near you shows as red marks on the map and the compass, before you get hit
 - **Vault** over railings and fences and through windows, **crouch** or **go prone**
 - **Auto pickup** for ammo, healing items and better armor. It never swaps the gun you are holding
 - **Proximity voice chat**: players within 45 m hear you, louder the closer they are
 - **Most buildings can be entered**, and loot is placed inside and around them
-- **Sixteen weapons**, plus vests, helmets, bandages and first aid kits
+- **Eighteen weapons**, plus vests, helmets, bandages and first aid kits
+- **Bullets that fly**: every shot has a speed, drops with gravity and slows down in the air. Aim above far targets and ahead of moving ones
+- **Recoil** that climbs and drifts differently on every gun, and that you can pull back down with the mouse
+- **RPG and mortar**, with a map to aim the mortar on
+- **Supply crates** on the ground and dropped by plane, with the best guns inside
+- **First person or third person**, switched with one key
+- **Rooms**: one server runs many matches at once. Make a public room, or a private one with a code for your friends
 - **Ten characters**, five women and five men, in everyday clothes or a basketball jersey
 - **Bots** that parachute, loot, heal, fight and run from the zone, so you can play alone
 - **Server-authoritative** movement, hits and loot, with client prediction and lag compensation
 - **Accounts, EXP and a server list** through a master server
-- **Four graphics presets**, a render scale and an FPS cap, from old PCs to powerful GPUs
+- **Golden hour light and nine effects you can switch on or off**, with four presets, a render scale and an FPS cap, from old PCs to powerful GPUs
 
 A match lasts about 7 to 8 minutes with 40 players.
 
@@ -54,26 +62,38 @@ A match lasts about 7 to 8 minutes with 40 players.
 
 ![All weapons](docs/screenshots/mga-armas.jpg)
 
-| Weapon | Type | Ammo | Damage | Rounds per minute | Magazine |
-|---|---|---|---:|---:|---:|
-| AR-4 | Assault rifle | 5.56 mm | 24 | 750 | 30 |
-| AU-5 | Bullpup rifle | 5.56 mm | 23 | 690 | 30 |
-| RK-7 | Assault rifle | 7.62 mm | 30 | 600 | 30 |
-| SM-9 | Submachine gun | 9 mm | 19 | 880 | 30 |
-| VK-12 | Shotgun | 12 gauge | 13 × 9 | 66 | 6 |
-| MG-5 | Machine gun | 7.62 mm | 28 | 720 | 100 |
-| DM-14 | Marksman rifle, scope | 7.62 mm | 46 | 300 | 10 |
-| K-30 | Bolt-action rifle, scope | 7.62 mm | 79 | 48 | 5 |
-| LR-7 | Sniper rifle, scope | .338 | 118 | 40 | 5 |
-| P-12 | Pistol | 9 mm | 24 | 420 | 15 |
-| S-38 | Heavy pistol | 9 mm | 33 | 300 | 8 |
-| BOLO | Melee, always carried | – | 55 | 100 | – |
-| GRANADA | Frag grenade | – | 130 | – | – |
-| BALISONG | Fast melee, double damage from behind | – | 34 | 190 | – |
-| MOLOTOV | Fire that burns for 9 seconds | – | 16 per second | – | – |
-| SMOKE | Smoke grenade | – | – | – | – |
+| Weapon | Type | Ammo | Damage | Rounds per minute | Magazine | Bullet speed |
+|---|---|---|---:|---:|---:|---:|
+| AR-4 | Assault rifle | 5.56 mm | 24 | 750 | 30 | 560 m/s |
+| AU-5 | Bullpup rifle | 5.56 mm | 23 | 690 | 30 | 580 m/s |
+| RK-7 | Assault rifle | 7.62 mm | 30 | 600 | 30 | 490 m/s |
+| SM-9 | Submachine gun | 9 mm | 19 | 880 | 30 | 370 m/s |
+| VK-12 | Shotgun | 12 gauge | 13 × 9 | 66 | 6 | 330 m/s |
+| MG-5 | Machine gun | 7.62 mm | 28 | 720 | 100 | 510 m/s |
+| DM-14 | Marksman rifle, scope | 7.62 mm | 46 | 300 | 10 | 560 m/s |
+| K-30 | Bolt-action rifle, scope | 7.62 mm | 79 | 48 | 5 | 520 m/s |
+| LR-7 | Sniper rifle, scope | .338 | 118 | 40 | 5 | 600 m/s |
+| P-12 | Pistol | 9 mm | 24 | 420 | 15 | 340 m/s |
+| S-38 | Heavy pistol | 9 mm | 33 | 300 | 8 | 320 m/s |
+| RPG | Rocket launcher | Rocket | 150, blast radius 6.6 m | – | 1 | speeds up in flight |
+| MORTAR | Mortar, 45 to 385 m | 81 mm | 145, blast radius 8.2 m | – | 1 | high arc |
+| BOLO | Melee, always carried | – | 55 | 100 | – | – |
+| BALISONG | Fast melee, double damage from behind | – | 34 | 190 | – | – |
+| GRANADA | Frag grenade | – | 130 | – | – | – |
+| MOLOTOV | Fire that burns for 9 seconds | – | 16 per second | – | – | – |
+| SMOKE | Smoke grenade | – | – | – | – | – |
 
 Damage is for a body hit at close range without armor. Players have 100 HP.
+
+Sights are set for 100 m (50 m for the SM-9, 25 m for the pistols). At 300 m, an LR-7 bullet takes about half a second and falls 1.3 m. The scope has marks for the drop and shows the distance.
+
+**RPG**: fire it at vehicles, windows and groups. Keep clear of the back of the tube.
+
+**Mortar**: stand in the open with no roof above you, then hold right click to set it up. A map opens: move the mouse to turn and to set the distance, then fire. The shell takes several seconds to land.
+
+### Supply crates
+
+Wooden crates are scattered around the island from the start. From about a minute into the match, a plane also drops a big one with a red parachute and red smoke. It shows on everyone's map, so expect company. Stand next to a crate and press F to open it.
 
 ### Vehicles
 
@@ -104,9 +124,10 @@ The in-game text is in Taglish (Tagalog and English).
 | N | mute or unmute everyone's voice | E | change seats in a vehicle |
 | Mouse 1 / 2 | fire / aim | H | heal with what you have |
 | R | reload | Q / wheel | last weapon / next weapon |
-| F | pick up, get in or out of a vehicle | X | drop the weapon |
+| F | pick up, open a crate, get in or out of a vehicle | X | drop the weapon |
 | M | map | T | chat |
 | Tab | player list | Esc | menu |
+| B | first person or third person | P | start the match now (the room's host) |
 
 Driving: WASD to steer, Space to brake, Mouse 1 for the horn, Mouse 2 to rev the jeepney.
 
@@ -124,10 +145,26 @@ The game picks a preset for your GPU on first launch. You can change it in Setti
 
 | Preset | For | Includes |
 |---|---|---|
-| Low | old PCs, integrated GPUs | baked light, shadows close to you, no grass, half-size textures |
-| Medium | entry-level GPUs | longer shadows, grass, bloom, ground mist, denser rain, half-size textures |
-| High | gaming GPUs | full textures, more grass, SSAO, sharpening |
-| Ultra | powerful GPUs | farthest grass, shadows and detail, highest SSAO |
+| Low | old PCs, integrated GPUs | every effect off, baked light, shadows close to you, no grass, half-size textures |
+| Medium | entry-level GPUs | longer shadows, grass, ground mist, denser rain, half-size textures |
+| High | gaming GPUs | full textures, more grass, sharpening |
+| Ultra | powerful GPUs | farthest grass, shadows and detail |
+
+Under **Settings > Mga epekto** (effects) you can switch each of these on or off, whatever the preset:
+
+| Effect | What it does | On from |
+|---|---|---|
+| Soft shadows * | shadow edges get softer with distance, plus small contact shadows | High |
+| Ambient occlusion * | darker corners and creases | High |
+| Subsurface scattering | light glows through skin and ears | Medium |
+| Planar reflection * | puddles and the sea mirror the world around them | Ultra |
+| GPU particles | thicker sparks, debris, smoke and fire, moved by the GPU | Medium |
+| Volumetric light * | sun shafts through trees and buildings | High |
+| Motion blur | blur when you turn or things move fast | High |
+| Color grade | warm light, cool shadows, slight film grain | Medium |
+| Bloom | glow around bright light | Medium |
+
+The ones marked * are the heaviest. Turn those off first if the game is slow.
 
 If it is still slow on Low, reduce **Render scale** in Settings. The 3D view renders at a lower resolution while the text stays sharp.
 
@@ -150,11 +187,41 @@ To build the `.exe` from Linux, run `tools/build_windows.sh` (requires `mingw-w6
 
 ### Releases
 
-On GitHub, open **Actions > Release > Run workflow** and type the version, such as `0.2.0`. Pushing a tag such as `v0.2.0` does the same. [`release.yml`](.github/workflows/release.yml) builds the Windows and Linux versions and puts them straight on the Releases page. It keeps no Actions artifacts or caches.
+On GitHub, open **Actions > Release > Run workflow** and press the green button. It uses the version in `Cargo.toml` unless you type another one. Pushing a tag such as `v0.3.0` does the same. [`release.yml`](.github/workflows/release.yml) builds the Windows and Linux versions, plus a small Linux server archive, and puts them straight on the Releases page. It keeps no Actions artifacts or caches. Tick **Check only** to build and test without making a release.
 
 ## Host a server
 
-### LAN, no accounts
+### On a VPS, with rooms
+
+This is the simplest way to play with friends anywhere. One server holds many rooms, and each room is its own match. You need a 64-bit Linux VPS with glibc 2.35 or newer (Ubuntu 22.04, Debian 12).
+
+1. Copy `Kampilan-Server-Linux.tar.gz` from **Releases** to the VPS and extract it.
+2. Install it as a service. The numbers are the most rooms and the most players:
+
+   ```sh
+   cd Kampilan-Server
+   sudo ./install.sh "My Server" 30 300
+   ```
+
+3. Open UDP port 27100 in the firewall of your VPS provider.
+4. In the game, choose **Maglaro online (mga room)** and enter the server's IP address. Join a room from the list, or make one: name, players, squad size, bots, weather and whether it is private.
+
+A private room is not in the list. It has a five-letter code that your friends type in. The one who made the room is the host and can press P to start right away.
+
+To save your friends from typing the address, put it in a file called `server.txt` next to the game, for example `203.0.113.10:27100`.
+
+Settings are in `/etc/kampilan-server.conf`. To read the log, run `journalctl -u kampilan-server -f`. To update, extract the new version and run `install.sh` again. The server and the game must be the same version.
+
+Measured on a 2-core cloud machine, with simulated players moving and shooting on the same machine:
+
+| Players | Rooms | Server CPU | Memory | Bandwidth | Packets lost |
+|---:|---:|---:|---:|---:|---:|
+| 150 | 6 | 22% of one core | 43 MB | – | 0% |
+| 400 | 20 | 62% of one core | 111 MB | 43 Mbit/s | 0% |
+
+The rooms run in parallel, so more cores hold more rooms. To measure your own machine, start a server and run `cargo run --release -p game_server --bin stress -- 127.0.0.1:27100 --clients 200 --per-room 25 --bots 40 --secs 60`.
+
+### LAN, one match
 
 ```sh
 cargo run --release -p game_server -- --name "My Server" --port 27100
@@ -168,7 +235,9 @@ Open UDP port 27100 in your firewall. In the game, choose **Direct connect (LAN)
 | `--bots N` | fill the match with bots up to N players, 0 for none | 40 |
 | `--skill 0..1` | how good the bots are | 0.5 |
 | `--lobby N` | seconds to wait before the plane takes off | 30 |
-| `--weather W` | `araw` (sunny), `hamog` (fog), `kulimlim` (overcast) or `ulan` (rain) | changes every match |
+| `--weather W` | `araw` (golden hour), `hamog` (fog), `kulimlim` (overcast) or `ulan` (rain) | changes every match |
+| `--rooms N` | run up to N rooms, made by the players, instead of one match | 0 |
+| `--max-players N` | most players on the whole server, with `--rooms`, up to 1024 | 500 |
 
 ### Online, with accounts and a server list
 
@@ -206,7 +275,7 @@ Do not commit `deploy/.env` or this key.
 | Folder | Contents |
 |---|---|
 | `crates/shared` | movement, vehicles, weapons, items, the island's collision and network messages, shared by client and server |
-| `crates/game_server` | match rules, zone, loot, lag compensation, bots and their pathfinding |
+| `crates/game_server` | match rules, rooms, zone, loot, projectiles, lag compensation, bots and their pathfinding |
 | `crates/client` | graphics, character rig, input, prediction, vehicles, voice chat, HUD, menu |
 | `crates/master` | accounts, server list, join tokens, EXP |
 | `assets` | models, textures, sounds, map |
@@ -226,10 +295,10 @@ cargo run --release -p client -- --nettest-ride    # a driver and a passenger in
 
 ## Not done yet
 
-- Supply drops, and reviving teammates
+- Reviving teammates
 - Bots do not drive
 - macOS and Android
-- FPS measurements on different GPUs
+- FPS measurements on different GPUs. The new effects have only been checked with a software renderer
 - Voice chat tested with a real microphone
 
 ## Credits

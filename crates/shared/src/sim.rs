@@ -112,7 +112,7 @@ pub struct PlayerSim {
     pub slot: u8,
     /// Laman ng magasin ng slot 0-2.
     pub mag: [u16; 3],
-    pub pool: [u16; 5],
+    pub pool: [u16; 7],
     pub frags: u8,
     pub smokes: u8,
     pub molos: u8,
@@ -128,7 +128,10 @@ pub struct PlayerSim {
     pub trigger: bool,
     pub jump_held: bool,
     pub bloom: f32,
+    /// Angat ng tutok dahil sa putok: pataas, patagilid (radians).
     pub punch: [f32; 2],
+    /// Bahagi ng sipa na nakontra ng player sa tick na ito; naililipat sa mismong tingin niya.
+    pub give: f32,
     pub streak: f32,
     pub shots: u32,
 }
@@ -153,6 +156,8 @@ pub enum SimEvent {
     Rev,
     /// Bumangga ang minamaneho (m/s).
     Crash(f32),
+    /// Nakontra ang sipa: itaas nang ganito ang tingin ng player.
+    Give(f32),
 }
 
 pub fn look_dir(yaw: f32, pitch: f32) -> Vec3 {
@@ -172,8 +177,8 @@ impl PlayerSim {
     pub fn spawn(pos: Vec3, vel: Vec3, mode: Mode) -> Self {
         PlayerSim {
             pos, vel, yaw: (-vel.x).atan2(-vel.z), pitch: 0.0, crouch: 0.0, prone: 0.0, vault: None, seat: None, car: None, aim: 0.0, sprint: 0.0, grounded: mode == Mode::Walk, mode, slots: [None, None, None, Some(WeaponId::Bolo), None],
-            slot: 3, mag: [0; 3], pool: [0; 5], frags: 0, smokes: 0, molos: 0, heals: [0; 2], vest: (0, 0), helmet: (0, 0), cooldown: 0.4, reload: 0.0, heal: 0.0, heal_kind: 0, trigger: true, jump_held: true,
-            bloom: 0.0, punch: [0.0; 2], streak: 0.0, shots: 0,
+            slot: 3, mag: [0; 3], pool: [0; 7], frags: 0, smokes: 0, molos: 0, heals: [0; 2], vest: (0, 0), helmet: (0, 0), cooldown: 0.4, reload: 0.0, heal: 0.0, heal_kind: 0, trigger: true, jump_held: true,
+            bloom: 0.0, punch: [0.0; 2], give: 0.0, streak: 0.0, shots: 0,
         }
     }
 
@@ -246,7 +251,7 @@ impl PlayerSim {
         match i {
             Item::Gun(w) if w.class() == 2 => self.slots[2].is_none(),
             // patalim: ikaw ang pipili
-            Item::Gun(w) if w.melee() => false,
+            Item::Gun(w) if w.melee() || w == WeaponId::Mortar => false,
             Item::Gun(w) => (self.slots[0].is_none() || self.slots[1].is_none()) && !self.slots.contains(&Some(w)),
             // bala lang ng dala mong baril
             Item::Ammo(a) => self.slots.iter().flatten().any(|w| w.stats().ammo == Some(a)),
@@ -350,7 +355,14 @@ impl PlayerSim {
 
     pub fn step(&mut self, i: &Input, w: &World, ev: &mut Vec<SimEvent>) {
         self.yaw = if i.yaw.is_finite() { i.yaw } else { 0.0 };
+        let old = self.pitch + self.give;
         self.pitch = if i.pitch.is_finite() { i.pitch.clamp(-1.54, 1.54) } else { 0.0 };
+        // hinila pababa habang sumisipa ang baril: sipa muna ang nababawasan, para hindi lumubog ang tutok pagkatapos
+        self.give = (old - self.pitch).clamp(0.0, self.punch[0].max(0.0));
+        if self.give > 0.0 {
+            self.punch[0] -= self.give;
+            ev.push(SimEvent::Give(self.give));
+        }
         let jump = i.has(btn::JUMP) && !self.jump_held;
         self.jump_held = i.has(btn::JUMP);
         match self.mode {
@@ -368,7 +380,7 @@ impl PlayerSim {
             Mode::Walk => {
                 self.movement(i, w, jump, ev);
                 if self.vault.is_none() {
-                    self.weapons(i, ev);
+                    self.weapons(i, w, ev);
                 }
             }
         }
@@ -381,7 +393,7 @@ impl PlayerSim {
         let seat = self.seat.map_or(0, |s| s.seat);
         let Some(mut c) = self.car else {
             // pasahero: puwedeng bumaril; ang server ang naglalagay ng `pos`
-            return self.weapons(i, ev);
+            return self.weapons(i, w, ev);
         };
         let ax = |a, b| i.has(a) as i32 as f32 - i.has(b) as i32 as f32;
         let hit = c.step(ax(btn::FWD, btn::BACK), ax(btn::LEFT, btn::RIGHT), i.has(btn::JUMP), w);
@@ -542,7 +554,8 @@ impl PlayerSim {
             }
         }
         // yuko
-        let want = (i.has(btn::CROUCH) || low || self.prone > 0.0) && !self.swimming();
+        let dig = self.weapon() == WeaponId::Mortar && self.grounded && (i.has(btn::AIM) || self.aim > 0.3);
+        let want = (i.has(btn::CROUCH) || low || dig || self.prone > 0.0) && !self.swimming();
         let old = self.crouch;
         self.crouch = (self.crouch + if want { DT / 0.16 } else { -DT / 0.16 }).clamp(0.0, 1.0);
         if self.crouch < old {
@@ -559,6 +572,7 @@ impl PlayerSim {
         let wish = (f * ax(btn::FWD, btn::BACK) + r * ax(btn::RIGHT, btn::LEFT)).normalize_or_zero();
         let run = i.has(btn::SPRINT) && i.has(btn::FWD) && !i.has(btn::AIM) && !i.has(btn::FIRE) && self.crouch < 0.2 && self.heal == 0.0 && !self.swimming();
         self.sprint = (self.sprint + if run { DT / 0.25 } else { -DT / 0.15 }).clamp(0.0, 1.0);
+        let wish = if dig { Vec3::ZERO } else { wish };
         let mut speed = RUN * stats.move_mult * (1.0 + (SPRINT - 1.0) * self.sprint);
         if i.has(btn::BACK) {
             speed *= 0.8;
@@ -668,12 +682,26 @@ impl PlayerSim {
         (self.pos - Vec3::new(RADIUS, 0.0, RADIUS), self.pos + Vec3::new(RADIUS, self.height(), RADIUS))
     }
 
-    fn weapons(&mut self, i: &Input, ev: &mut Vec<SimEvent>) {
+    /// Maitatayo ba rito ang mortar? Kailangang nakatigil, nasa lupa, at walang bubong o puno sa ibabaw.
+    pub fn can_deploy(&self, w: &World) -> bool {
+        let mouth = mortar_mouth(self.pos, self.yaw);
+        self.mode == Mode::Walk && self.grounded && self.prone < 0.1 && !self.swimming() && self.vel.with_y(0.0).length() < 1.2
+            && w.line_of_sight(self.eye(), mouth) && w.raycast(mouth, mortar_dir(self.yaw, 200.0), 70.0, true).is_none()
+    }
+    /// Nakatayo na at puwedeng magpaputok ang mortar.
+    pub fn deployed(&self) -> bool {
+        self.weapon() == WeaponId::Mortar && self.aim > 0.95
+    }
+
+    fn weapons(&mut self, i: &Input, w: &World, ev: &mut Vec<SimEvent>) {
         self.cooldown = (self.cooldown - DT).max(0.0);
         self.streak = (self.streak - DT * 9.0).max(0.0);
         self.bloom = (self.bloom - DT * 5.0).max(0.0);
-        let decay = (-9.0 * DT).exp();
-        if self.cooldown < 0.02 || self.streak < 0.5 {
+        let gun = self.weapon().stats();
+        let decay = (-if gun.auto { 7.5 } else { 5.0 } * DT).exp();
+        // isa-isang putok: bumababa na ang dulo pagkalipas ng sandali; tuloy-tuloy: pagbitaw ng gatilyo
+        let spraying = i.has(btn::FIRE) && self.mag.get(self.slot as usize).is_some_and(|m| *m > 0);
+        if self.streak < 0.5 || if gun.auto { !spraying } else { self.cooldown < 60.0 / gun.rpm - 0.10 } {
             self.punch = self.punch.map(|p| p * decay);
         }
 
@@ -717,8 +745,12 @@ impl PlayerSim {
         let st = id.stats();
         let s = self.slot as usize;
 
-        let aiming = i.has(btn::AIM) && self.reload == 0.0 && st.aim_fov < 1.0 && !(st.scope && st.bolt && self.cooldown > 0.1) && self.sprint < 0.5 && !self.swimming();
-        self.aim = (self.aim + if aiming { DT / 0.18 } else { -DT / 0.12 }).clamp(0.0, 1.0);
+        let mortar = id == WeaponId::Mortar;
+        // sniper: nakasilip pa saglit pagkaputok para makita kung saan tumama, saka ikakasa
+        let bolting = st.scope && st.bolt && self.cooldown > 0.1 && self.cooldown <= st.draw;
+        let aiming = i.has(btn::AIM) && (self.reload == 0.0 || mortar) && st.aim_fov < 1.0 && !bolting && self.sprint < 0.5 && !self.swimming() && (!mortar || self.can_deploy(w));
+        let rate = if mortar { (0.60, 0.30) } else if id == WeaponId::Rpg { (0.26, 0.16) } else { (0.18, 0.12) };
+        self.aim = (self.aim + if aiming { DT / rate.0 } else { -DT / rate.1 }).clamp(0.0, 1.0);
 
         if self.reload > 0.0 {
             self.reload = (self.reload - DT).max(0.0);
@@ -735,7 +767,7 @@ impl PlayerSim {
         let pressed = i.has(btn::FIRE);
         if let Some(a) = st.ammo {
             let can = self.mag[s] < st.mag && self.pool[a as usize] > 0 && self.cooldown == 0.0;
-            if can && (i.has(btn::RELOAD) || self.mag[s] == 0 && pressed) {
+            if can && (i.has(btn::RELOAD) || self.mag[s] == 0 && (pressed || st.mag == 1)) {
                 self.reload = st.reload;
                 self.trigger = pressed;
                 ev.push(SimEvent::Reload);
@@ -750,6 +782,9 @@ impl PlayerSim {
         if st.ammo.is_some() && self.mag[s] == 0 {
             self.cooldown = 0.3;
             ev.push(SimEvent::DryFire);
+            return;
+        }
+        if mortar && self.aim < 0.95 {
             return;
         }
         self.cooldown = 60.0 / st.rpm;
@@ -770,24 +805,36 @@ impl PlayerSim {
         if st.ammo.is_some() {
             self.mag[s] -= 1;
         }
+        if mortar {
+            // kaunting layo sa tinutukan, mas malaki kapag malayo
+            let n = self.shots.wrapping_mul(32);
+            let far = mortar_range(self.pitch);
+            let (a, k) = (self.yaw + (hash(n) - 0.5) * 0.022, far * (1.0 + (hash(n + 1) - 0.5) * 0.030));
+            ev.push(SimEvent::Fire { weapon: id, origin: mortar_mouth(self.pos, self.yaw), dir: mortar_dir(a, k), pellet: 0 });
+            return;
+        }
         let spread = self.spread_deg().to_radians();
+        let zero = if st.speed > 0.0 && !id.melee() { id.zeroed() } else { 0.0 };
         for p in 0..st.pellets {
             let n = self.shots.wrapping_mul(32).wrapping_add(p as u32 * 2);
             let a = hash(n) * std::f32::consts::TAU;
             let m = hash(n + 1).sqrt() * spread;
             let yaw = self.yaw + self.punch[1] + a.cos() * m;
-            let pitch = self.pitch + self.punch[0] + a.sin() * m;
+            let pitch = self.pitch + self.give + self.punch[0] + zero + a.sin() * m;
             ev.push(SimEvent::Fire { weapon: id, origin, dir: look_dir(yaw, pitch), pellet: p });
         }
 
         self.bloom = (self.bloom + st.spread[2]).min(st.spread[3]);
-        // unang ilang putok paakyat, tapos lumilihis pakaliwa't kanan
+        // malakas ang unang putok, paakyat ang mga kasunod, tapos lumilihis ayon sa ugali ng baril
         let n = self.streak;
-        let side = (n * 0.55).sin() * (n / 4.0).min(1.6);
-        let up = if n < 9.0 { 1.0 } else { 0.35 };
-        let ease = 1.0 - 0.25 * self.crouch - 0.15 * self.aim - 0.25 * self.prone;
-        self.punch[0] = (self.punch[0] + (st.recoil.0 * up * ease).to_radians()).min(0.2);
-        self.punch[1] += (st.recoil.1 * side * ease).to_radians();
+        let luck = hash(self.shots.wrapping_mul(32) + 31) - 0.5;
+        let side = st.pull * (n / 5.0).min(1.0) + (n * 0.55).sin() * (n / 4.0).min(1.2) * 0.7 + luck * 0.9;
+        let up = if n < 0.5 { 1.3 } else if n < 9.0 { 1.0 } else { 0.5 };
+        // may paa ang machine gun: halos hindi sumisipa kapag nakadapa
+        let rest = if id == WeaponId::Mg5 { 0.62 } else { 0.32 };
+        let ease = 1.0 - 0.20 * self.crouch * (1.0 - self.prone) - 0.12 * self.aim - rest * self.prone;
+        self.punch[0] = (self.punch[0] + (st.recoil.0 * up * ease * (1.0 + luck * 0.25)).to_radians()).min(0.22);
+        self.punch[1] = (self.punch[1] + (st.recoil.1 * side * ease).to_radians()).clamp(-0.16, 0.16);
         self.streak += 1.0 + self.cooldown * 9.0;
     }
 }
@@ -1008,6 +1055,57 @@ mod tests {
         p.take(Item::Vest(2), 150);
         assert_eq!(p.take(Item::Vest(1), 100), vec![(Item::Vest(1), 100)]);
         assert_eq!(p.vest, (2, 150));
+    }
+    #[test]
+    fn recoil_climbs_and_can_be_held() {
+        let w = World::isla();
+        let y = w.height(0.0, 0.0) + 0.5;
+        let shoot = |gun: WeaponId, hold: f32| {
+            let mut p = PlayerSim::spawn(Vec3::new(0.0, y, 0.0), Vec3::ZERO, Mode::Walk);
+            p.take(Item::Gun(gun), 30);
+            run(&mut p, &w, 0, 90);
+            let (mut wish, mut top) = (0.0f32, 0.0f32);
+            for _ in 0..60 {
+                // hinihila pababa ang mouse nang `hold` radians bawat tick
+                wish -= hold;
+                let mut e = vec![];
+                p.step(&Input { buttons: btn::FIRE, slot: 255, pitch: wish, ..Default::default() }, &w, &mut e);
+                wish += e.iter().map(|e| if let SimEvent::Give(x) = e { *x } else { 0.0 }).sum::<f32>();
+                top = top.max(wish + p.punch[0]);
+            }
+            for _ in 0..90 {
+                p.step(&Input { buttons: 0, slot: 255, pitch: wish, ..Default::default() }, &w, &mut vec![]);
+            }
+            (top.to_degrees(), (wish + p.punch[0]).to_degrees())
+        };
+        let (free, back) = shoot(WeaponId::Rk7, 0.0);
+        let (held, after) = shoot(WeaponId::Rk7, 0.0018);
+        println!("RK-7 isang segundo: walang kontra {free:.1} deg (bumalik sa {back:.2}), may kontra {held:.1} deg (naiwan sa {after:.2})");
+        assert!(free > 5.0 && back.abs() < 0.2 && held < free * 0.7 && after > -1.2);
+        assert!(shoot(WeaponId::Sm9, 0.0).0 < free);
+    }
+    #[test]
+    fn mortar_needs_open_sky_and_standing_still() {
+        let w = World::isla();
+        let mut p = PlayerSim::spawn(Vec3::new(82.0, w.height(82.0, 218.0) + 0.1, 218.0), Vec3::ZERO, Mode::Walk);
+        p.take(Item::Gun(WeaponId::Mortar), 1);
+        p.take(Item::Ammo(Ammo::A81), 4);
+        run(&mut p, &w, 0, 80);
+        let at = p.pos;
+        // kahit nakapindot ang W habang nakatayo ang mortar, hindi gumagalaw
+        run(&mut p, &w, btn::AIM | btn::FWD, 90);
+        assert!(p.deployed() && p.pos.distance(at) < 0.6 && p.crouch > 0.9, "{} {}", p.aim, p.pos.distance(at));
+        let e = run(&mut p, &w, btn::AIM | btn::FIRE, 3);
+        assert_eq!(e.iter().filter(|e| matches!(e, SimEvent::Fire { weapon: WeaponId::Mortar, .. })).count(), 1);
+        // kusang naglalagay ng panibagong bala
+        run(&mut p, &w, btn::AIM, 220);
+        assert_eq!((p.mag[0], p.pool[Ammo::A81 as usize]), (1, 3));
+        // sa loob ng simbahan: hindi maitatayo
+        let o = w.objects.iter().find(|o| o.prefab == "simbahan").unwrap();
+        p.pos = o.pos + Vec3::Y * 0.3;
+        run(&mut p, &w, 0, 60);
+        run(&mut p, &w, btn::AIM, 90);
+        assert!(!p.deployed());
     }
     #[test]
     fn hitboxes() {

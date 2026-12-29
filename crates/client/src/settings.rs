@@ -26,6 +26,39 @@ pub struct Settings {
     pub render: f32,
     /// 0 = walang hangganan
     pub fps: u32,
+    /// Camera sa likod ng balikat (B).
+    pub third: bool,
+    pub fx: Effects,
+}
+/// Mga epektong puwedeng buksan at isara nang isa-isa.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(default)]
+pub struct Effects {
+    pub soft: bool,
+    pub ao: bool,
+    pub sss: bool,
+    pub reflect: bool,
+    pub gpu: bool,
+    pub volume: bool,
+    pub blur: bool,
+    pub grade: bool,
+    pub bloom: bool,
+}
+impl Default for Effects {
+    fn default() -> Self {
+        Effects::of(Quality::High)
+    }
+}
+impl Effects {
+    /// Karaniwang ayos ng bawat antas. Sa Low ay sarado lahat para sa mahihinang PC.
+    pub fn of(q: Quality) -> Effects {
+        let (medium, high, ultra) = (q >= Quality::Medium, q >= Quality::High, q >= Quality::Ultra);
+        Effects { soft: high, ao: high, sss: medium, reflect: ultra, gpu: medium, volume: high, blur: high, grade: medium, bloom: medium }
+    }
+    pub const NAMES: [&'static str; 9] = ["Soft shadows", "Ambient occlusion", "Subsurface (balat)", "Planar reflection", "GPU particles", "Volumetric light", "Motion blur", "Color grade", "Bloom"];
+    pub fn at(&mut self, i: usize) -> &mut bool {
+        [&mut self.soft, &mut self.ao, &mut self.sss, &mut self.reflect, &mut self.gpu, &mut self.volume, &mut self.blur, &mut self.grade, &mut self.bloom].into_iter().nth(i).unwrap()
+    }
 }
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 pub enum Voice {
@@ -45,7 +78,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             name: "Player".into(), sensitivity: 1.0, volume: 0.7, fov: 80.0, quality: Quality::High, detected: false, fullscreen: false,
-            master: "http://127.0.0.1:8080".into(), username: String::new(), address: "127.0.0.1:27100".into(), look: 0, squad: 1, autoloot: true, voice: Voice::Push, voice_vol: 1.0, render: 1.0, fps: 0,
+            master: "http://127.0.0.1:8080".into(), username: String::new(), address: "127.0.0.1:27100".into(), look: 0, squad: 1, autoloot: true, voice: Voice::Push, voice_vol: 1.0, render: 1.0, fps: 0, third: false, fx: Effects::default(),
         }
     }
 }
@@ -59,7 +92,27 @@ fn path() -> PathBuf {
 }
 impl Settings {
     pub fn load() -> Self {
-        std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        let text = std::fs::read_to_string(path()).unwrap_or_default();
+        let mut s: Settings = serde_json::from_str(&text).unwrap_or_default();
+        // lumang settings: ayon sa napili nang antas
+        if !text.contains("\"fx\"") {
+            s.fx = Effects::of(s.quality);
+        }
+        // server.txt sa tabi ng laro: address ng server ng tropa, para hindi na kailangang i-type
+        if s.address.trim().is_empty() || s.address == Settings::default().address {
+            let f = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("server.txt"))).and_then(|p| std::fs::read_to_string(p).ok());
+            if let Some(a) = f.as_deref().and_then(|t| t.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#'))) {
+                s.address = a.to_string();
+            }
+        }
+        s
+    }
+    pub fn write(&self) {
+        let p = path();
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d).ok();
+        }
+        std::fs::write(p, serde_json::to_string_pretty(self).unwrap_or_default()).ok();
     }
 }
 /// I-save kapag may nagbago (mga isang segundo matapos ang huling galaw).
@@ -70,11 +123,7 @@ pub fn autosave(s: Res<Settings>, time: Res<Time>, mut wait: Local<f32>) {
     if *wait > 0.0 {
         *wait -= time.delta_secs();
         if *wait <= 0.0 {
-            let p = path();
-            if let Some(d) = p.parent() {
-                std::fs::create_dir_all(d).ok();
-            }
-            std::fs::write(p, serde_json::to_string_pretty(&*s).unwrap_or_default()).ok();
+            s.write();
         }
     }
 }

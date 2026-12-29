@@ -1,18 +1,18 @@
 use crate::assets::Library;
 use crate::hud::{DIM, GOLD, INK, PAPER, RED, abs};
 use crate::isla::{Isla, Kits};
-use crate::session::{Join, Notice, Session, connect};
-use crate::settings::{Quality, Settings, Voice};
+use crate::session::{Hall, Join, Notice, Session, connect};
+use crate::settings::{Effects, Quality, Settings, Voice};
 use crate::{Screen, Typing};
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
-use shared::{LOOKS, net::api};
+use shared::{LOOKS, net::{ClientMsg, MAX_PLAYERS, Phase, RoomReq, Rules, api}};
 use std::sync::{Mutex, mpsc};
 
 #[derive(Message)]
-pub struct Click(Entity);
+pub struct Click(pub Entity);
 pub fn on_activate(a: On<Activate>, mut w: MessageWriter<Click>) {
     w.write(Click(a.entity));
 }
@@ -21,15 +21,16 @@ pub struct MenuRoot;
 #[derive(Component, Clone, Debug, PartialEq)]
 pub enum Act {
     Go(Page), Practice(f32), Direct, Login, Register, Logout, Refresh, JoinServer(i64), Sens(f32), Vol(f32), Fov(f32), Qual, Full, Loot, Voice, VoiceVol(f32), Render(f32), Fps, Resume, Look(i8), Squad(i8), Sky(i8), Leave, Quit,
+    NewRoom, EnterRoom(u32), ByCode, Private, Seats(i8), Bots(i8), Skill(i8), Hangup, Start, Effect(u8), Third,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Page {
     #[default]
-    Main, Practice, Direct, Online, Settings,
+    Main, Practice, Direct, Online, Settings, Rooms, Create, Effects,
 }
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
 pub enum Field {
-    Name, Address, Master, User, Pass,
+    Name, Address, Master, User, Pass, Room, Code,
 }
 
 type Reply = Result<Got, String>;
@@ -44,6 +45,15 @@ pub struct Menu {
     pub page: Page,
     /// Panahon sa Practice; None = random.
     pub sky: Option<shared::net::Sky>,
+    /// Room na gagawin: pangalan, private ba, dami ng tao, bots at husay nila.
+    room: String,
+    code: String,
+    private: bool,
+    seats: u8,
+    bots: u8,
+    skill: u8,
+    /// Huling nakitang listahan, para iguhit muli kapag nagbago.
+    seen: String,
     focus: Option<Field>,
     pass: String,
     account: Option<api::Session>,
@@ -51,14 +61,14 @@ pub struct Menu {
     busy: bool,
     tx: mpsc::Sender<Reply>,
     rx: Mutex<mpsc::Receiver<Reply>>,
-    dirty: bool,
+    pub dirty: bool,
     was_paused: bool,
     was_loading: bool,
 }
 impl Default for Menu {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Menu { page: Page::Main, sky: None, focus: None, pass: String::new(), account: None, servers: vec![], busy: false, tx, rx: Mutex::new(rx), dirty: true, was_paused: false, was_loading: true }
+        Menu { page: Page::Main, sky: None, room: String::new(), code: String::new(), private: true, seats: 16, bots: 40, skill: 50, seen: String::new(), focus: None, pass: String::new(), account: None, servers: vec![], busy: false, tx, rx: Mutex::new(rx), dirty: true, was_paused: false, was_loading: true }
     }
 }
 
@@ -69,6 +79,8 @@ fn field_mut<'a>(f: Field, s: &'a mut Settings, m: &'a mut Menu) -> &'a mut Stri
         Field::Master => &mut s.master,
         Field::User => &mut s.username,
         Field::Pass => &mut m.pass,
+        Field::Room => &mut m.room,
+        Field::Code => &mut m.code,
     }
 }
 
@@ -93,6 +105,19 @@ fn call<T: serde::de::DeserializeOwned>(method: &str, url: String, token: Option
 }
 
 impl Menu {
+    pub fn redraw(&mut self) {
+        self.dirty = true;
+    }
+    pub fn show_rooms(&mut self) {
+        if !matches!(self.page, Page::Rooms | Page::Create) {
+            self.page = Page::Rooms;
+        }
+        self.dirty = true;
+    }
+    pub fn back_to_address(&mut self) {
+        self.page = Page::Direct;
+        self.dirty = true;
+    }
     fn spawn(&mut self, f: impl FnOnce() -> Reply + Send + 'static) {
         self.busy = true;
         let tx = self.tx.clone();
@@ -144,10 +169,11 @@ pub fn keyboard(mut keys: MessageReader<KeyboardInput>, mut m: ResMut<Menu>, mut
             Key::Backspace => drop(field_mut(f, &mut s, &mut m).pop()),
             _ => {
                 if let Some(t) = &k.text {
-                    let max = match f { Field::Name | Field::User => 16, _ => 80 };
+                    let max = match f { Field::Name | Field::User => 16, Field::Code => 5, Field::Room => 24, _ => 80 };
                     let v = field_mut(f, &mut s, &mut m);
                     v.extend(t.chars().filter(|c| !c.is_control()));
                     while v.chars().count() > max { v.pop(); }
+                    if f == Field::Code { *v = v.to_uppercase(); }
                 }
             }
         }
@@ -158,7 +184,7 @@ pub fn keyboard(mut keys: MessageReader<KeyboardInput>, mut m: ResMut<Menu>, mut
 #[allow(clippy::too_many_arguments)]
 pub fn clicks(
     mut msgs: MessageReader<Click>, q: Query<(Option<&Act>, Option<&Field>)>, mut m: ResMut<Menu>, mut s: ResMut<Settings>, mut commands: Commands,
-    mut next: ResMut<NextState<Screen>>, mut notice: ResMut<Notice>, mut typing: ResMut<Typing>, isla: Res<Isla>, mut exit: MessageWriter<AppExit>, mut sfx: crate::fx::Sfx,
+    mut next: ResMut<NextState<Screen>>, mut notice: ResMut<Notice>, mut typing: ResMut<Typing>, isla: Res<Isla>, mut exit: MessageWriter<AppExit>, mut sfx: crate::fx::Sfx, mut hall: ResMut<Hall>, session: Option<ResMut<Session>>,
 ) {
     let Some((act, field)) = msgs.read().last().and_then(|c| q.get(c.0).ok()) else { return };
     sfx.play("ui", 0.8, None);
@@ -175,7 +201,40 @@ pub fn clicks(
             }
         }
         Act::Practice(skill) => enter(Join::Practice { bots: 40, skill, squad: s.squad.clamp(1, 4) as usize, lobby: 14.0, sky: m.sky }, &mut commands, &mut next, &mut notice, &isla),
-        Act::Direct => enter(Join::Direct(s.address.clone()), &mut commands, &mut next, &mut notice, &isla),
+        Act::Direct => match connect(Join::Direct(s.address.clone()), isla.0.clone()) {
+            Ok(x) => {
+                hall.dial(x);
+                notice.0.clear();
+            }
+            Err(e) => notice.0 = e,
+        },
+        Act::Hangup => {
+            hall.close();
+            notice.0.clear();
+            m.page = Page::Direct;
+        }
+        Act::EnterRoom(id) => {
+            notice.0.clear();
+            hall.ask(RoomReq::Join { who: s.name.clone(), id });
+        }
+        Act::ByCode => {
+            notice.0.clear();
+            if m.code.chars().count() == 5 { hall.ask(RoomReq::Code { who: s.name.clone(), code: m.code.clone() }) } else { notice.0 = "Limang letra o numero ang code ng room.".into() }
+        }
+        Act::NewRoom => {
+            notice.0.clear();
+            hall.ask(RoomReq::Create { who: s.name.clone(), rules: Rules { name: m.room.clone(), private: m.private, squad: s.squad.clamp(1, 4), max: m.seats, bots: m.bots, skill: m.skill, sky: m.sky } });
+        }
+        Act::Private => m.private = !m.private,
+        Act::Seats(d) => m.seats = (m.seats as i16 + d as i16).clamp(2, MAX_PLAYERS as i16) as u8,
+        Act::Bots(d) => m.bots = (m.bots as i16 + d as i16).clamp(0, MAX_PLAYERS as i16) as u8,
+        Act::Skill(d) => m.skill = (m.skill as i16 + d as i16).clamp(0, 100) as u8,
+        Act::Start => {
+            if let Some(mut x) = session {
+                x.send(ClientMsg::Room(RoomReq::Start));
+            }
+            typing.paused = false;
+        }
         Act::Login | Act::Register => {
             if !m.busy {
                 let path = if act == Act::Login { "login" } else { "register" };
@@ -195,7 +254,13 @@ pub fn clicks(
         Act::Sens(d) => s.sensitivity = ((s.sensitivity + d) * 10.0).round().clamp(1.0, 50.0) / 10.0,
         Act::Vol(d) => s.volume = ((s.volume + d) * 10.0).round().clamp(0.0, 10.0) / 10.0,
         Act::Fov(d) => s.fov = (s.fov + d).clamp(70.0, 110.0),
-        Act::Qual => s.quality = match s.quality { Quality::Low => Quality::Medium, Quality::Medium => Quality::High, Quality::High => Quality::Ultra, Quality::Ultra => Quality::Low },
+        Act::Qual => {
+            s.quality = match s.quality { Quality::Low => Quality::Medium, Quality::Medium => Quality::High, Quality::High => Quality::Ultra, Quality::Ultra => Quality::Low };
+            // bagong antas, bagong ayos ng mga epekto
+            s.fx = Effects::of(s.quality);
+        }
+        Act::Effect(i) => { let v = s.fx.at(i as usize); *v = !*v; }
+        Act::Third => s.third = !s.third,
         Act::Full => s.fullscreen = !s.fullscreen,
         Act::Loot => s.autoloot = !s.autoloot,
         Act::Voice => s.voice = match s.voice { Voice::Off => Voice::Push, Voice::Push => Voice::Open, Voice::Open => Voice::Off },
@@ -214,8 +279,13 @@ pub fn clicks(
         }
         Act::Squad(d) => s.squad = (s.squad as i8 + d).clamp(1, 4) as u8,
         Act::Leave => {
-            commands.remove_resource::<Session>();
             typing.paused = false;
+            // server na maraming room: bumalik sa listahan sa halip na maputol
+            commands.queue(|w: &mut World| {
+                if let Some(x) = w.remove_resource::<Session>() {
+                    w.resource_scope(|_, mut h: Mut<Hall>| crate::session::leave_room(x, &mut h));
+                }
+            });
             next.set(Screen::Menu);
         }
         Act::Quit => drop(exit.write(AppExit::Success)),
@@ -237,7 +307,7 @@ pub fn pause(keys: Res<ButtonInput<KeyCode>>, mut t: ResMut<Typing>, screen: Res
     }
 }
 
-pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notice: Res<Notice>, screen: Res<State<Screen>>, typing: Res<Typing>, lib: Res<Library>, kits: Res<Kits>, old: Query<Entity, With<MenuRoot>>, demo: Option<Res<crate::demo::Demo>>) {
+pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notice: Res<Notice>, screen: Res<State<Screen>>, typing: Res<Typing>, hall: Res<Hall>, session: Option<Res<Session>>, lib: Res<Library>, kits: Res<Kits>, old: Query<Entity, With<MenuRoot>>, demo: Option<Res<crate::demo::Demo>>) {
     let playing = *screen.get() == Screen::Playing;
     let show = (!playing || typing.paused) && demo.is_none_or(|d| d.menu);
     if !(m.dirty || notice.is_changed() || screen.is_changed() || typing.paused != m.was_paused || (lib.loading() || !kits.ready()) != m.was_loading) {
@@ -258,7 +328,7 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
     let text = |p: &mut ChildSpawnerCommands, t: String, size: f32, c: Color| { p.spawn((Text::new(t), lib.text(size), TextColor(c))); };
     let input = |p: &mut ChildSpawnerCommands, name: &str, f: Field| {
         let on = m.focus == Some(f);
-        let v = match f { Field::Name => s.name.clone(), Field::Address => s.address.clone(), Field::Master => s.master.clone(), Field::User => s.username.clone(), Field::Pass => "*".repeat(m.pass.chars().count()) };
+        let v = match f { Field::Name => s.name.clone(), Field::Address => s.address.clone(), Field::Master => s.master.clone(), Field::User => s.username.clone(), Field::Pass => "*".repeat(m.pass.chars().count()), Field::Room => m.room.clone(), Field::Code => m.code.clone() };
         p.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(3), ..default() }).with_children(|p| {
             text(p, name.into(), 13.0, DIM);
             p.spawn((Button, Hovered::default(), f, Node { width: px(300), min_height: px(38), padding: UiRect::axes(px(10), px(7)), border: UiRect::all(px(1)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), BorderColor::all(if on { GOLD } else { DIM.with_alpha(0.4) }))).with_children(|p| text(p, if on { format!("{v}|") } else { v }, 17.0, PAPER));
@@ -273,11 +343,21 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
         });
     };
     commands.spawn((MenuRoot, GlobalZIndex(10), Node { width: percent(100), height: percent(100), ..abs() }, BackgroundColor(if playing { Color::srgba(0.0, 0.0, 0.0, 0.5) } else { Color::NONE }))).with_children(|r| {
-        r.spawn((Node { height: percent(100), width: px(if m.page == Page::Online { 640 } else { 400 }), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::axes(px(48), px(30)), row_gap: px(if m.page == Page::Settings { 6 } else { 9 }), ..default() }, BackgroundColor(INK))).with_children(|p| {
+        r.spawn((Node { height: percent(100), width: px(if matches!(m.page, Page::Online | Page::Rooms) { 660 } else { 400 }), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::axes(px(48), px(30)), row_gap: px(if m.page == Page::Settings { 6 } else { 9 }), ..default() }, BackgroundColor(INK.with_alpha(0.80)))).with_children(|p| {
             p.spawn((Text::new("KAMPILAN"), lib.title(if m.page == Page::Settings { 38.0 } else { 66.0 }), TextColor(PAPER)));
             p.spawn(Node { margin: UiRect::bottom(px(if m.page == Page::Settings { 0 } else { 14 })), ..default() }).with_children(|p| text(p, if m.was_loading { "Naglo-load ng isla...".into() } else { "Battle Royale   /   Isla Kampilan".into() }, 15.0, DIM));
             match m.page {
                 Page::Main if playing => {
+                    if let Some(x) = session.as_ref().filter(|x| x.room.is_some()) {
+                        let g = x.room.as_ref().unwrap();
+                        text(p, g.name.clone(), 20.0, GOLD);
+                        if let Some(c) = &g.code {
+                            text(p, format!("Code para sa kaibigan:  {c}"), 18.0, PAPER);
+                        }
+                        if g.host && x.phase == Phase::Lobby {
+                            button(p, "Simulan ang laban", Act::Start, 280.0);
+                        }
+                    }
                     button(p, "Ituloy", Act::Resume, 280.0);
                     button(p, "Settings", Act::Go(Page::Settings), 280.0);
                     button(p, "Umalis sa laban", Act::Leave, 280.0);
@@ -288,8 +368,8 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
                     step(p, "Tauhan", format!("{}{}", n[..1].to_uppercase(), &n[1..]), Act::Look(-1), Act::Look(1));
                     text(p, if f { "Babae" } else { "Lalaki" }.into(), 13.0, DIM);
                     button(p, "Practice kasama ang bots", Act::Go(Page::Practice), 300.0);
-                    button(p, "Online servers", Act::Go(Page::Online), 300.0);
-                    button(p, "Direct connect (LAN)", Act::Go(Page::Direct), 300.0);
+                    button(p, "Maglaro online (mga room)", if hall.open { Act::Go(Page::Rooms) } else { Act::Go(Page::Direct) }, 300.0);
+                    button(p, "Listahan ng servers", Act::Go(Page::Online), 300.0);
                     button(p, "Settings", Act::Go(Page::Settings), 300.0);
                     button(p, "Quit", Act::Quit, 300.0);
                 }
@@ -304,9 +384,47 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
                     button(p, "Bumalik", Act::Go(Page::Main), 300.0);
                 }
                 Page::Direct => {
-                    input(p, "Address ng server", Field::Address);
-                    button(p, "Sumali", Act::Direct, 300.0);
-                    button(p, "Bumalik", Act::Go(Page::Main), 300.0);
+                    text(p, "I-type ang address ng server ng tropa.".into(), 15.0, DIM);
+                    input(p, "Address ng server (IP o domain)", Field::Address);
+                    if hall.on() { text(p, "Kumokonekta...".into(), 17.0, GOLD) } else { button(p, "Kumonekta", Act::Direct, 300.0) }
+                    button(p, "Bumalik", if hall.on() { Act::Hangup } else { Act::Go(Page::Main) }, 300.0);
+                }
+                Page::Rooms => {
+                    text(p, format!("{}      {} online      Ikaw si {}", hall.server, hall.online, s.name), 16.0, GOLD);
+                    p.spawn(Node { column_gap: px(10), align_items: AlignItems::End, ..default() }).with_children(|p| {
+                        input(p, "May code? Private room", Field::Code);
+                        button(p, "Pumasok", Act::ByCode, 110.0);
+                    });
+                    p.spawn(Node { margin: UiRect::vertical(px(8)), flex_direction: FlexDirection::Column, row_gap: px(5), ..default() }).with_children(|p| {
+                        text(p, "MGA PUBLIC ROOM".into(), 13.0, DIM);
+                        if hall.rooms.is_empty() {
+                            text(p, "Wala pang public room. Ikaw na ang gumawa!".into(), 16.0, PAPER);
+                        }
+                        for x in hall.rooms.iter().take(8) {
+                            let how = match x.phase { Phase::Lobby => "naghihintay".to_string(), Phase::Ended(_) => "patapos na".into(), _ => format!("naglalaro, {} buhay", x.alive) };
+                            button(p, &format!("{}   {}/{}   {}   {} bots   {how}", x.name, x.players, x.max, if x.squad <= 1 { "Solo".into() } else { format!("Squad ng {}", x.squad) }, x.bots), Act::EnterRoom(x.id), 540.0);
+                        }
+                        if hall.rooms.len() > 8 {
+                            text(p, format!("at {} pa", hall.rooms.len() - 8), 14.0, DIM);
+                        }
+                    });
+                    p.spawn(Node { column_gap: px(8), ..default() }).with_children(|p| {
+                        button(p, "Gumawa ng room", Act::Go(Page::Create), 180.0);
+                        button(p, "Umalis sa server", Act::Hangup, 160.0);
+                        button(p, "Menu", Act::Go(Page::Main), 90.0);
+                    });
+                }
+                Page::Create => {
+                    input(p, "Pangalan ng room", Field::Room);
+                    button(p, if m.private { "PRIVATE: may code lang ang makakapasok" } else { "PUBLIC: kahit sino ay makakapasok" }, Act::Private, 300.0);
+                    step(p, "Tao hanggang", m.seats.to_string(), Act::Seats(-2), Act::Seats(2));
+                    step(p, "Laki ng squad", if s.squad <= 1 { "Solo".into() } else { s.squad.to_string() }, Act::Squad(-1), Act::Squad(1));
+                    step(p, "Kabuuan + bots", if m.bots == 0 { "Walang bots".into() } else { m.bots.to_string() }, Act::Bots(-5), Act::Bots(5));
+                    step(p, "Husay ng bots", match m.skill { 0..=30 => "Madali", 31..=65 => "Katamtaman", _ => "Mahirap" }.into(), Act::Skill(-30), Act::Skill(30));
+                    step(p, "Panahon", m.sky.map_or("Kahit ano".into(), |x| x.name().to_string()), Act::Sky(-1), Act::Sky(1));
+                    text(p, if m.private { "Ikaw ang magsisimula ng laban (Esc o P)." } else { "Kusang aalis ang eroplano pagkalipas ng 60 segundo." }.into(), 13.0, DIM);
+                    button(p, "Gawin ang room", Act::NewRoom, 300.0);
+                    button(p, "Bumalik", Act::Go(Page::Rooms), 300.0);
                 }
                 Page::Online => {
                     input(p, "Master server", Field::Master);
@@ -334,12 +452,24 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
                         button(p, "Bumalik", Act::Go(Page::Main), 110.0);
                     });
                 }
+                Page::Effects => {
+                    text(p, "I-ON o i-OFF ang bawat epekto. Kung mabagal ang laro, unahing isara ang may bituin.".into(), 14.0, DIM);
+                    let mut f = s.fx;
+                    for (i, n) in Effects::NAMES.iter().enumerate() {
+                        let on = *f.at(i);
+                        let heavy = matches!(i, 0 | 1 | 3 | 5);
+                        button(p, &format!("{n}{}:  {}", if heavy { " *" } else { "" }, if on { "ON" } else { "OFF" }), Act::Effect(i as u8), 300.0);
+                    }
+                    text(p, format!("Antas ngayon: {:?}. Pag pinalitan ang Graphics, babalik sa karaniwang ayos ng antas na iyon.", s.quality), 13.0, DIM);
+                    button(p, "Bumalik", Act::Go(Page::Settings), 300.0);
+                }
                 Page::Settings => {
                     step(p, "Sensitivity", format!("{:.1}", s.sensitivity), Act::Sens(-0.1), Act::Sens(0.1));
                     step(p, "Volume", format!("{:.0}%", s.volume * 100.0), Act::Vol(-0.1), Act::Vol(0.1));
                     step(p, "FOV", format!("{:.0}", s.fov), Act::Fov(-5.0), Act::Fov(5.0));
                     button(p, &format!("Graphics: {:?}", s.quality), Act::Qual, 300.0);
-                    text(p, "Magbabago ang linaw ng textures sa susunod na bukas.".into(), 13.0, DIM);
+                    button(p, &format!("Mga epekto: {} sa {} bukas", { let mut f = s.fx; (0..Effects::NAMES.len()).filter(|i| *f.at(*i)).count() }, Effects::NAMES.len()), Act::Go(Page::Effects), 300.0);
+                    button(p, if s.third { "Camera: 3rd person (B)" } else { "Camera: 1st person (B)" }, Act::Third, 300.0);
                     step(p, "Render scale", format!("{:.0}%", s.render * 100.0), Act::Render(-0.05), Act::Render(0.05));
                     button(p, &if s.fps == 0 { "FPS: walang hangganan".into() } else { format!("FPS: hanggang {}", s.fps) }, Act::Fps, 300.0);
                     button(p, match s.voice { Voice::Off => "Boses: OFF", Voice::Push => "Boses: pindutin ang V", Voice::Open => "Boses: laging bukas ang mic" }, Act::Voice, 300.0);
@@ -359,7 +489,7 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
 #[derive(Component)]
 pub struct Cover;
 /// Takip habang naglo-load ang mapa at kino-compile ng GPU ang mga shader.
-pub fn cover(mut commands: Commands, lib: Res<Library>, kits: Res<Kits>, q: Query<(Entity, &Children), With<Cover>>, mut texts: Query<&mut Text>, mut left: Local<Option<f32>>, time: Res<Time<Real>>, demo: Option<Res<crate::demo::Demo>>, photo: Option<Res<crate::demo::Photo>>) {
+pub fn cover(mut commands: Commands, lib: Res<Library>, kits: Res<Kits>, q: Query<(Entity, &Children), With<Cover>>, mut texts: Query<&mut Text>, mut left: Local<Option<f32>>, mut held: Local<f32>, time: Res<Time<Real>>, demo: Option<Res<crate::demo::Demo>>, photo: Option<Res<crate::demo::Photo>>) {
     if demo.is_some() || photo.is_some() || left.is_some_and(|t| t <= 0.0) {
         return;
     }
@@ -374,7 +504,11 @@ pub fn cover(mut commands: Commands, lib: Res<Library>, kits: Res<Kits>, q: Quer
     let ((a, b), (l, n)) = (lib.progress(), kits.left());
     let (done, all) = (a + n - l, b + n);
     if done == all && !lib.loading() && kits.ready() {
-        *t -= time.delta_secs().min(0.1);
+        // hanggang tapos ang mga shader ng driver (hindi lalampas ng 25 segundo)
+        *held += time.delta_secs();
+        if crate::ganda::compiling() == 0 || *held > 25.0 || *t > 1.0 {
+            *t -= time.delta_secs().min(0.1);
+        }
     }
     let Ok((e, kids)) = q.single() else { return };
     if *t <= 0.0 {

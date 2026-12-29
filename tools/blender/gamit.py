@@ -137,8 +137,65 @@ def loot():
     o = Obj(); red = (.72, .045, .04); o.box(-.155, 0, -.055, .155, .22, .055, "paint", red, 1., .018); o.box(-.157, .108, -.057, .157, .114, .057, "dark", bev=.001)
     for s in (-1, 1): o.box(-.050, .064, s * .054, .050, .094, s * .0585, "paint", w, 1., .001); o.box(-.015, .029, s * .054, .015, .129, s * .0585, "paint", w, 1., .001)
     o.tube((-.05, .245, 0), (.05, .245, 0), .009, "dark", seg=8); [o.tube((s * .05, .215, 0), (s * .05, .247, 0), .007, "dark", seg=6) for s in (-1, 1)]; [o.box(s * .09 - .015, .095, .052, s * .09 + .015, .13, .062, "steel", bev=.002) for s in (-1, 1)]; out("l_medkit", o.make("medkit"))
-reset(); A = sys.argv[1:] or ["plane", "chute", "wear", "loot"]
+def sulat(o, s, at, h, yaw=0., c=(.85, .84, .76), m="paint"):
+    """Stencil sa gilid; yaw 0 = nakaharap sa +z"""
+    cu = bpy.data.curves.new("t", "FONT"); cu.body = s; cu.size = h * 1.4; cu.resolution_u = 2; cu.align_x = "CENTER"; cu.align_y = "CENTER"; cu.font = bpy.data.fonts.load(ROOT + "/assets/fonts/display.ttf"); q = bpy.data.objects.new("t", cu); bpy.context.scene.collection.objects.link(q); bpy.context.view_layer.update(); me = bpy.data.meshes.new_from_object(q.evaluated_get(bpy.context.evaluated_depsgraph_get())); b = len(o.v); ca, sa = math.cos(yaw), math.sin(yaw)
+    for v in me.vertices: x, y = v.co.x, v.co.y; o.v.append((at[0] + x * ca, at[1] + y, at[2] - x * sa)); o.c.append((*c, 1))
+    for f in me.polygons: o.f.append(tuple(b + i for i in f.vertices)); o.m.append(m); o.sm.append(False); o.uv.append([(me.vertices[i].co.x, me.vertices[i].co.y) for i in f.vertices])
+    bpy.data.objects.remove(q)
+def krates():
+    """Supply crate: krate0 nakalapag sa isla, krate1 galing sa eroplano; _b = bukas. krate_p = parachute"""
+    G, W_, R, K = (.30, .35, .20), (.80, .68, .48), (.62, .07, .05), (.16, .17, .17)
+    def katawan(o, hx, hz, y0, y1, c, bukas, m="planks", t=1.3, w=.030):
+        """Kahon; may laman at walang takip kapag bukas"""
+        if not bukas: o.box(-hx, y0, -hz, hx, y1, hz, m, c, t, .012); return
+        for s_ in (-1, 1): o.box(-hx, y0, s_ * hz - w * (s_ > 0), hx, y1, s_ * hz + w * (s_ < 0), m, c, t, .008); o.box(s_ * hx - w * (s_ > 0), y0, -hz + w, s_ * hx + w * (s_ < 0), y1, hz - w, m, c, t, .008)
+        o.box(-hx + w, y0, -hz + w, hx - w, y0 + (y1 - y0) * .42, hz - w, "burlap", (.50, .42, .26), .5, .02)
+    for b in (0, 1):
+        # maliit: mahabang kahon na kahoy na may lubid at bakal
+        o = Obj(); hx, hz, y1 = .60, .32, .56; [o.box(x - .045, 0, -hz + .01, x + .045, .05, hz - .01, "wood", W_, 1., .006) for x in (-.40, .40)]; katawan(o, hx, hz, .05, y1, G, b)
+        for x in (-.42, .42): [o.box(x - .035, .045, s_ * (hz + .012) - .013, x + .035, y1 + .004, s_ * (hz + .012) + .013, "wood", tuple(v * .85 for v in G), 1., .004) for s_ in (-1, 1)]
+        for s_ in (-1, 1):
+            for z_ in (-1, 1): o.box(s_ * hx - .022 + .012 * s_, .05, z_ * hz - .022 + .008 * z_, s_ * hx + .022 + .012 * s_, y1, z_ * hz + .022 + .008 * z_, "steel", K, 1., .004)
+            P = [Vector((s_ * (hx + .02), .36 - .10 * math.sin(math.pi * i / 8), -.10 + .20 * i / 8)) + Vector((s_ * .035 * math.sin(math.pi * i / 8), 0, 0)) for i in range(9)]; [o.tube(p, q, .013, "burlap", (.70, .58, .36), 7, t=.3) for p, q in zip(P, P[1:])]; o.box(s_ * (hx + .012) - .010, .33, -.14, s_ * (hx + .012) + .010, .40, .14, "wood", tuple(v * .85 for v in G), 1., .004)
+        for x in (-.22, .22): o.box(x - .028, y1 - .075, hz + .002, x + .028, y1 + .02, hz + .018, "steel", K, 1., .004)
+        sulat(o, "KAMPILAN", (0, .335, hz + .003), .105); sulat(o, "GAMIT PANLABAN", (0, .200, hz + .003), .052); sulat(o, "KAMPILAN", (0, .335, -hz - .003), .105, math.pi); sulat(o, "GAMIT PANLABAN", (0, .200, -hz - .003), .052, math.pi)
+        L = Obj(); L.box(-hx - .02, 0, -hz - .02, hx + .02, .055, hz + .02, "planks", G, 1.3, .010); [L.box(x - .035, .05, -hz - .022, x + .035, .072, hz + .022, "wood", tuple(v * .85 for v in G), 1., .004) for x in (-.42, .42)]
+        if b:   # takip: nakasandal sa likod
+            a = 1.18; ca, sa = math.cos(a), math.sin(a); L.v = [(x, .05 + (z + hz) * sa + y * ca * .0 - y * ca, -hz - .10 - (z + hz) * ca - y * sa) for x, y, z in L.v]
+            [o.box(x0, .27, z0, x0 + .30, .40, z0 + .22, "paint", (.20, .25, .13), .8, .01) for x0, z0 in ((-.50, -.24), (-.15, -.20), (.18, -.25))]
+        else: L.v = [(x, y + y1, z) for x, y, z in L.v]
+        k = len(o.v); o.v += L.v; o.c += L.c; o.f += [tuple(i + k for i in f) for f in L.f]; o.m += L.m; o.sm += L.sm; o.uv += L.uv; out("krate0" + "_b" * b, o.make("krate"))
+        # malaki: papag, bakal na kanto, pulang strap at trapal
+        o = Obj(); hx, hz, y0, y1 = .76, .58, .13, 1.12; [o.box(-hx - .03, .0, z - .055, hx + .03, .085, z + .055, "wood", W_, 1., .008) for z in (-.48, 0, .48)]; [o.box(x - .07, .085, -hz - .03, x + .07, .13, hz + .03, "wood", W_, 1., .006) for x in np.linspace(-.70, .70, 6)]; katawan(o, hx, hz, y0, y1, G, b, w=.045)
+        for s_ in (-1, 1):
+            for z_ in (-1, 1): o.box(s_ * hx - .035 + .014 * s_, y0, z_ * hz - .035 + .014 * z_, s_ * hx + .035 + .014 * s_, y1 + .005, z_ * hz + .035 + .014 * z_, "steel", K, 1., .006)
+            [o.box(-hx, y - .035, s_ * (hz + .010) - .014, hx, y + .035, s_ * (hz + .010) + .014, "wood", tuple(v * .82 for v in G), 1., .005) for y in (y0 + .05, y1 - .05)]
+            sulat(o, "SUPPLY", (0, .735, s_ * (hz + .004)), .250, 0 if s_ > 0 else math.pi); sulat(o, "KAMPILAN AIR DROP", (0, .505, s_ * (hz + .004)), .082, 0 if s_ > 0 else math.pi); sulat(o, "INGAT SA PAGBUKAS", (0, .350, s_ * (hz + .004)), .056, 0 if s_ > 0 else math.pi, (.90, .62, .12))
+        for x in (-.52, .52):
+            for s_ in (-1, 1): o.box(x - .040, y0 - .03, s_ * (hz + .030) - .006, x + .040, y1 + .02, s_ * (hz + .030) + .006, "burlap", R, .4, .003); o.box(x - .052, .60, s_ * (hz + .040) - .012, x + .052, .68, s_ * (hz + .040) + .012, "steel", (.5, .5, .5), 1., .004)
+            if not b: o.box(x - .040, y1 + .055, -hz - .034, x + .040, y1 + .070, hz + .034, "burlap", R, .4, .003)
+        L = Obj(); L.box(-hx - .03, 0, -hz - .03, hx + .03, .055, hz + .03, "planks", G, 1.3, .010); L.box(-.34, .054, -.30, .34, .064, .30, "burlap", R, .5, .003); sulat_ = len(L.v)
+        if b:
+            a = 1.10; ca, sa = math.cos(a), math.sin(a); L.v = [(x, .05 + (z + hz) * sa - y * ca, -hz - .22 - (z + hz) * ca - y * sa) for x, y, z in L.v]
+            [o.box(x0, .58, z0, x0 + w_, .58 + h_, z0 + .34, "paint", c, .8, .012) for x0, z0, w_, h_, c in ((-.66, -.46, .44, .22, (.20, .25, .13)), (-.18, -.44, .40, .16, (.52, .40, .20)), (.26, -.46, .40, .26, (.20, .25, .13)), (-.62, .06, .36, .16, (.52, .40, .20)), (-.20, .08, .42, .20, (.60, .08, .06)), (.28, .06, .38, .16, (.20, .25, .13)))]
+            [o.tube((-.55 + .22 * i, .80 + .02 * (i % 2), -.30), (-.45 + .22 * i, .80, .34), .040, "paint", (.20, .24, .13), 14, .012) for i in range(5)]
+        else: L.v = [(x, y + y1, z) for x, y, z in L.v]
+        k = len(o.v); o.v += L.v; o.c += L.c; o.f += [tuple(i + k for i in f) for f in L.f]; o.m += L.m; o.sm += L.sm; o.uv += L.uv; out("krate1" + "_b" * b, o.make("krate"))
+    # bilog na parachute, 18 hati
+    o = Obj(); N, S, RR, H = 18, 5, 4.6, 7.4; rows = []
+    for i in range(13):
+        t = i / 12; el = math.pi / 2 * (1 - t) ** .92; r = RR * math.cos(el * .985) if i else .26; r *= 1 - .10 * max(0, t - .8) / .2; y = H + 2.7 * math.sin(el) - .25 * max(0, t - .85) / .15; row = []
+        for j in range(N * S): a = j / (N * S) * math.tau; e = abs(math.sin(j / S * math.pi)); row.append((r * (1 + .055 * e * t) * math.sin(a), y + .20 * e * math.sin(math.pi * min(1, t * 1.05)) * t - .16 * (1 - e) * max(0, t - .9) * 10 * .5, r * (1 + .055 * e * t) * math.cos(a)))
+        rows.append(row)
+    o.grid(rows, "chute", close=True, col=lambda i, j: ((.72, .07, .05) if (j // S) % 2 else (.93, .91, .85)) if i < 11 else (.10, .16, .34))
+    for k in range(N): a = k / N * math.tau; p = rows[-1][k * S]; sx, sz = (1 if math.sin(a) >= 0 else -1), (1 if math.cos(a) >= 0 else -1); o.tube(p, (sx * .10, 2.9, sz * .10), .010, "dark", seg=3, caps=False)
+    for sx in (-1, 1):
+        for sz in (-1, 1): o.tube((sx * .10, 2.9, sz * .10), (sx * .70, 1.16, sz * .52), .016, "burlap", (.62, .07, .05), 5, caps=False)
+    o.tube((0, 2.82, 0), (0, 2.98, 0), .16, "steel", K, 12); out("krate_p", o.make("chute", False))
+reset(); A = sys.argv[1:] or ["plane", "chute", "wear", "loot", "krates"]
 if "plane" in A: plane()
 if "chute" in A: chute()
 if "wear" in A: wear("m", ["lakan", "dagitab", "bantay", "panday"]); wear("f", ["tala", "amihan", "liwayway", "bituin"])
 if "loot" in A: loot()
+if "krates" in A: krates()

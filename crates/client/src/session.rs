@@ -46,11 +46,24 @@ pub struct CarSeen {
     pub hp: u8,
 }
 
-#[derive(Resource)]
-pub struct Session {
+/// Koneksyon sa server; nananatili kahit lumipat ng room.
+pub struct Net {
     client: RenetClient,
     transport: NetcodeClientTransport,
     local: Option<Arc<AtomicBool>>,
+}
+/// Room na kinaroroonan sa server na maraming room.
+#[derive(Clone, Debug)]
+pub struct InRoom {
+    pub name: String,
+    pub code: Option<String>,
+    pub host: bool,
+}
+
+#[derive(Resource)]
+pub struct Session {
+    net: Net,
+    pub room: Option<InRoom>,
     hello: bool,
     auto: bool,
     pub world: Arc<World>,
@@ -70,6 +83,7 @@ pub struct Session {
     pub remotes: HashMap<u8, Remote>,
     pub frags: HashMap<u16, (WeaponId, VecDeque<(f32, Vec3)>)>,
     pub cars: HashMap<u8, CarSeen>,
+    pub crates: HashMap<u8, Krate>,
     pub loot: HashMap<u16, Loot>,
     /// Nagbago ba ang mga gamit sa lupa mula noong huling tingin.
     pub loot_rev: u32,
@@ -94,6 +108,10 @@ pub struct Wish {
     pub pitch: f32,
     /// Nakadapa (Z para magpalit).
     pub prone: bool,
+    /// Sipa ng baril na nailipat na sa `pitch`; ibabawas ng camera.
+    pub given: f32,
+    /// 3rd person: pagkakaiba ng tutok ng mata sa tingin ng camera (yaw, pitch).
+    pub shift: Vec2,
 }
 
 /// Posisyon ng mata na iginuguhit.
@@ -148,15 +166,10 @@ pub fn connect(join: Join, world: Arc<World>) -> Result<Session, String> {
     };
     let socket = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
     let transport = NetcodeClientTransport::new(game_server::unix_now(), auth, socket).map_err(|e| e.to_string())?;
-    Ok(Session {
-        client: RenetClient::new(game_server::connection_config()),
-        transport, local, hello: false, auto: true, world, id: None, server: String::new(), roster: HashMap::new(), me: None,
-        prev: None, pending: VecDeque::new(), seq: 0, acc: 0.0, error: Vec3::ZERO, corrections: 0, hp: 0, tick: None, last_snap: 0,
-        remotes: HashMap::new(), frags: HashMap::new(), cars: HashMap::new(), loot: HashMap::new(), loot_rev: 0, zone: Zone { from: (Vec2::ZERO, 9999.0), to: (Vec2::ZERO, 9999.0), start: 0, end: 1, stage: 0, dps: 0.0 }, plane: None, alive: 0, squads: 0, left: 0, phase: Phase::Lobby, result: None, watch: None, dead_for: 0.0,
-    })
+    Ok(Session::over(Net { client: RenetClient::new(game_server::connection_config()), transport, local }, world))
 }
 
-impl Drop for Session {
+impl Drop for Net {
     fn drop(&mut self) {
         self.transport.disconnect();
         if let Some(s) = &self.local {
@@ -166,18 +179,29 @@ impl Drop for Session {
 }
 
 impl Session {
+    /// Bagong laban sa kasalukuyang koneksyon.
+    fn over(net: Net, world: Arc<World>) -> Session {
+        Session {
+        net, room: None, hello: false, auto: true, world, id: None, server: String::new(), roster: HashMap::new(), me: None,
+        prev: None, pending: VecDeque::new(), seq: 0, acc: 0.0, error: Vec3::ZERO, corrections: 0, hp: 0, tick: None, last_snap: 0,
+        remotes: HashMap::new(), frags: HashMap::new(), cars: HashMap::new(), crates: HashMap::new(), loot: HashMap::new(), loot_rev: 0, zone: Zone { from: (Vec2::ZERO, 9999.0), to: (Vec2::ZERO, 9999.0), start: 0, end: 1, stage: 0, dps: 0.0 }, plane: None, alive: 0, squads: 0, left: 0, phase: Phase::Lobby, result: None, watch: None, dead_for: 0.0,
+        }
+    }
+}
+
+impl Session {
     pub fn send(&mut self, m: ClientMsg) {
-        self.client.send_message(CH_RELIABLE, encode(&m));
+        self.net.client.send_message(CH_RELIABLE, encode(&m));
     }
     /// Walang ulit kapag nawala; para sa boses.
     pub fn send_fast(&mut self, m: ClientMsg) {
-        self.client.send_message(CH_UNRELIABLE, encode(&m));
+        self.net.client.send_message(CH_UNRELIABLE, encode(&m));
     }
     pub fn ping(&self) -> u32 {
-        (self.client.rtt() * 1000.0) as u32
+        (self.net.client.rtt() * 1000.0) as u32
     }
     pub fn loss(&self) -> f64 {
-        self.client.packet_loss()
+        self.net.client.packet_loss()
     }
     /// Tinatayang tick ng server ngayon.
     pub fn now(&self) -> f32 {
@@ -259,6 +283,7 @@ impl Session {
             for i in &self.pending {
                 sim.step(i, &self.world, &mut sink);
                 bump(&mut sim, self.cars.values().map(|c| &c.now), &self.world);
+                bump_crates(&mut sim, self.crates.values(), t, &self.world);
                 sink.clear();
             }
             sim
@@ -294,15 +319,15 @@ pub fn receive(
     let Some(mut s) = session else { return };
     let s = &mut *s;
     let dt = time.delta();
-    s.client.update(dt);
-    let failed = s.transport.update(dt, &mut s.client).is_err();
-    if failed || s.client.is_disconnected() {
+    s.net.client.update(dt);
+    let failed = s.net.transport.update(dt, &mut s.net.client).is_err();
+    if failed || s.net.client.is_disconnected() {
         notice.0 = if s.id.is_some() { "Naputol ang koneksyon sa server.".into() } else { "Hindi makakonekta sa server.".into() };
         commands.remove_resource::<Session>();
         next.set(Screen::Menu);
         return;
     }
-    if s.client.is_connected() && !s.hello {
+    if s.net.client.is_connected() && !s.hello {
         s.hello = true;
         s.auto = settings.autoloot;
         s.send(ClientMsg::Hello { name: settings.name.clone(), look: settings.look, auto: settings.autoloot });
@@ -315,7 +340,7 @@ pub fn receive(
         *t += dt.as_secs_f32().min(0.1) * TICK_HZ as f32;
     }
     for ch in [CH_RELIABLE, CH_UNRELIABLE] {
-        while let Some(b) = s.client.receive_message(ch) {
+        while let Some(b) = s.net.client.receive_message(ch) {
             let Some(m) = decode::<ServerMsg>(&b) else { continue };
             match &m {
                 ServerMsg::Snapshot(_) => {
@@ -324,6 +349,7 @@ pub fn receive(
                     }
                     continue;
                 }
+                ServerMsg::InRoom { name, code, host } => s.room = Some(InRoom { name: name.clone(), code: code.clone(), host: *host }),
                 ServerMsg::Welcome { id, server } => {
                     s.id = Some(*id);
                     s.server = server.clone();
@@ -338,14 +364,21 @@ pub fn receive(
                         s.result = None;
                         s.loot.clear();
                         s.cars.clear();
+                        s.crates.clear();
                         s.loot_rev += 1;
                         s.plane = None;
                     }
                     (s.phase, s.alive, s.squads, s.left) = (*phase, *alive, *squads, *seconds);
                 }
-                ServerMsg::Plane { from, dir, tick } => {
+                ServerMsg::Plane { from, dir, tick, cargo } => {
                     s.plane = Some((*from, *dir, *tick));
-                    (wish.yaw, wish.pitch) = ((-dir.x).atan2(-dir.z), -0.12);
+                    if !cargo {
+                        (wish.yaw, wish.pitch) = ((-dir.x).atan2(-dir.z), -0.12);
+                        s.crates.retain(|_, c| !c.open && !c.air);
+                    }
+                }
+                ServerMsg::Crate { id, k } => {
+                    s.crates.insert(*id, *k);
                 }
                 ServerMsg::Zone(z) => s.zone = *z,
                 ServerMsg::Loot { add, del } => {
@@ -421,7 +454,7 @@ fn mix_car(a: &Car, b: &Car, f: f32) -> Car {
 }
 
 /// Patakbuhin ang sariling player kaagad, bago pa sumagot ang server.
-pub fn predict(session: Option<ResMut<Session>>, time: Res<Time<Real>>, mut wish: ResMut<Wish>, mut out: MessageWriter<GameMsg>, mut eye: ResMut<Eye>) {
+pub fn predict(session: Option<ResMut<Session>>, time: Res<Time<Real>>, mut wish: ResMut<Wish>, mut out: MessageWriter<GameMsg>, mut eye: ResMut<Eye>, set: Res<Settings>) {
     let Some(mut s) = session else { return };
     let s = &mut *s;
     let dt = time.delta_secs();
@@ -438,8 +471,8 @@ pub fn predict(session: Option<ResMut<Session>>, time: Res<Time<Real>>, mut wish
             seq: s.seq,
             buttons: wish.buttons,
             slot: wish.slot,
-            yaw: wish.yaw,
-            pitch: wish.pitch,
+            yaw: wish.yaw + wish.shift.x,
+            pitch: wish.pitch + wish.shift.y,
             view_tick: s.tick.unwrap_or(0.0) - INTERP,
         };
         s.pending.push_back(i);
@@ -458,21 +491,26 @@ pub fn predict(session: Option<ResMut<Session>>, time: Res<Time<Real>>, mut wish
             let mut ev = vec![];
             me.step(&i, &s.world, &mut ev);
             bump(me, s.cars.values().map(|c| &c.now), &s.world);
+            bump_crates(me, s.crates.values(), s.tick.unwrap_or(0.0), &s.world);
             if me.slot == wish.slot {
                 wish.slot = 255;
             }
             for e in ev {
+                if let SimEvent::Give(x) = e {
+                    wish.pitch = (wish.pitch + x).min(1.53);
+                    wish.given += x;
+                }
                 out.write(GameMsg::Sim(e));
             }
         }
         sent += 1;
     }
-    if sent > 0 && s.client.is_connected() {
+    if sent > 0 && s.net.client.is_connected() {
         let n = s.pending.len();
         let recent: Vec<Input> = s.pending.iter().skip(n.saturating_sub(sent + 6)).copied().collect();
-        s.client.send_message(CH_UNRELIABLE, encode(&ClientMsg::Inputs(recent)));
+        s.net.client.send_message(CH_UNRELIABLE, encode(&ClientMsg::Inputs(recent)));
     }
-    s.transport.send_packets(&mut s.client).ok();
+    s.net.transport.send_packets(&mut s.net.client).ok();
 
     s.error *= (-14.0 * dt).exp();
     if let (Some(me), Some(prev)) = (&mut s.me, &mut s.prev)
@@ -506,9 +544,107 @@ pub fn predict(session: Option<ResMut<Session>>, time: Res<Time<Real>>, mut wish
                 let gear = b.vest.0 | b.helmet.0 << 2;
                 let r = s.remotes.entry(id).or_default();
                 r.now = Some(View { pos: b.pos, yaw: b.yaw, pitch: 0.0, crouch: 1.0, prone: 0.0, seat: b.seat, weapon: b.weapon(), flags: F_ALIVE, gear });
+            } else if set.third && matches!(b.mode, Mode::Walk | Mode::Ride) {
+                // 3rd person: iguhit ang sariling katawan ayon sa hula ng client
+                let f_ = |c: bool, bit: u16| if c { bit } else { 0 };
+                let r = s.remotes.entry(id).or_default();
+                r.now = Some(View {
+                    pos: a.pos.lerp(b.pos, f) + s.error, yaw: wish.yaw + wish.shift.x, pitch: wish.pitch + wish.shift.y + b.punch[0], crouch: a.crouch + (b.crouch - a.crouch) * f, prone: a.prone + (b.prone - a.prone) * f, seat: b.seat, weapon: b.weapon(), gear: b.vest.0 | b.helmet.0 << 2,
+                    flags: F_ALIVE | f_(!b.grounded, F_AIR) | f_(b.reload > 0.0, F_RELOAD) | f_(b.aim > 0.5 || b.streak > 0.3 || wish.buttons & btn::FIRE != 0, F_AIM) | f_(b.heal > 0.0, F_HEAL) | f_(b.sprint > 0.6, F_SPRINT) | f_(b.swimming(), F_SWIM) | f_(b.vault.is_some(), F_VAULT),
+                });
             } else if s.remotes.get(&id).is_some_and(|r| r.buf.is_empty()) {
                 s.remotes.remove(&id);
             }
         }
+    }
+}
+
+
+// ---------------------------------------------------------------- tanggapan: pagpili ng room
+
+/// Nakakonekta sa server na maraming room pero wala pa sa laban.
+#[derive(Resource, Default)]
+pub struct Hall {
+    s: Option<Session>,
+    pub server: String,
+    pub online: u16,
+    pub rooms: Vec<RoomInfo>,
+    /// Nakatanggap na ng listahan.
+    pub open: bool,
+    since: f32,
+    ask: f32,
+}
+impl Hall {
+    pub fn on(&self) -> bool {
+        self.s.is_some()
+    }
+    pub fn dial(&mut self, s: Session) {
+        *self = Hall { s: Some(s), ..Default::default() };
+    }
+    pub fn close(&mut self) {
+        *self = Hall::default();
+    }
+    pub fn ask(&mut self, q: RoomReq) {
+        if let Some(s) = &mut self.s {
+            s.send(ClientMsg::Room(q));
+        }
+    }
+}
+/// Umalis sa room pero manatili sa server. Totoo kung may babalikang listahan.
+pub fn leave_room(s: Session, hall: &mut Hall) -> bool {
+    if s.room.is_none() {
+        return false;
+    }
+    let Session { net, world, .. } = s;
+    hall.dial(Session::over(net, world));
+    hall.ask(RoomReq::Leave);
+    true
+}
+pub fn hall(mut h: ResMut<Hall>, mut commands: Commands, time: Res<Time<Real>>, mut next: ResMut<NextState<Screen>>, mut notice: ResMut<Notice>, mut menu: ResMut<crate::menu::Menu>) {
+    let h = &mut *h.bypass_change_detection();
+    let Some(s) = &mut h.s else { return };
+    let dt = time.delta();
+    h.since += dt.as_secs_f32();
+    h.ask -= dt.as_secs_f32();
+    s.net.client.update(dt);
+    let failed = s.net.transport.update(dt, &mut s.net.client).is_err();
+    if failed || s.net.client.is_disconnected() || h.since > 9.0 && !h.open {
+        notice.0 = if h.open { "Naputol ang koneksyon sa server.".into() } else { "Hindi maabot ang server. Tama ba ang address, at bukas ba ang UDP port?".into() };
+        *h = Hall::default();
+        menu.back_to_address();
+        return;
+    }
+    let mut inside = false;
+    while let Some(b) = s.net.client.receive_message(CH_RELIABLE) {
+        match decode::<ServerMsg>(&b) {
+            Some(ServerMsg::Rooms { server, list, online }) => {
+                (h.server, h.rooms, h.online, h.open) = (server, list, online, true);
+                menu.show_rooms();
+            }
+            Some(ServerMsg::Denied(why)) => {
+                notice.0 = why;
+                menu.redraw();
+            }
+            Some(ServerMsg::InRoom { name, code, host }) => s.room = Some(InRoom { name, code, host }),
+            // simula na ng laban: ang `receive` na ang tutuloy sa mga kasunod na mensahe
+            Some(ServerMsg::Welcome { id, server }) => {
+                (s.id, s.server) = (Some(id), server);
+                inside = true;
+                break;
+            }
+            _ => {}
+        }
+    }
+    if h.open && h.ask <= 0.0 && !inside {
+        h.ask = 2.5;
+        s.send(ClientMsg::Room(RoomReq::List));
+    }
+    s.net.transport.send_packets(&mut s.net.client).ok();
+    if inside && let Some(s) = h.s.take() {
+        *h = Hall::default();
+        notice.0.clear();
+        menu.redraw();
+        commands.insert_resource(s);
+        next.set(Screen::Playing);
     }
 }

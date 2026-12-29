@@ -2,18 +2,19 @@
 pub mod bot;
 mod master;
 pub mod nav;
+mod rooms;
 
 use bot::{Bot, Scene, Seen};
-use nav::Nav;
+use nav::{Grid, Nav};
 use rand::Rng;
-use renet::{ChannelConfig, ConnectionConfig, RenetServer, SendType, ServerEvent};
-use renet_netcode::{NetcodeServerTransport, ServerAuthentication, ServerConfig};
+use bytes::Bytes;
+use renet::{ChannelConfig, ConnectionConfig, SendType};
 use shared::net::*;
 use shared::*;
 use std::collections::{HashSet, VecDeque};
-use std::net::{SocketAddr, UdpSocket};
+use std::net::SocketAddr;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone)]
 pub struct Config {
@@ -33,6 +34,14 @@ pub struct Config {
     pub official_key: Option<String>,
     /// None = pabago-bago bawat laban.
     pub sky: Option<Sky>,
+    /// 0 = iisang laban para sa lahat. Kung hindi, ganito karaming room ang puwedeng gawin ng mga player.
+    pub rooms: usize,
+    /// Kabuuang koneksyon sa server na maraming room.
+    pub max_players: usize,
+    /// Pinakamaraming tao sa isang laban.
+    pub seats: usize,
+    /// Host ang magsisimula ng laban, hindi ang orasan.
+    pub hold: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -46,6 +55,10 @@ impl Default for Config {
             skill: 0.5,
             master: None,
             sky: None,
+            rooms: 0,
+            max_players: 500,
+            seats: MAX_PLAYERS,
+            hold: false,
             official_key: None,
         }
     }
@@ -123,9 +136,22 @@ struct Parked {
     crash: u32,
 }
 
+/// Bala o rocket sa hangin.
+struct Lipad {
+    by: u8,
+    squad: u8,
+    /// Gaano kahuli (ticks) ang nakikita ng bumaril. Doon sa oras na iyon sinusubok ang tama sa buong lipad,
+    /// kaya ang nasa screen niya ang tinatamaan.
+    lag: f32,
+    /// Sariling sasakyan: hindi tinatamaan.
+    mine: Option<usize>,
+    from: Vec3,
+    b: Bala,
+}
+
 struct Game {
     cfg: Config,
-    world: World,
+    world: Arc<World>,
     nav: Nav,
     players: [Option<Player>; MAX_PLAYERS],
     frags: Vec<(u16, u8, WeaponId, Frag)>,
@@ -133,11 +159,19 @@ struct Game {
     fires: Vec<(Vec3, u32, u8)>,
     sky: Sky,
     smokes: Vec<(Vec3, u32)>,
+    shells: Vec<Lipad>,
+    crates: Vec<Krate>,
+    /// Kailan darating ang susunod na eroplano ng supply crate.
+    supply: u32,
+    /// Crate na dala ng eroplano: ibabagsak pagdating ng tick na ito.
+    cargo: Option<Krate>,
     next_frag: u16,
     loot: Vec<Option<Loot>>,
     cars: Vec<Parked>,
     tick: u32,
     left: f32,
+    /// Pinindot na ng host ang simula.
+    go: bool,
     phase: Phase,
     zone: Zone,
     plane: Option<ServerMsg>,
@@ -153,6 +187,21 @@ fn pick_sky(fixed: Option<Sky>) -> Sky {
         65..=82 => Sky::Kulimlim,
         _ => Sky::Ulan,
     })
+}
+
+/// Ano ang unang tinamaan.
+#[derive(Clone, Copy)]
+enum Hit {
+    Body(usize, Part),
+    Car(usize),
+    Wall,
+}
+fn mult(w: WeaponId, part: Part) -> f32 {
+    match part {
+        Part::Head => w.stats().head_mult,
+        Part::Body => 1.0,
+        Part::Legs => 0.75,
+    }
 }
 
 enum To {
@@ -174,137 +223,71 @@ pub static PAUSE: AtomicBool = AtomicBool::new(false);
 pub static GOD: AtomicBool = AtomicBool::new(false);
 /// Pang-test: sa halip na eroplano, magsisimula ang mga tao sa tabi ng unang jeep.
 pub static NEAR_CAR: AtomicBool = AtomicBool::new(false);
+/// Pang-test: ibigay sa mga tao ang armas na may ganitong numero (255 = wala).
+pub static GIFT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(255);
+/// Segundo mula sa paglipad hanggang sa unang supply crate, at ang pagitan ng mga kasunod.
+const SUPPLY: (f32, f32) = (70.0, 85.0);
+/// Mga crate na nakalapag na sa umpisa.
+const CACHES: usize = 26;
 
-/// Tumakbo hanggang maging true ang `stop`. Ipinapasa sa `ready` ang totoong address.
-pub fn run(cfg: Config, stop: Arc<AtomicBool>, ready: impl FnOnce(SocketAddr)) -> std::io::Result<()> {
-    let socket = UdpSocket::bind(cfg.bind)?;
-    let addr = socket.local_addr()?;
-    let key = renet_netcode::generate_random_bytes();
-    let public_addr = std::net::ToSocketAddrs::to_socket_addrs(&cfg.public).ok().and_then(|mut a| a.next()).unwrap_or(addr);
-    let mut transport = NetcodeServerTransport::new(
-        ServerConfig {
-            current_time: unix_now(),
-            max_clients: MAX_PLAYERS,
-            protocol_id: PROTOCOL_ID,
-            public_addresses: vec![if cfg.master.is_some() { public_addr } else { addr }],
-            authentication: if cfg.master.is_some() {
-                ServerAuthentication::Secure { private_key: key }
-            } else {
-                ServerAuthentication::Unsecure
-            },
-        },
-        socket,
-    )?;
-    let link = cfg.master.clone().map(|url| master::spawn(url, cfg.official_key.clone()));
-    let mut server = RenetServer::new(connection_config());
-    let mut game = Game::new(cfg);
-    game.fill_bots();
-    ready(addr);
-
-    let step = Duration::from_secs_f64(1.0 / TICK_HZ as f64);
-    let mut next = Instant::now();
-    let mut last = Instant::now();
-    while !stop.load(Ordering::Relaxed) {
-        let now = Instant::now();
-        if now < next {
-            std::thread::sleep(next - now);
-            continue;
-        }
-        // kapag sobrang nahuli (hal. na-suspend ang PC), huwag habulin lahat
-        if now - next > Duration::from_millis(250) {
-            next = now;
-        }
-        next += step;
-        let dt = now - last;
-        last = now;
-
-        server.update(dt);
-        if let Err(e) = transport.update(dt, &mut server) {
-            log::warn!("transport: {e}");
-        }
-        while let Some(ev) = server.get_event() {
-            match ev {
-                ServerEvent::ClientConnected { client_id } => {
-                    let data = transport.user_data(client_id);
-                    if !game.join(client_id, data) {
-                        server.disconnect(client_id);
-                    }
-                }
-                ServerEvent::ClientDisconnected { client_id, reason } => {
-                    log::info!("client {client_id} umalis: {reason}");
-                    game.leave(client_id);
-                }
-            }
-        }
-        for cid in server.clients_id() {
-            for ch in [CH_UNRELIABLE, CH_RELIABLE] {
-                while let Some(m) = server.receive_message(cid, ch) {
-                    if let Some(m) = decode::<ClientMsg>(&m) {
-                        game.message(cid, m);
-                    }
-                }
-            }
-        }
-        if PAUSE.load(Ordering::Relaxed) {
-            transport.send_packets(&mut server);
-            continue;
-        }
-        game.step();
-        if game.tick % 60 == 0 {
-            let pings: Vec<(u64, u16)> = server.clients_id().iter().map(|c| (*c, (server.rtt(*c) * 1000.0) as u16)).collect();
-            game.roster(&pings);
-        }
-        let send = |server: &mut RenetServer, to: &To, ch: u8, msg: &ServerMsg| {
-            let bytes = encode(msg);
-            for (i, p) in game.players.iter().enumerate() {
-                let Some(cid) = p.as_ref().and_then(|p| p.client) else { continue };
-                let ok = match to {
-                    To::All => true,
-                    To::One(id) => *id as usize == i,
-                    To::Near(at, r, but) => *but as usize != i && p.as_ref().is_some_and(|p| p.view.distance(*at) < *r),
-                };
-                if ok && server.is_connected(cid) {
-                    server.send_message(cid, ch, bytes.clone());
-                }
-            }
-        };
-        for (to, reliable, m) in &std::mem::take(&mut game.out) {
-            send(&mut server, to, if *reliable { CH_RELIABLE } else { CH_UNRELIABLE }, m);
-        }
-        if game.tick % 2 == 0 {
-            for (id, s) in game.snapshots() {
-                send(&mut server, &To::One(id), CH_UNRELIABLE, &ServerMsg::Snapshot(s));
-            }
-        }
-        transport.send_packets(&mut server);
-
-        if let Some(link) = &link {
-            for r in game.results.drain(..) {
-                link.send(master::Job::Result(r)).ok();
-            }
-            if game.tick % 300 == 1 {
-                link.send(master::Job::Heartbeat(game.heartbeat(&key))).ok();
-            }
-        }
-    }
-    transport.disconnect_all(&mut server);
-    Ok(())
-}
+pub use rooms::run;
 
 impl Game {
+    #[cfg(test)]
     fn new(cfg: Config) -> Game {
-        let world = World::isla();
-        let nav = Nav::new(&world);
+        let world = Arc::new(World::isla());
+        let grid = Arc::new(Grid::new(&world));
+        Game::with(cfg, world, grid)
+    }
+    fn with(cfg: Config, world: Arc<World>, grid: Arc<Grid>) -> Game {
+        let nav = Nav::with(grid);
         let cfg_sky = pick_sky(cfg.sky);
         let idle = Zone { from: (Vec2::ZERO, 1400.0), to: (Vec2::ZERO, 1400.0), start: 0, end: 1, stage: 0, dps: 0.0 };
         Game {
-            left: cfg.lobby, cfg, world, nav, players: std::array::from_fn(|_| None), frags: vec![], fires: vec![], sky: cfg_sky, smokes: vec![], next_frag: 0, loot: vec![], cars: vec![], tick: 0, phase: Phase::Lobby, zone: idle, plane: None, out: vec![], results: vec![],
+            left: cfg.lobby, go: false, cfg, world, nav, players: std::array::from_fn(|_| None), frags: vec![], fires: vec![], sky: cfg_sky, smokes: vec![], shells: vec![], crates: vec![], supply: u32::MAX, cargo: None, next_frag: 0, loot: vec![], cars: vec![], tick: 0, phase: Phase::Lobby, zone: idle, plane: None, out: vec![], results: vec![],
         }
     }
 
-    fn heartbeat(&self, key: &[u8]) -> api::Heartbeat {
-        let n = |f: fn(&Player) -> bool| self.players.iter().flatten().filter(|p| f(p)).count() as i32;
-        api::Heartbeat { name: self.cfg.name.clone(), address: self.cfg.public.clone(), players: n(|p| p.client.is_some()), bots: n(|p| p.bot.is_some()), max_players: MAX_PLAYERS as i32, key: api::to_hex(key) }
+    fn humans(&self) -> usize {
+        self.players.iter().flatten().filter(|p| p.client.is_some()).count()
+    }
+    fn bots(&self) -> usize {
+        self.players.iter().flatten().filter(|p| p.bot.is_some()).count()
+    }
+    /// Sinimulan ng host.
+    fn start(&mut self) {
+        if self.phase == Phase::Lobby && !self.go {
+            self.go = true;
+            self.left = 6.0;
+            self.match_state();
+        }
+    }
+    /// Lahat ng ipapadala sa tick na ito, naka-encode na: (client, channel, laman).
+    fn flush(&mut self) -> Vec<(u64, u8, Bytes)> {
+        let mut out = vec![];
+        for (to, reliable, m) in std::mem::take(&mut self.out) {
+            let ch = if reliable { CH_RELIABLE } else { CH_UNRELIABLE };
+            let mut bytes: Option<Bytes> = None;
+            for (i, p) in self.players.iter().enumerate() {
+                let Some((p, cid)) = p.as_ref().and_then(|p| Some((p, p.client?))) else { continue };
+                let ok = match &to {
+                    To::All => true,
+                    To::One(id) => *id as usize == i,
+                    To::Near(at, r, but) => *but as usize != i && p.view.distance(*at) < *r,
+                };
+                if ok {
+                    out.push((cid, ch, bytes.get_or_insert_with(|| encode(&m).into()).clone()));
+                }
+            }
+        }
+        if self.tick % 2 == 0 {
+            for (id, s) in self.snapshots() {
+                if let Some(cid) = self.players[id as usize].as_ref().and_then(|p| p.client) {
+                    out.push((cid, CH_UNRELIABLE, encode(&ServerMsg::Snapshot(s)).into()));
+                }
+            }
+        }
+        out
     }
 
     fn add(&mut self, name: String, client: Option<u64>, account: Option<i64>, bot: Option<Bot>) -> Option<u8> {
@@ -342,6 +325,7 @@ impl Game {
     }
 
     fn remove(&mut self, id: usize) {
+        self.shells.retain(|l| l.by as usize != id);
         self.alight(id, true);
         if self.players[id].as_ref().is_some_and(|p| p.alive) && matches!(self.phase, Phase::Drop | Phase::Playing) {
             self.spill(id);
@@ -401,6 +385,9 @@ impl Game {
             let n = (d[8] as usize).min(24);
             name = String::from_utf8_lossy(&d[9..9 + n]).into_owned();
         }
+        if self.humans() >= self.cfg.seats {
+            return false;
+        }
         if self.players.iter().all(|p| p.is_some()) {
             let Some(b) = self.players.iter().position(|p| p.as_ref().is_some_and(|p| p.bot.is_some())) else { return false };
             self.remove(b);
@@ -415,6 +402,9 @@ impl Game {
         self.out.push((To::One(id), true, ServerMsg::Sky(self.sky)));
         if let Some(p) = &self.plane {
             self.out.push((To::One(id), true, p.clone()));
+        }
+        for (k, c) in self.crates.iter().enumerate() {
+            self.out.push((To::One(id), true, ServerMsg::Crate { id: k as u8, k: *c }));
         }
         true
     }
@@ -452,6 +442,8 @@ impl Game {
             ClientMsg::Pick(loot) => {
                 self.pick(id, loot);
             }
+            ClientMsg::Room(_) => {}
+            ClientMsg::Open(k) => self.open(id, k as usize),
             ClientMsg::Board(car) => self.board(id, car as usize),
             ClientMsg::Auto(on) => p.auto = on,
             ClientMsg::Shift(seat) => self.shift(id, seat),
@@ -760,6 +752,7 @@ impl Game {
                 continue;
             }
             bump(&mut p.sim, self.cars.iter().map(|c| &c.car), &self.world);
+            bump_crates(&mut p.sim, self.crates.iter(), self.tick as f32, &self.world);
             if !live || self.tick < p.ran + 40 {
                 continue;
             }
@@ -805,7 +798,7 @@ impl Game {
             };
             if k < 0.44 {
                 use WeaponId::*;
-                let table: [(WeaponId, f32); 11] = [(Sm9, 17.0), (Ar4, 14.0), (Rk7, 14.0), (Au5, 9.0), (Vk12, 13.0), (P12, 9.0), (S38, 8.0), (K30, 7.0), (Dm14, if rich { 11.0 } else { 3.5 }), (Mg5, if rich { 8.0 } else { 2.5 }), (Lr7, if rich { 8.0 } else { 1.6 })];
+                let table: [(WeaponId, f32); 13] = [(Sm9, 17.0), (Ar4, 14.0), (Rk7, 14.0), (Au5, 9.0), (Vk12, 13.0), (P12, 9.0), (S38, 8.0), (K30, 7.0), (Dm14, if rich { 11.0 } else { 3.5 }), (Mg5, if rich { 8.0 } else { 2.5 }), (Lr7, if rich { 8.0 } else { 1.6 }), (Rpg, if rich { 3.0 } else { 0.7 }), (Mortar, if rich { 2.2 } else { 0.5 })];
                 let mut r = rng.random_range(0.0..table.iter().map(|t| t.1).sum::<f32>());
                 let w = table.iter().find(|t| { r -= t.1; r <= 0.0 }).map_or(Ar4, |t| t.0);
                 self.lay(at, Item::Gun(w), w.stats().mag);
@@ -831,6 +824,102 @@ impl Game {
             }
         }
     }
+    // ---- supply crate ----
+
+    /// Bukas at patag na lugar para sa crate.
+    fn clear_spot(&self, at: Vec2, sky: f32) -> Option<Vec3> {
+        let y = self.world.height(at.x, at.y);
+        let p = Vec3::new(at.x, y, at.y);
+        let r = 1.7;
+        let flat = [(r, r), (-r, r), (r, -r), (-r, -r)].iter().all(|(x, z)| (self.world.height(at.x + x, at.y + z) - y).abs() < 0.35);
+        (y > 0.6 && flat && !self.world.overlaps(p + Vec3::new(-r, 0.3, -r), p + Vec3::new(r, sky, r))).then_some(p)
+    }
+    fn fill_crates(&mut self) {
+        let mut rng = rand::rng();
+        self.crates.clear();
+        self.cargo = None;
+        self.supply = self.tick + (SUPPLY.0 * TICK_HZ as f32) as u32;
+        // malapit sa mga gusali, pero nasa labas
+        for _ in 0..4000 {
+            if self.crates.len() >= CACHES {
+                break;
+            }
+            let near = self.world.loot[rng.random_range(0..self.world.loot.len())];
+            let at = Vec2::new(near.x, near.z) + Vec2::from_angle(rng.random_range(0.0..std::f32::consts::TAU)) * rng.random_range(4.0..18.0);
+            if self.crates.iter().any(|c| Vec2::new(c.pos.x, c.pos.z).distance(at) < 90.0) || self.cars.iter().any(|c| Vec2::new(c.car.pos.x, c.car.pos.z).distance(at) < 7.0) {
+                continue;
+            }
+            if let Some(pos) = self.clear_spot(at, 3.0) {
+                self.crates.push(Krate { pos, yaw: rng.random_range(-3.1..3.1), air: false, tick: 0, open: false });
+            }
+        }
+        for (k, c) in self.crates.iter().enumerate() {
+            self.out.push((To::All, true, ServerMsg::Crate { id: k as u8, k: *c }));
+        }
+    }
+    /// Magpadala ng eroplano: daraan ito sa ibabaw ng lugar sa loob ng susunod na zone.
+    fn call_supply(&mut self) {
+        let mut rng = rand::rng();
+        self.supply = self.tick + ((SUPPLY.1 + rng.random_range(0.0..25.0)) * TICK_HZ as f32) as u32;
+        let (c, r) = self.zone.to;
+        if r < 40.0 || self.crates.len() > 250 {
+            self.supply = u32::MAX;
+            return;
+        }
+        let spot = (0..300).find_map(|_| self.clear_spot(c + Vec2::from_angle(rng.random_range(0.0..std::f32::consts::TAU)) * r * 0.8 * rng.random_range(0.0f32..1.0).sqrt(), 60.0));
+        let Some(pos) = spot else { return };
+        let a = rng.random_range(0.0..std::f32::consts::TAU);
+        let dir = Vec3::new(a.cos(), 0.0, a.sin());
+        let wait = 15 * TICK_HZ;
+        let from = pos.with_y(PLANE_Y) - dir * PLANE_V * wait as f32 * DT;
+        self.cargo = Some(Krate { pos, yaw: rng.random_range(-3.1..3.1), air: true, tick: self.tick + wait, open: false });
+        let m = ServerMsg::Plane { from, dir, tick: self.tick, cargo: true };
+        self.plane = Some(m.clone());
+        self.out.push((To::All, true, m));
+    }
+    fn open(&mut self, id: usize, k: usize) {
+        let now = self.tick as f32;
+        let Some(p) = self.players[id].as_ref().filter(|p| p.alive && p.sim.mode == Mode::Walk) else { return };
+        let at = p.sim.pos;
+        let Some(c) = self.crates.get_mut(k).filter(|c| !c.open && c.landed(now) && c.pos.distance(at) < 2.9) else { return };
+        c.open = true;
+        let c = *c;
+        self.out.push((To::All, true, ServerMsg::Crate { id: k as u8, k: c }));
+        let mut rng = rand::rng();
+        let mut out: Vec<(Item, u16)> = vec![];
+        let gun = |out: &mut Vec<(Item, u16)>, w: WeaponId, packs: u16| {
+            out.push((Item::Gun(w), w.stats().mag));
+            if let Some(a) = w.stats().ammo {
+                out.push((Item::Ammo(a), a.pack() * packs));
+            }
+        };
+        use WeaponId::*;
+        if c.air {
+            match rng.random_range(0..100) {
+                0..=49 => gun(&mut out, Rpg, 3),
+                50..=84 => gun(&mut out, Mortar, 4),
+                _ => { gun(&mut out, Rpg, 2); gun(&mut out, Mortar, 2) }
+            }
+            gun(&mut out, [Lr7, Lr7, Mg5, Dm14][rng.random_range(0..4)], 2);
+            out.extend([(Item::Vest(3), VEST[3].1), (Item::Helmet(3), HELMET[3].1), (Item::Medkit, 2), (Item::Bandage, 5), (Item::Frag, 2), (Item::Molotov, 2)]);
+        } else {
+            let w = match rng.random_range(0..100) { 0..=19 => Ar4, 20..=37 => Au5, 38..=55 => Rk7, 56..=68 => Dm14, 69..=79 => Mg5, 80..=89 => K30, 90..=95 => Rpg, _ => Mortar };
+            gun(&mut out, w, 2);
+            let l = if rng.random_bool(0.3) { 3 } else { 2 };
+            out.push(if rng.random_bool(0.5) { (Item::Vest(l), VEST[l as usize].1) } else { (Item::Helmet(l), HELMET[l as usize].1) });
+            out.push(if rng.random_bool(0.4) { (Item::Medkit, 1) } else { (Item::Bandage, 4) });
+            out.push([(Item::Frag, 1), (Item::Smoke, 1), (Item::Molotov, 1), (Item::Ammo(Ammo::A762), 60)][rng.random_range(0..4)]);
+        }
+        // nakahanay sa paligid ng crate
+        let n = out.len() as f32;
+        let h = c.half();
+        for (i, (item, n_)) in out.into_iter().enumerate() {
+            let a = (i as f32 + 0.5) / n * std::f32::consts::TAU;
+            let d = c.rot() * Vec3::new(a.cos() * (h.x + 0.55), 0.0, a.sin() * (h.z + 0.55));
+            self.lay(c.pos + d + Vec3::Y * 0.2, item, n_);
+        }
+    }
+
     /// Sabihin sa bawat client ang mga gamit na malapit sa kanya.
     fn share_loot(&mut self) {
         for id in 0..MAX_PLAYERS {
@@ -877,7 +966,7 @@ impl Game {
     }
     fn match_state(&mut self) {
         let (alive, squads) = self.living();
-        self.out.push((To::All, true, ServerMsg::Match { phase: self.phase, alive, squads, seconds: self.left.max(0.0).ceil() as u16 }));
+        self.out.push((To::All, true, ServerMsg::Match { phase: self.phase, alive, squads, seconds: if self.phase == Phase::Lobby && self.cfg.hold && !self.go { WAIT_HOST } else { self.left.max(0.0).ceil() as u16 } }));
     }
 
     fn launch(&mut self) {
@@ -885,6 +974,8 @@ impl Game {
         self.squads();
         self.fill_loot();
         self.fill_cars();
+        self.fill_crates();
+        self.shells.clear();
         self.frags.clear();
         self.smokes.clear();
         self.fires.clear();
@@ -909,7 +1000,7 @@ impl Game {
         // magkakasama ang babagsakan ng isang squad ng bots
         self.phase = Phase::Drop;
         self.left = 0.0;
-        let m = ServerMsg::Plane { from, dir, tick: self.tick };
+        let m = ServerMsg::Plane { from, dir, tick: self.tick, cargo: false };
         self.plane = Some(m.clone());
         self.out.push((To::All, true, m));
         let wide = (Vec2::ZERO, 1250.0);
@@ -967,12 +1058,16 @@ impl Game {
 
     fn to_lobby(&mut self) {
         self.phase = Phase::Lobby;
+        self.go = false;
         self.left = self.cfg.lobby;
         self.sky = pick_sky(self.cfg.sky);
         self.out.push((To::All, true, ServerMsg::Sky(self.sky)));
         self.plane = None;
         self.loot.clear();
         self.cars.clear();
+        self.shells.clear();
+        self.crates.clear();
+        (self.supply, self.cargo) = (u32::MAX, None);
         self.zone = Zone { from: (Vec2::ZERO, 1400.0), to: (Vec2::ZERO, 1400.0), start: self.tick, end: self.tick + 1, stage: 0, dps: 0.0 };
         self.out.push((To::All, true, ServerMsg::Zone(self.zone)));
         for i in 0..MAX_PLAYERS {
@@ -991,7 +1086,8 @@ impl Game {
         match self.phase {
             Phase::Lobby => {
                 // walang tao: huwag munang magsimula
-                if self.cfg.master.is_some() && self.players.iter().flatten().all(|p| p.client.is_none()) {
+                let empty = (self.cfg.master.is_some() || self.cfg.rooms > 0) && self.humans() == 0;
+                if empty || self.cfg.hold && !self.go {
                     self.left = self.cfg.lobby;
                 }
                 if self.left <= 0.0 {
@@ -1018,9 +1114,29 @@ impl Game {
         if live && self.tick >= self.zone.end {
             self.next_zone(0.0);
         }
+        if live && self.tick >= self.supply {
+            self.call_supply();
+        }
+        if self.cargo.is_some_and(|c| self.tick >= c.tick) && let Some(c) = self.cargo.take() {
+            self.out.push((To::All, true, ServerMsg::Crate { id: self.crates.len() as u8, k: c }));
+            self.crates.push(c);
+        }
+        let gift = GIFT.load(Ordering::Relaxed);
+        if live && gift != 255 {
+            GIFT.store(255, Ordering::Relaxed);
+            for p in self.players.iter_mut().flatten().filter(|p| p.client.is_some() && p.alive) {
+                let w = WeaponId::ALL[gift as usize];
+                (p.sim.slots[0], p.sim.slot, p.sim.cooldown) = (None, 0, 0.0);
+                p.sim.take(Item::Gun(w), w.stats().mag);
+                if let Some(a) = w.stats().ammo { p.sim.take(Item::Ammo(a), a.max()); }
+            }
+        }
+        if live && self.tick % 30 == 0 {
+            self.bots_and_crates();
+        }
 
         let seen: Vec<Seen> = self.players.iter().enumerate().filter_map(|(i, p)| p.as_ref().map(|p| (i, p))).filter(|(_, p)| p.alive).map(|(i, p)| Seen {
-            id: i as u8, squad: p.squad, pos: p.sim.pos, chest: p.sim.pos + Vec3::Y * p.sim.height() * 0.70, walk: p.sim.mode == Mode::Walk,
+            id: i as u8, squad: p.squad, pos: p.sim.pos, vel: p.sim.vel, chest: p.sim.pos + Vec3::Y * p.sim.height() * 0.70, walk: p.sim.mode == Mode::Walk,
         }).collect();
         let smokes: Vec<Vec3> = self.smokes.iter().filter(|s| s.1 > self.tick).map(|s| s.0).collect();
         let scene = Scene { others: if live { &seen } else { &[] }, world: &self.world, smokes: &smokes, zone: self.zone, tick: self.tick as f32 };
@@ -1112,13 +1228,14 @@ impl Game {
             }
         }
         self.step_cars();
+        self.step_shells();
         self.auto_loot();
         let mut booms = vec![];
         for (_, owner, kind, f) in &mut self.frags {
             let hit = f.step(&self.world);
             // ang molotov ay nababasag sa unang tama, pati sa sasakyan
             let v = f.vel.length();
-            if *kind == WeaponId::Molotov && (hit.is_some() || v < 1.0 || self.cars.iter().any(|c| c.car.pos.distance_squared(f.pos) < 40.0 && c.car.ray(f.pos, f.vel / v, v * DT + 0.1).is_some())) {
+            if *kind == WeaponId::Molotov && (hit.is_some() || v < 1.0 || self.cars.iter().any(|c| c.car.pos.distance_squared(f.pos) < 40.0 && c.car.ray(f.pos, f.vel / v, v * DT + 0.1).is_some()) || self.crates.iter().any(|c| !c.air && c.ray(f.pos, f.vel / v, v * DT + 0.1).is_some())) {
                 f.fuse = 0.0;
             }
             if f.fuse <= 0.0 {
@@ -1139,7 +1256,7 @@ impl Game {
                 self.smokes.push((pos, self.tick + (SMOKE_TIME * TICK_HZ as f32) as u32));
                 self.out.push((To::Near(pos, 700.0, 255), true, ServerMsg::Smoke { pos }));
             } else {
-                self.explode(owner as usize, pos + Vec3::Y * 0.15);
+                self.explode(owner as usize, pos + Vec3::Y * 0.15, WeaponId::Frag);
             }
         }
         self.smokes.retain(|s| s.1 > self.tick);
@@ -1199,58 +1316,132 @@ impl Game {
         if rider && self.tick as f32 - view < 60.0 && let Some(p) = self.players[id].as_ref().and_then(|p| Self::pose_at(p, view)) {
             origin += p.pos - here;
         }
-        let mut best: Option<(f32, usize, Part)> = None;
+        self.out.push((To::Near(origin, if weapon == WeaponId::Mortar { 1100.0 } else { 750.0 }, id as u8), false, ServerMsg::Shot { id: id as u8, weapon, origin, dir, flesh: false }));
+        if weapon.melee() {
+            let hit = self.strike(id, squad, view, weapon, origin, dir, range, None);
+            if let Some((t, Hit::Body(j, part))) = hit {
+                if let Some((_, _, ServerMsg::Shot { flesh, .. })) = self.out.last_mut() {
+                    *flesh = true;
+                }
+                // balisong mula sa likod
+                let behind = weapon == WeaponId::Balisong && self.players[j].as_ref().is_some_and(|p| look_dir(p.sim.yaw, 0.0).dot(dir) > 0.4);
+                self.hurt(id, j, weapon.damage_at(t) * mult(weapon, part) * if behind { 2.0 } else { 1.0 }, weapon, part, origin);
+            }
+            return;
+        }
+        if pellet >= 4 {
+            self.out.pop();
+        }
+        if pellet == 0 {
+            self.alert(squad, origin);
+        }
+        let mine = self.players[id].as_ref().and_then(|p| p.sim.seat).map(|s| s.car as usize);
+        self.shells.push(Lipad { by: id as u8, squad, lag: self.tick as f32 - view, mine, from: origin, b: Bala::new(weapon, origin, dir) });
+    }
+
+    /// Unang tatamaan sa tuwid na linyang ito: tao, sasakyan, crate o pader. `view` = oras ng mga taong sinusubok.
+    #[allow(clippy::too_many_arguments)]
+    fn strike(&self, id: usize, squad: u8, view: f32, weapon: WeaponId, origin: Vec3, dir: Vec3, range: f32, mine: Option<usize>) -> Option<(f32, Hit)> {
+        let mut best: Option<(f32, Hit)> = None;
         for (j, p) in self.players.iter().enumerate() {
             let Some(p) = p else { continue };
             if j == id || p.squad == squad || !p.alive {
                 continue;
             }
-            let Some(pose) = Self::pose_at(p, view) else { continue };
             // mabilis na pagsala bago ang tumpak na kuwenta
-            let c = pose.pos + Vec3::Y - origin;
-            let along = c.dot(dir);
-            if along < -1.5 || along > range + 2.0 || (c - dir * along).length_squared() > 2.6 {
+            let far = |at: Vec3, slack: f32| {
+                let c = at + Vec3::Y - origin;
+                let along = c.dot(dir);
+                along < -1.5 - slack || along > range + 2.0 + slack || (c - dir * along).length_squared() > (1.62 + slack).powi(2)
+            };
+            if far(p.sim.pos, 26.0) {
                 continue;
             }
-            let hit = hit_player(origin, dir, &pose).or_else(|| {
-                // mas maluwag ang bolo: sapat na ang nakaharap at malapit
+            let Some(pose) = Self::pose_at(p, view) else { continue };
+            if far(pose.pos, 0.0) {
+                continue;
+            }
+            let c = pose.pos + Vec3::Y - origin;
+            let hit = hit_player(origin, dir, &pose).filter(|h| h.0 <= range).or_else(|| {
+                // mas maluwag ang patalim: sapat na ang nakaharap at malapit
                 (weapon.melee() && c.length() < range && c.normalize().dot(dir) > 0.75).then_some((c.length(), Part::Body))
             });
             if let Some((t, part)) = hit
                 && best.is_none_or(|b| t < b.0)
             {
-                best = Some((t, j, part));
+                best = Some((t, Hit::Body(j, part)));
             }
         }
-        let wall = self.world.raycast(origin, dir, best.map_or(range, |b| b.0), true).map(|h| h.t);
-        // bakal ng mga sasakyan; hindi tinatamaan ng nakasakay ang sarili niyang sasakyan
-        let mine = self.players[id].as_ref().and_then(|p| p.sim.seat).map(|s| s.car as usize);
-        let limit = wall.or(best.map(|b| b.0)).unwrap_or(range);
-        let steel = if weapon.melee() { None } else { self.cars.iter().enumerate().filter(|c| Some(c.0) != mine).filter_map(|(k, c)| Some((c.car.ray(origin, dir, limit)?, k))).min_by(|a, b| a.0.total_cmp(&b.0)) };
-        if let Some((t, k)) = steel {
-            self.hurt_car(k, weapon.damage_at(t) * 1.1, Some(id as u8));
+        let limit = |b: &Option<(f32, Hit)>| b.map_or(range, |b| b.0);
+        if let Some(h) = self.world.raycast(origin, dir, limit(&best), true) {
+            best = Some((h.t, Hit::Wall));
         }
-        let wall = steel.map(|s| s.0).or(wall);
-        if wall.is_some() {
-            best = None;
+        if !weapon.melee() {
+            // bakal ng mga sasakyan; hindi tinatamaan ng nakasakay ang sarili niyang sasakyan
+            for (k, c) in self.cars.iter().enumerate().filter(|c| Some(c.0) != mine) {
+                if let Some(t) = c.car.ray(origin, dir, limit(&best)) {
+                    best = Some((t, Hit::Car(k)));
+                }
+            }
+            for c in self.crates.iter().filter(|c| c.landed(self.tick as f32)) {
+                if let Some(t) = c.ray(origin, dir, limit(&best)) {
+                    best = Some((t, Hit::Wall));
+                }
+            }
         }
-        let end = origin + dir * wall.or(best.map(|b| b.0)).unwrap_or(range);
-        if pellet < 4 || best.is_some() {
-            self.out.push((To::Near(origin, 750.0, id as u8), false, ServerMsg::Shot { id: id as u8, weapon, origin, end, flesh: best.is_some() }));
-        }
-        if !weapon.melee() && pellet == 0 {
-            self.alert(squad, origin);
-        }
-        if let Some((t, j, part)) = best {
-            let mult = match part {
-                Part::Head => weapon.stats().head_mult,
-                Part::Body => 1.0,
-                Part::Legs => 0.75,
+        best
+    }
+
+    /// Isang tick ng lahat ng bala, rocket at bala ng mortar sa hangin.
+    fn step_shells(&mut self) {
+        let mut left = vec![];
+        for mut l in std::mem::take(&mut self.shells) {
+            let (from, dir, len) = l.b.step();
+            let w = l.b.weapon;
+            let id = l.by as usize;
+            // kasalukuyang tick - 1 ang pinakabagong nasa history habang tumatakbo ang step
+            let view = (self.tick as f32 - l.lag).min(self.tick as f32 - 1.0).max(0.0);
+            let hit = self.strike(id, l.squad, view, w, from, dir, len, l.mine);
+            let Some((t, what)) = hit else {
+                if !l.b.spent() {
+                    left.push(l);
+                }
+                continue;
             };
-            // balisong mula sa likod
-            let behind = weapon == WeaponId::Balisong && self.players[j].as_ref().is_some_and(|p| look_dir(p.sim.yaw, 0.0).dot(dir) > 0.4);
-            let mult = if behind { mult * 2.0 } else { mult };
-            self.hurt(id, j, weapon.damage_at(t) * mult, weapon, part, origin);
+            let at = from + dir * t;
+            if w.stats().blast.is_some() {
+                // umurong nang kaunti para hindi pumutok sa loob ng pader
+                self.explode(id, at - dir * 0.25 + Vec3::Y * 0.1, w);
+                continue;
+            }
+            let far = l.b.far - len + t;
+            match what {
+                Hit::Body(j, part) => self.hurt(id, j, w.damage_at(far) * mult(w, part), w, part, l.from),
+                Hit::Car(k) => self.hurt_car(k, w.damage_at(far) * 1.1, Some(l.by)),
+                Hit::Wall => {}
+            }
+        }
+        self.shells.extend(left);
+    }
+
+    /// Binubuksan ng bots ang crate na nadaanan, at pinupuntahan ang malapit kapag walang ibang ginagawa.
+    fn bots_and_crates(&mut self) {
+        let now = self.tick as f32;
+        let mut rng = rand::rng();
+        let mut open = vec![];
+        for (id, p) in self.players.iter_mut().enumerate().filter_map(|(i, p)| p.as_mut().map(|p| (i, p))) {
+            let Some(b) = p.bot.as_mut().filter(|_| p.alive && p.sim.mode == Mode::Walk) else { continue };
+            let at = p.sim.pos;
+            let near = self.crates.iter().enumerate().filter(|(_, c)| !c.open && c.landed(now)).map(|(k, c)| (k, c.pos.distance(at), c)).min_by(|a, b| a.1.total_cmp(&b.1));
+            let Some((k, d, c)) = near else { continue };
+            if d < 2.8 {
+                open.push((id, k));
+            } else if d < if c.air { 170.0 } else { 45.0 } && b.idle() && rng.random_bool(0.12) {
+                b.alert = Some(c.pos);
+            }
+        }
+        for (id, k) in open {
+            self.open(id, k);
         }
     }
 
@@ -1316,7 +1507,7 @@ impl Game {
 
     /// Pagsabog ng sasakyan.
     fn blast(&mut self, by: Option<usize>, pos: Vec3, cause: Cause) {
-        self.out.push((To::Near(pos, 900.0, 255), true, ServerMsg::Boom { pos }));
+        self.out.push((To::Near(pos, 900.0, 255), true, ServerMsg::Boom { pos, size: 1.5 }));
         for j in 0..MAX_PLAYERS {
             let Some(p) = self.players[j].as_ref().filter(|p| p.alive) else { continue };
             let c = p.sim.pos + Vec3::Y * p.sim.height() * 0.6;
@@ -1327,14 +1518,19 @@ impl Game {
         }
     }
 
-    fn explode(&mut self, owner: usize, pos: Vec3) {
+    /// Granada, rocket o bala ng mortar.
+    fn explode(&mut self, owner: usize, pos: Vec3, w: WeaponId) {
+        let (radius, power, steel) = w.stats().blast.unwrap_or((FRAG_RADIUS, w.stats().damage, 620.0));
         for k in 0..self.cars.len() {
-            let d = self.cars[k].car.pos.distance(pos);
-            if d < FRAG_RADIUS + 1.0 {
-                self.hurt_car(k, 620.0 * (1.0 - d / (FRAG_RADIUS + 1.0)), Some(owner as u8));
+            // layo mula sa balat ng sasakyan, hindi sa gitna
+            let c = &self.cars[k].car;
+            let st = c.kind.stats();
+            let d = st.hull.iter().map(|(x, z)| (c.at(*x, 0.7, *z).distance(pos) - st.radius).max(0.0)).fold(f32::MAX, f32::min);
+            if d < radius {
+                self.hurt_car(k, steel * (1.0 - d / radius), Some(owner as u8));
             }
         }
-        self.out.push((To::Near(pos, 900.0, 255), true, ServerMsg::Boom { pos }));
+        self.out.push((To::Near(pos, 1100.0, 255), true, ServerMsg::Boom { pos, size: match w { WeaponId::Rpg => 1.35, WeaponId::Mortar => 1.6, _ => 1.0 } }));
         if !matches!(self.phase, Phase::Playing | Phase::Drop) {
             return;
         }
@@ -1346,9 +1542,9 @@ impl Game {
             }
             let c = p.sim.pos + Vec3::Y * p.sim.height() * 0.6;
             let d = c.distance(pos);
-            if d < FRAG_RADIUS && self.world.line_of_sight(pos, c) {
-                let dmg = WeaponId::Frag.stats().damage * (1.0 - d / FRAG_RADIUS).powf(0.8);
-                self.hurt(owner, j, dmg, WeaponId::Frag, Part::Body, pos);
+            if d < radius && self.world.line_of_sight(pos, c) {
+                let dmg = power * (1.0 - d / radius).powf(0.8);
+                self.hurt(owner, j, dmg, w, Part::Body, pos);
             }
         }
     }
@@ -1623,6 +1819,121 @@ mod tests {
         assert!(hp < 95.0 && hp > 60.0, "{hp}");
         for _ in 0..(FIRE_TIME as usize + 1) * 60 { g.step(); }
         assert!(g.fires.is_empty());
+    }
+    /// Dalawang puntong bukas ang pagitan na may ganitong layo.
+    fn open_line(g: &Game, far: f32) -> (Vec3, Vec3) {
+        for k in 0..40000 {
+            let a = Vec2::from_angle(k as f32 * 2.4) * (40.0 + k as f32 * 0.02);
+            let b = a + Vec2::from_angle(k as f32 * 0.77) * far;
+            let at = |v: Vec2| Vec3::new(v.x, g.world.height(v.x, v.y), v.y);
+            let (a, b) = (at(a), at(b));
+            let clear = |p: Vec3| p.y > 0.8 && !g.world.overlaps(p + Vec3::new(-0.6, 0.1, -0.6), p + Vec3::new(0.6, 60.0, 0.6));
+            if clear(a) && clear(b) && g.world.line_of_sight(a + Vec3::Y * 1.6, b + Vec3::Y * 0.5) && g.world.line_of_sight(a + Vec3::Y * 1.6, b + Vec3::Y * 1.8) {
+                return (a, b);
+            }
+        }
+        panic!("walang bukas na linya");
+    }
+    fn stand(g: &mut Game, id: usize, at: Vec3) {
+        g.players[id].as_mut().unwrap().sim = PlayerSim::spawn(at, Vec3::ZERO, Mode::Walk);
+    }
+    #[test]
+    fn sniper_bullets_fly_and_must_lead() {
+        let (mut g, a, _) = two_people();
+        let foe = 2;
+        let (p, q) = open_line(&g, 260.0);
+        stand(&mut g, a, p);
+        stand(&mut g, foe, q);
+        hold(&mut g, foe, 0, 70);
+        let eye = p + Vec3::Y * 1.6;
+        let w = WeaponId::Lr7;
+        let shot = |g: &mut Game, up: f32, side: Vec3| {
+            g.players[foe].as_mut().unwrap().hp = 100.0;
+            let d = g.players[foe].as_ref().unwrap().sim.pos + Vec3::Y * 1.2 + side - eye;
+            let dir = look_dir((-d.x).atan2(-d.z), (d.y / d.length()).asin() + up);
+            let now = g.tick as f32;
+            g.shoot(a, now, w, eye, dir, 0);
+            let mut n = 0;
+            while !g.shells.is_empty() {
+                g.step();
+                n += 1;
+            }
+            (n, g.players[foe].as_ref().unwrap().hp)
+        };
+        // diretso: bumabagsak ang bala bago makarating
+        let (n, hp) = shot(&mut g, 0.0, Vec3::ZERO);
+        println!("260 m: {n} ticks sa hangin");
+        assert!(n > 20 && n < 45, "{n}");
+        assert!(hp > 0.0, "hindi dapat tumama sa katawan nang walang angat");
+        // may tamang angat: tama
+        let (_, hp) = shot(&mut g, w.hold(260.0), Vec3::ZERO);
+        assert!(hp <= 0.0, "{hp}");
+    }
+    #[test]
+    fn rocket_breaks_a_jeep_and_hurts_people_near() {
+        let (mut g, a, b) = two_people();
+        let c = g.cars[0].car;
+        let side = (0..40).map(|k| { let d = Vec2::from_angle(k as f32 * 0.157) * 26.0; let q = c.pos + Vec3::new(d.x, 0.0, d.y); q.with_y(g.world.height(q.x, q.z)) }).find(|q| g.world.line_of_sight(*q + Vec3::Y * 1.6, c.at(0.0, 0.9, 0.0))).unwrap();
+        stand(&mut g, a, side);
+        g.players[b].as_mut().unwrap().squad = 9;
+        let near = c.exit(1, &g.world).unwrap();
+        stand(&mut g, b, near);
+        hold(&mut g, b, 0, 20);
+        let eye = side + Vec3::Y * 1.6;
+        let now = g.tick as f32;
+        g.shoot(a, now, WeaponId::Rpg, eye, (c.at(0.0, 0.9, 0.0) - eye).normalize(), 0);
+        for _ in 0..120 { g.step(); }
+        assert!(g.shells.is_empty());
+        assert_eq!(g.cars[0].hp, 0.0);
+        let p = g.players[b].as_ref().unwrap();
+        assert!(!p.alive || p.hp < 60.0, "{}", p.hp);
+        assert!(g.out.iter().any(|m| matches!(m.2, ServerMsg::Boom { .. })));
+    }
+    #[test]
+    fn mortar_shell_comes_down_on_the_target() {
+        let (mut g, a, _) = two_people();
+        let foe = 2;
+        let (p, q) = open_line(&g, 180.0);
+        stand(&mut g, foe, q);
+        let d = q - p;
+        let yaw = (-d.x).atan2(-d.z);
+        // layo na babagsak mismo sa kaniya kahit may libis
+        let range = (45..385).map(|r| r as f32).min_by(|x, y| mortar_lands(&g.world, p, yaw, *x).0.distance(q).total_cmp(&mortar_lands(&g.world, p, yaw, *y).0.distance(q))).unwrap();
+        let (at, secs) = mortar_lands(&g.world, p, yaw, range);
+        println!("mortar: tutok {range} m, bagsak {:.1} m mula sa kalaban, {secs:.1} s", at.distance(q));
+        let now = g.tick as f32;
+        g.shoot(a, now, WeaponId::Mortar, mortar_mouth(p, yaw), mortar_dir(yaw, range), 0);
+        for _ in 0..(secs * 60.0) as usize - 20 { g.step(); }
+        assert_eq!(g.players[foe].as_ref().unwrap().hp, 100.0);
+        for _ in 0..60 { g.step(); }
+        let v = g.players[foe].as_ref().unwrap();
+        assert!(!v.alive || v.hp < 70.0, "{}", v.hp);
+    }
+    #[test]
+    fn supply_crate_drops_and_opens_once() {
+        let (mut g, a, _) = two_people();
+        g.zone = Zone { from: (Vec2::ZERO, 900.0), to: (Vec2::ZERO, 600.0), start: u32::MAX - 9, end: u32::MAX, stage: 1, dps: 0.0 };
+        assert!(g.crates.len() > 18, "{}", g.crates.len());
+        g.call_supply();
+        assert!(g.out.iter().any(|m| matches!(m.2, ServerMsg::Plane { cargo: true, .. })));
+        let n = g.crates.len();
+        for _ in 0..60 * 16 { g.step(); }
+        assert_eq!(g.crates.len(), n + 1);
+        assert!(!g.crates[n].landed(g.tick as f32));
+        for _ in 0..60 * 34 { g.step(); }
+        let c = g.crates[n];
+        assert!(c.landed(g.tick as f32));
+        // hindi makakatayo sa loob ng crate
+        stand(&mut g, a, c.pos + Vec3::new(0.2, 0.0, 0.1));
+        hold(&mut g, a, 0, 5);
+        let at = g.players[a].as_ref().unwrap().sim.pos;
+        assert!(c.push(at, 1.8).is_none_or(|v| v.length() < 0.02), "{}", at - c.pos);
+        g.loot.iter_mut().for_each(|l| *l = None);
+        g.message(1, ClientMsg::Open(n as u8));
+        g.message(1, ClientMsg::Open(n as u8));
+        let got: Vec<Item> = g.loot.iter().flatten().map(|l| l.item).collect();
+        assert!(got.iter().any(|i| matches!(i, Item::Gun(WeaponId::Rpg | WeaponId::Mortar))) && got.contains(&Item::Vest(3)), "{got:?}");
+        assert!(got.iter().filter(|i| **i == Item::Helmet(3)).count() == 1);
     }
     #[test]
     fn balisong_replaces_the_bolo_only_when_asked() {

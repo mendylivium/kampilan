@@ -244,7 +244,7 @@ pub fn animate(
             c.step += speed * dt;
             if c.step > 2.1 {
                 c.step = 0.0;
-                if speed > RUN * 0.6 && far < 45.0 {
+                if speed > RUN * 0.6 && far < 45.0 && Some(c.id) != s.id {
                     sfx.step(Some(v.pos), if v.flags & F_SPRINT != 0 { 0.8 } else { 0.6 }, w.surface_under(v.pos));
                 }
             }
@@ -276,6 +276,26 @@ pub fn animate(
     }
 }
 
+/// 3rd person: sipa ng sariling baril, dulo nito, at itago kapag nasa unang-taong view na ang camera.
+pub fn own(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, mut feel: ResMut<Feel>, mut q: Query<(&mut Soldier, &mut Visibility)>) {
+    let fired = msgs.read().filter(|m| matches!(m, GameMsg::Sim(SimEvent::Fire { pellet: 0, .. }))).count() > 0;
+    let Some(s) = session else { return };
+    let on_foot = s.me.is_some_and(|m| matches!(m.mode, Mode::Walk) || m.mode == Mode::Ride && m.car.is_none());
+    for (mut c, mut v) in q.iter_mut().filter(|c| Some(c.0.id) == s.id) {
+        if !on_foot {
+            continue;
+        }
+        if feel.back < 0.35 || feel.tight {
+            v.set_if_neq(Visibility::Hidden);
+            continue;
+        }
+        if fired {
+            c.kick = 1.0;
+        }
+        feel.muzzle_world = c.muzzle;
+    }
+}
+
 /// Anino sa paa para nakadikit sa lupa ang itsura sa Low.
 pub fn blobs(mut commands: Commands, q: Query<Entity, Added<Soldier>>, set: Res<crate::settings::Settings>, lib: Res<Library>, mut meshes: ResMut<Assets<Mesh>>, mut mesh: Local<Option<Handle<Mesh>>>) {
     if set.quality != crate::settings::Quality::Low {
@@ -288,7 +308,7 @@ pub fn blobs(mut commands: Commands, q: Query<Entity, Added<Soldier>>, set: Res<
 }
 
 /// Putok, tama at pagsabog mula sa server.
-pub fn events(mut commands: Commands, snd: Res<crate::fx::Sounds>, mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, mut fx: Fx, mut sfx: Sfx, mut feel: ResMut<Feel>, mut q: Query<&mut Soldier>, cam: Query<&GlobalTransform, With<MainCam>>) {
+pub fn events(mut balas: ResMut<crate::lipad::Balas>, mut commands: Commands, snd: Res<crate::fx::Sounds>, mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, mut fx: Fx, mut sfx: Sfx, mut feel: ResMut<Feel>, mut q: Query<&mut Soldier>, cam: Query<&GlobalTransform, With<MainCam>>) {
     let Some(s) = session else {
         msgs.clear();
         return;
@@ -296,8 +316,7 @@ pub fn events(mut commands: Commands, snd: Res<crate::fx::Sounds>, mut msgs: Mes
     for m in msgs.read() {
         let GameMsg::Net(m) = m else { continue };
         match m {
-            ServerMsg::Shot { id, weapon, origin, end, flesh } => {
-                let dir = (*end - *origin).normalize_or(Vec3::Z);
+            ServerMsg::Shot { id, weapon, origin, dir, flesh } => {
                 let mut from = *origin;
                 if let Some(mut c) = q.iter_mut().find(|c| c.id == *id) {
                     c.kick = 1.0;
@@ -305,27 +324,27 @@ pub fn events(mut commands: Commands, snd: Res<crate::fx::Sounds>, mut msgs: Mes
                 }
                 if weapon.melee() {
                     sfx.play("swing", 0.7, Some(*origin));
-                } else {
-                    sfx.shot(*weapon, *origin);
-                    fx.flash_world(from, dir);
-                    fx.tracer(from, *end);
-                }
-                let near = cam.single().is_ok_and(|c| c.translation().distance(*end) < 120.0);
-                if !near {
+                    if *flesh {
+                        fx.blood(*origin + *dir * 1.4, *dir);
+                    }
                     continue;
                 }
-                if *flesh {
-                    fx.blood(*end, dir);
-                } else if let Some(h) = s.world.raycast(*origin, dir, weapon.stats().range, true) {
-                    fx.impact(*end, h.normal, h.surface);
-                    sfx.impact(*end, h.surface);
+                sfx.shot(*weapon, *origin);
+                if *weapon == WeaponId::Mortar {
+                    from = *origin;
                 }
+                fx.flash_world(from, *dir);
+                if *weapon == WeaponId::Rpg {
+                    fx.backblast(from - *dir * 1.25, -*dir);
+                }
+                let car = s.remotes.get(id).and_then(|r| r.now).and_then(|v| v.seat).map(|x| x.car);
+                balas.fire(*id, *weapon, *origin, *dir, from, car, false);
             }
-            ServerMsg::Boom { pos } => {
-                fx.boom(*pos);
-                sfx.far("boom", 1.4, *pos, 60.0);
+            ServerMsg::Boom { pos, size } => {
+                fx.boom(*pos, *size);
+                sfx.far("boom", 1.4 * size.sqrt(), *pos, 60.0 * size);
                 let d = cam.single().map_or(99.0, |c| c.translation().distance(*pos));
-                feel.shake = feel.shake.max((1.4 - d / 14.0).clamp(0.0, 1.0));
+                feel.shake = feel.shake.max((1.4 - d / (14.0 * size)).clamp(0.0, 1.0));
             }
             ServerMsg::Smoke { pos } => {
                 fx.smoke_cloud(*pos);
@@ -358,7 +377,9 @@ pub struct Drop(pub u16);
 fn loot_model(i: Item) -> (String, Quat, f32) {
     let flat = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
     match i {
-        Item::Gun(w) => (format!("{}_lo", w.stats().file), if w.class() == 4 { Quat::IDENTITY } else { flat }, if w.class() == 4 { 0.05 } else { 0.035 }),
+        Item::Gun(w) => (format!("{}_lo", w.stats().file), if w.class() == 4 { Quat::IDENTITY } else { flat }, if w.class() == 4 { 0.05 } else if w.stats().blast.is_some() { 0.055 } else { 0.035 }),
+        Item::Ammo(Ammo::Rocket) => ("rocket".into(), Quat::from_rotation_z(0.5), 0.045),
+        Item::Ammo(Ammo::A81) => ("bala81".into(), Quat::from_rotation_z(0.3), 0.042),
         Item::Ammo(a) => (format!("l_ammo{}", a as u8), Quat::IDENTITY, 0.0),
         Item::Vest(l) => (format!("vest{l}_m"), Quat::from_rotation_x(-1.45), 0.17),
         Item::Helmet(l) => (format!("helmet{l}_m"), Quat::from_rotation_x(0.12), -0.055),

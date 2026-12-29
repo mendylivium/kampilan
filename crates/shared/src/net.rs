@@ -29,8 +29,54 @@ impl Sky {
 /// Layo (m) kung hanggang saan naririnig ang boses.
 pub const VOICE_R: f32 = 45.0;
 
+/// Patakaran ng isang room, pinipili ng gumawa.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Rules {
+    pub name: String,
+    /// Makakapasok lang ang may code, at hindi lumalabas sa listahan.
+    pub private: bool,
+    /// Ilan bawat squad (1-4).
+    pub squad: u8,
+    /// Pinakamaraming tao.
+    pub max: u8,
+    /// Punuin ng bots hanggang ganito karami (0 = walang bots).
+    pub bots: u8,
+    /// Husay ng bots, 0-100.
+    pub skill: u8,
+    pub sky: Option<Sky>,
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub enum RoomReq {
+    List,
+    /// `who` = pangalan ng player.
+    Create { who: String, rules: Rules },
+    Join { who: String, id: u32 },
+    /// Pumasok sa room gamit ang code.
+    Code { who: String, code: String },
+    /// Bumalik sa listahan ng rooms.
+    Leave,
+    /// Host lang: simulan na ang laban.
+    Start,
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct RoomInfo {
+    pub id: u32,
+    pub name: String,
+    pub host: String,
+    pub players: u8,
+    pub max: u8,
+    pub bots: u8,
+    pub squad: u8,
+    pub phase: Phase,
+    /// Buhay pa sa kasalukuyang laban.
+    pub alive: u8,
+}
+/// `Match::seconds` kapag host ang magsisimula.
+pub const WAIT_HOST: u16 = u16::MAX;
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub enum ClientMsg {
+    Room(RoomReq),
     /// Unreliable: huling ilang input, para hindi mawala kapag may nalaglag na packet.
     Inputs(Vec<Input>),
     Hello { name: String, look: u8, auto: bool },
@@ -43,6 +89,8 @@ pub enum ClientMsg {
     Shift(u8),
     /// Isang piraso ng boses (Opus, 20 ms bawat isa).
     Voice { seq: u16, data: Vec<u8> },
+    /// Buksan ang supply crate.
+    Open(u8),
     /// Iwan sa lupa ang nasa slot.
     Drop(u8),
     Chat(String),
@@ -192,13 +240,21 @@ pub enum Cause {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub enum ServerMsg {
+    /// Server na maraming room: pumili o gumawa muna bago makapaglaro.
+    Rooms { server: String, list: Vec<RoomInfo>, online: u16 },
+    /// Nasa room na ito ka na. May code lang kung private. Ipinapadala ulit kapag nagpalit ng host.
+    InRoom { name: String, code: Option<String>, host: bool },
+    /// Hindi natuloy ang hiningi.
+    Denied(String),
     Snapshot(Snapshot),
     Welcome { id: PlayerId, server: String },
     Roster(Vec<PlayerInfo>),
     Left(PlayerId),
     Match { phase: Phase, alive: u8, squads: u8, seconds: u16 },
-    /// Eroplano: simula, direksyon at tick nang pumasok.
-    Plane { from: Vec3, dir: Vec3, tick: u32 },
+    /// Eroplano: simula, direksyon at tick nang pumasok. `cargo` = may dalang supply crate, walang sakay.
+    Plane { from: Vec3, dir: Vec3, tick: u32, cargo: bool },
+    /// Bago o binagong supply crate.
+    Crate { id: u8, k: Krate },
     Zone(Zone),
     /// Mga gamit sa paligid: idagdag at alisin.
     Loot { add: Vec<Loot>, del: Vec<u16> },
@@ -209,8 +265,10 @@ pub enum ServerMsg {
     Hit { part: Part, killed: bool, damage: u8 },
     /// Para sa tinamaan: direksyon ng pinanggalingan.
     Hurt { from: Option<Vec3>, damage: u8 },
-    Shot { id: PlayerId, weapon: WeaponId, origin: Vec3, end: Vec3, flesh: bool },
-    Boom { pos: Vec3 },
+    /// Putok ng iba. Ang client ang nagpapalipad ng bala sa screen; `flesh` ay para sa patalim lang.
+    Shot { id: PlayerId, weapon: WeaponId, origin: Vec3, dir: Vec3, flesh: bool },
+    /// `size`: 1 = granada.
+    Boom { pos: Vec3, size: f32 },
     Smoke { pos: Vec3 },
     Horn { car: u8 },
     /// Bomba ng makina ng jeep.

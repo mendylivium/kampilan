@@ -26,7 +26,7 @@ const LEVEL: [Color; 4] = [DIM, PAPER, GREEN, GOLD];
 pub struct HudRoot;
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum T {
-    Hp, Ammo, Reserve, Weapon, Alive, Kills, Zone, Center, Sub, Net, Hint, Say, Heals, Vest, Helmet, Pick, PickSub, Air, Act, Watch, Got, Voice, Slot(u8),
+    Hp, Ammo, Reserve, Weapon, Alive, Kills, Zone, Center, Sub, Net, Hint, Say, Heals, Vest, Helmet, Pick, PickSub, Air, Act, Watch, Got, Voice, Layo, Mortar, Slot(u8),
 }
 #[derive(Component)]
 pub struct HpBar;
@@ -74,7 +74,7 @@ fn loud(w: WeaponId) -> f32 {
     match w {
         WeaponId::P12 | WeaponId::S38 => 170.0,
         WeaponId::Sm9 => 190.0,
-        WeaponId::Lr7 | WeaponId::K30 | WeaponId::Dm14 => 480.0,
+        WeaponId::Lr7 | WeaponId::K30 | WeaponId::Dm14 | WeaponId::Rpg | WeaponId::Mortar => 480.0,
         _ => 330.0,
     }
 }
@@ -83,15 +83,34 @@ pub struct NearMark(usize);
 #[derive(Component)]
 pub struct PingTick(usize);
 
-/// Bagay na iginuguhit sa mapa; `big` = sa malaking mapa.
+/// Guhit sa scope: kung saan itututok para sa ganitong layo (m).
+#[derive(Component)]
+pub struct Mil(f32);
+#[derive(Component)]
+pub struct MortarUi;
+#[derive(Component)]
+pub struct MortarImage;
+/// Laki ng mapa ng mortar, at metro mula gitna hanggang gilid nito.
+const TUTOK: f32 = 330.0;
+const TUTOK_R: f32 = 150.0;
+const CRATES: usize = 6;
+
+/// Aling mapa: maliit, malaki, o ang sa mortar.
+#[derive(Clone, Copy, PartialEq)]
+enum Map {
+    Mini,
+    Big,
+    Mortar,
+}
+/// Bagay na iginuguhit sa mapa.
 #[derive(Component, Clone, Copy)]
 pub struct Pin {
-    big: bool,
+    on: Map,
     what: What,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum What {
-    Me, Mate(u8), Now, Next, Plane, Path, Ping(u8), Down(u8),
+    Me, Mate(u8), Now, Next, Plane, Path, Ping(u8), Down(u8), Crate(u8), Target,
 }
 
 #[derive(Resource, Default)]
@@ -122,27 +141,39 @@ const MINI: f32 = 204.0;
 /// Metro mula gitna hanggang gilid ng maliit na mapa.
 const MINI_R: f32 = 170.0;
 
-fn pins(p: &mut ChildSpawnerCommands, big: bool) {
+fn pins(p: &mut ChildSpawnerCommands, on: Map) {
     let ring = |c: Color, w: f32| (Node { border: UiRect::all(px(w)), border_radius: BorderRadius::MAX, ..abs() }, BorderColor::all(c), Visibility::Hidden);
-    p.spawn((Pin { big, what: What::Now }, ring(BLUE.with_alpha(0.95), 2.0)));
-    p.spawn((Pin { big, what: What::Next }, ring(PAPER, 1.5)));
-    p.spawn((Pin { big, what: What::Path }, Node { height: px(2), ..abs() }, BackgroundColor(GOLD.with_alpha(0.8)), UiTransform::IDENTITY, Visibility::Hidden));
-    p.spawn((Pin { big, what: What::Plane }, Node { width: px(10), height: px(10), border_radius: BorderRadius::all(px(2)), ..abs() }, BackgroundColor(GOLD), UiTransform::from_rotation(Rot2::radians(0.785)), Visibility::Hidden));
+    p.spawn((Pin { on, what: What::Now }, ring(BLUE.with_alpha(0.95), 2.0)));
+    p.spawn((Pin { on, what: What::Next }, ring(PAPER, 1.5)));
+    p.spawn((Pin { on, what: What::Path }, Node { height: px(2), ..abs() }, BackgroundColor(GOLD.with_alpha(0.8)), UiTransform::IDENTITY, Visibility::Hidden));
+    p.spawn((Pin { on, what: What::Plane }, Node { width: px(10), height: px(10), border_radius: BorderRadius::all(px(2)), ..abs() }, BackgroundColor(GOLD), UiTransform::from_rotation(Rot2::radians(0.785)), Visibility::Hidden));
     for k in 0..4 {
-        p.spawn((Pin { big, what: What::Mate(k) }, Node { width: px(9), height: px(9), border_radius: BorderRadius::all(px(5)), border: UiRect::all(px(1)), ..abs() }, BackgroundColor(GREEN), BorderColor::all(Color::BLACK), Visibility::Hidden));
+        p.spawn((Pin { on, what: What::Mate(k) }, Node { width: px(9), height: px(9), border_radius: BorderRadius::all(px(5)), border: UiRect::all(px(1)), ..abs() }, BackgroundColor(GREEN), BorderColor::all(Color::BLACK), Visibility::Hidden));
+    }
+    for k in 0..CRATES as u8 {
+        // supply crate: gintong kahon na may ekis na strap
+        p.spawn((Pin { on, what: What::Crate(k) }, Node { width: px(13), height: px(13), border: UiRect::all(px(1.5)), border_radius: BorderRadius::all(px(2)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..abs() }, BackgroundColor(GOLD), BorderColor::all(Color::BLACK), Visibility::Hidden)).with_children(|p| {
+            p.spawn((Node { left: px(4), top: px(0), width: px(2), height: px(10), ..abs() }, BackgroundColor(RED)));
+            p.spawn((Node { left: px(0), top: px(4), width: px(10), height: px(2), ..abs() }, BackgroundColor(RED)));
+        });
+    }
+    if on == Map::Mortar {
+        p.spawn((Pin { on, what: What::Target }, Node { border: UiRect::all(px(2)), border_radius: BorderRadius::MAX, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..abs() }, BorderColor::all(RED), BackgroundColor(RED.with_alpha(0.22)), Visibility::Hidden)).with_children(|p| {
+            p.spawn((Node { width: px(4), height: px(4), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(PAPER)));
+        });
     }
     for k in 0..FALLEN as u8 {
         // ekis kung saan may natumba
-        p.spawn((Pin { big, what: What::Down(k) }, Node { width: px(0), height: px(0), ..abs() }, Visibility::Hidden)).with_children(|p| {
+        p.spawn((Pin { on, what: What::Down(k) }, Node { width: px(0), height: px(0), ..abs() }, Visibility::Hidden)).with_children(|p| {
             for r in [0.785f32, -0.785] {
                 p.spawn((Node { left: px(-6), top: px(-1), width: px(12), height: px(2.5), ..abs() }, BackgroundColor(RED), UiTransform::from_rotation(Rot2::radians(r))));
             }
         });
     }
     for k in 0..PINGS as u8 {
-        p.spawn((Pin { big, what: What::Ping(k) }, Node { width: px(10), height: px(10), border_radius: BorderRadius::all(px(6)), border: UiRect::all(px(1.5)), ..abs() }, BackgroundColor(RED), BorderColor::all(Color::BLACK), Visibility::Hidden));
+        p.spawn((Pin { on, what: What::Ping(k) }, Node { width: px(10), height: px(10), border_radius: BorderRadius::all(px(6)), border: UiRect::all(px(1.5)), ..abs() }, BackgroundColor(RED), BorderColor::all(Color::BLACK), Visibility::Hidden));
     }
-    p.spawn((Pin { big, what: What::Me }, Node { width: px(12), height: px(12), ..abs() }, UiTransform::IDENTITY, Visibility::Hidden)).with_children(|p| {
+    p.spawn((Pin { on, what: What::Me }, Node { width: px(12), height: px(12), ..abs() }, UiTransform::IDENTITY, Visibility::Hidden)).with_children(|p| {
         p.spawn((Node { left: px(1), top: px(1), width: px(10), height: px(10), border_radius: BorderRadius::all(px(5)), border: UiRect::all(px(1)), ..abs() }, BackgroundColor(GOLD), BorderColor::all(Color::BLACK)));
         p.spawn((Node { top: px(-7), left: px(4.5), width: px(3), height: px(9), ..abs() }, BackgroundColor(GOLD)));
     });
@@ -159,8 +190,12 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
                 p.spawn((Node { left: percent(-30), top: percent(-30), width: percent(160), height: percent(160), border: UiRect::all(percent(31)), border_radius: BorderRadius::all(percent(50)), ..abs() }, BorderColor::all(Color::BLACK)));
                 p.spawn((Node { left: percent(50), top: px(0), width: px(1.5), height: percent(100), ..abs() }, black));
                 p.spawn((Node { top: percent(50), left: px(0), height: px(1.5), width: percent(100), ..abs() }, black));
-                for k in 1..4 {
-                    p.spawn((Node { top: percent(50.0 + 5.0 * k as f32), left: percent(48.5), height: px(1.5), width: percent(3), ..abs() }, black));
+                // bawat guhit ay layo: doon ilagay ang ulo ng kalaban na ganoon kalayo
+                for (k, d) in [200.0f32, 300.0, 400.0, 500.0].into_iter().enumerate() {
+                    p.spawn((Mil(d), Node { top: percent(50), left: percent(48.5), height: px(1.5), width: percent(3), ..abs() }, black)).with_children(|p| {
+                        let side = if k % 2 == 0 { Node { left: percent(112), top: px(-7), ..abs() } } else { Node { right: percent(112), top: px(-7), ..abs() } };
+                        p.spawn((side, Text::new(format!("{d:.0}")), lib.text(11.0), TextColor(Color::BLACK)));
+                    });
                 }
             });
             p.spawn((Node { flex_grow: 1.0, height: percent(100), ..default() }, black));
@@ -189,6 +224,16 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
                 p.spawn((Node { left: px(-5), top: px(-206), width: px(10), height: px(10), ..abs() }, BackgroundColor(GOLD), UiTransform::from_rotation(Rot2::radians(0.785))));
             });
         }
+        // layo ng tinututukan
+        root.spawn((Node { left: percent(52.2), top: percent(46.2), ..abs() },)).with_children(|p| label(p, &lib, T::Layo, 14.0, PAPER, false));
+        // mapa ng mortar: gitna = babagsakan
+        root.spawn((MortarUi, Node { left: percent(53), top: percent(11), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(6), ..abs() }, Visibility::Hidden)).with_children(|p| {
+            p.spawn((Node { width: px(TUTOK), height: px(TUTOK), overflow: Overflow::clip(), border: UiRect::all(px(2)), border_radius: BorderRadius::all(px(4)), ..default() }, BorderColor::all(PAPER.with_alpha(0.55)), BackgroundColor(Color::srgb(0.06, 0.16, 0.22)))).with_children(|p| {
+                p.spawn((MortarImage, Node { width: px(MAP / TUTOK_R * TUTOK / 2.0), height: px(MAP / TUTOK_R * TUTOK / 2.0), ..abs() }, ImageNode::new(lib.map.clone())));
+                pins(p, Map::Mortar);
+            });
+            p.spawn((Node { padding: UiRect::axes(px(12), px(5)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(INK))).with_children(|p| label(p, &lib, T::Mortar, 15.0, PAPER, false));
+        });
         // pangalan ng kakampi
         for k in 0..MAX_PLAYERS {
             root.spawn((Tag(k), Text::new(""), lib.text(13.0), TextColor(GREEN), TextShadow { offset: Vec2::ONE, color: Color::BLACK }, abs(), Visibility::Hidden));
@@ -196,7 +241,7 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
         // maliit na mapa
         root.spawn((Node { left: px(18), top: px(18), width: px(MINI), height: px(MINI), overflow: Overflow::clip(), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..abs() }, BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.25)), BackgroundColor(Color::srgb(0.14, 0.36, 0.49)))).with_children(|p| {
             p.spawn((MiniImage, Node { width: px(MAP / MINI_R * MINI / 2.0), height: px(MAP / MINI_R * MINI / 2.0), ..abs() }, ImageNode::new(lib.map.clone())));
-            pins(p, false);
+            pins(p, Map::Mini);
         });
         root.spawn(Node { left: px(18), top: px(MINI + 26.0), flex_direction: FlexDirection::Column, row_gap: px(3), ..abs() }).with_children(|p| {
             label(p, &lib, T::Zone, 15.0, PAPER, false);
@@ -306,12 +351,47 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
                         p.spawn((Text::new(n.to_uppercase()), lib.title(16.0), TextColor(PAPER), TextShadow { offset: Vec2::ONE, color: Color::BLACK }));
                     });
                 }
-                pins(p, true);
+                pins(p, Map::Big);
             });
         });
         root.spawn((ResultUi, Node { width: percent(100), top: percent(17), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(6), ..abs() }, Visibility::Hidden));
         root.spawn((Board, Node { width: percent(100), top: px(80), justify_content: JustifyContent::Center, column_gap: px(12), ..abs() }, Visibility::Hidden));
     });
+}
+
+impl HudState {
+    /// Ituro sa paligid ng crosshair kung saan galing.
+    fn close(&mut self, at: Vec3, k: f32) {
+        let i = (0..4).find(|i| self.near[*i].0 > 0.0 && self.near[*i].1.distance(at) < 4.0).unwrap_or_else(|| (0..4).min_by(|a, b| self.near[*a].0.total_cmp(&self.near[*b].0)).unwrap());
+        self.near[i] = (self.near[i].0.max(k), at);
+    }
+}
+/// Dumaan nang malapit ang bala.
+pub fn whizzes(mut m: MessageReader<crate::lipad::Whiz>, mut h: ResMut<HudState>) {
+    for w in m.read() {
+        h.close(w.from, 1.0);
+    }
+}
+/// Mga guhit ng layo sa scope: galing sa mismong lipad ng bala ng hawak na baril.
+pub fn mils(session: Option<Res<Session>>, cam: Query<&Projection, With<MainCam>>, mut q: Query<(&Mil, &mut Node, &mut Visibility)>, tutok: Res<crate::lipad::Tutok>, mut ui: Query<&mut Visibility, (With<MortarUi>, Without<Mil>)>, mut img: Query<&mut Node, (With<MortarImage>, Without<Mil>)>) {
+    if let Ok(mut v) = ui.single_mut() {
+        v.set_if_neq(if tutok.0.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    }
+    if let (Some((at, ..)), Ok(mut n)) = (tutok.0, img.single_mut()) {
+        let k = TUTOK / 2.0 / TUTOK_R;
+        (n.left, n.top) = (px(TUTOK / 2.0 - (at.x + MAP / 2.0) * k), px(TUTOK / 2.0 - (at.z + MAP / 2.0) * k));
+    }
+    let Some(w) = session.and_then(|s| s.me).filter(|m| m.weapon().stats().scope && m.aim > 0.5).map(|m| m.weapon()) else { return };
+    let fov = cam.single().ok().and_then(|p| if let Projection::Perspective(p) = p { Some(p.fov) } else { None }).unwrap_or(0.9);
+    let mut last = 50.0;
+    for (m, mut n, mut v) in &mut q {
+        let y = 50.0 + (w.hold(m.0) - w.zeroed()).tan() / (fov / 2.0).tan() * 50.0;
+        // huwag magpatong-patong, at huwag lumampas sa salamin
+        let ok = y - last > 0.9 && y < 88.0;
+        if ok { last = y }
+        n.top = percent(y);
+        v.set_if_neq(if ok { Visibility::Inherited } else { Visibility::Hidden });
+    }
 }
 
 pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, lib: Res<Library>, mut h: ResMut<HudState>, feed: Query<Entity, With<Feed>>, log: Query<Entity, With<ChatLog>>, mut sfx: crate::fx::Sfx, mut was: Local<Option<Phase>>) {
@@ -369,7 +449,7 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
                 h.got.truncate(4);
             }
             // putok ng kalaban: ipakita agad sa mapa, compass at paligid ng crosshair kahit hindi ka tinatamaan
-            ServerMsg::Shot { id, weapon, origin, end, .. } if !weapon.melee() && Some(*id) != s.id && !s.mate(*id) => {
+            ServerMsg::Shot { id, weapon, origin, .. } if !weapon.melee() && Some(*id) != s.id && !s.mate(*id) => {
                 let me = s.me.map_or(*origin, |m| m.pos + Vec3::Y * 1.2);
                 let d = me.distance(*origin);
                 if d < loud(*weapon) {
@@ -384,16 +464,19 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
                         }
                     }
                 }
-                // gaano kalapit dumaan ang bala
-                let v = *end - *origin;
-                let k = ((me - *origin).dot(v) / v.length_squared().max(1e-3)).clamp(0.0, 1.0);
-                let miss = me.distance(*origin + v * k);
-                if s.me.is_some() && (miss < 5.0 && k > 0.02 || d < 70.0) {
-                    let i = (0..4).find(|i| h.near[*i].0 > 0.0 && h.near[*i].1.distance(*origin) < 4.0).unwrap_or_else(|| (0..4).min_by(|a, b| h.near[*a].0.total_cmp(&h.near[*b].0)).unwrap());
-                    h.near[i] = (if miss < 5.0 { 1.0 } else { 0.7 }, *origin);
+                // putukan sa malapit: arko kahit malayo sa atin ang tama. Ang dumadaang bala ay hawak ng `whizzes`
+                if s.me.is_some() && d < 70.0 {
+                    h.close(*origin, 0.7);
                 }
             }
-            ServerMsg::Boom { pos } if s.me.is_none_or(|m| m.pos.distance(*pos) < 380.0) => {
+            ServerMsg::Plane { cargo: true, .. } => {
+                sfx.play("start", 0.4, None);
+                h.center = (6.0, "PARATING ANG SUPPLY CRATE".into(), "Hintayin ang pulang parachute".into());
+            }
+            ServerMsg::Crate { k, .. } if k.air && !k.open && !k.landed(s.now()) => {
+                h.center = (6.0, "BUMABAGSAK ANG SUPPLY CRATE".into(), "Sundan ang gintong kahon sa mapa (M)".into());
+            }
+            ServerMsg::Boom { pos, .. } if s.me.is_none_or(|m| m.pos.distance(*pos) < 380.0) => {
                 if h.shots.len() >= PINGS {
                     h.shots.remove(0);
                 }
@@ -469,13 +552,14 @@ fn clock(s: f32) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
-pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<Wish>, isla: Res<Isla>, time: Res<Time>, typing: Res<Typing>, mut q: Query<(&T, &mut Text, &mut TextColor)>, mut bar: Query<(&mut Node, &mut BackgroundColor), (With<HpBar>, Without<ActBar>)>, mut act: Query<&mut Node, With<ActBar>>, talk: Res<crate::voice::Talk>, mut only: Query<(&Only, &mut Visibility, Option<&mut BorderColor>)>, mut fps: Local<f32>) {
+pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<Wish>, isla: Res<Isla>, tutok: Res<crate::lipad::Tutok>, time: Res<Time>, typing: Res<Typing>, mut q: Query<(&T, &mut Text, &mut TextColor)>, mut bar: Query<(&mut Node, &mut BackgroundColor), (With<HpBar>, Without<ActBar>)>, mut act: Query<&mut Node, With<ActBar>>, talk: Res<crate::voice::Talk>, mut only: Query<(&Only, &mut Visibility, Option<&mut BorderColor>)>, mut fps: Local<f32>) {
     let Some(s) = session else { return };
     h.center.0 -= time.delta_secs();
     *fps += (1.0 / time.delta_secs().max(1e-4) - *fps) * 0.05;
     let me = s.me;
     let pick = looked_at(&s, &wish);
-    let car = pick.map_or_else(|| crate::cars::beside(&s, &wish), |_| None);
+    let crate_ = if pick.is_none() { crate::krate::beside(&s, &wish) } else { None };
+    let car = if pick.is_none() && crate_.is_none() { crate::cars::beside(&s, &wish) } else { None };
     for g in &mut h.got {
         g.0 -= time.delta_secs();
     }
@@ -496,7 +580,7 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
     for (o, mut v, border) in &mut only {
         let on = match o {
             Only::Alive => me.is_some_and(|m| m.mode == Mode::Walk || m.mode == Mode::Ride),
-            Only::Pick => pick.is_some() || car.is_some(),
+            Only::Pick => pick.is_some() || car.is_some() || crate_.is_some(),
             Only::Act => busy.is_some(),
             Only::Air => me.is_some_and(|m| m.mode != Mode::Walk),
             Only::Watch => me.is_none() && s.id.is_some(),
@@ -540,7 +624,14 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
             }),
             T::Heals => me.map_or(String::new(), |m| if m.heals == [0, 0] { String::new() } else { format!("[6] Bandage {}   [7] First Aid {}", m.heals[0], m.heals[1]) }),
             T::Zone => match s.phase {
-                Phase::Lobby => format!("Aalis ang eroplano sa {}", clock(s.left as f32)),
+                Phase::Lobby => {
+                    let when = if s.left == WAIT_HOST { if s.room.as_ref().is_some_and(|r| r.host) { "P  Simulan ang laban".into() } else { "Hinihintay ang host".to_string() } } else { format!("Aalis ang eroplano sa {}", clock(s.left as f32)) };
+                    let people = s.roster.values().filter(|p| !p.bot).count();
+                    match &s.room {
+                        Some(r) => format!("{when}\n{}   {people} tao{}{}", r.name, r.code.as_ref().map_or(String::new(), |c| format!("\nCODE  {c}")), if r.host && s.left != WAIT_HOST && s.left > 6 { "\nP  Simulan na agad" } else { "" }),
+                        None => when,
+                    }
+                }
                 Phase::Ended(_) => format!("Bagong laban sa {}", clock(s.left as f32)),
                 _ if s.zone.stage == 0 => String::new(),
                 _ => {
@@ -553,6 +644,20 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
             },
             T::Center => if h.center.0 > 0.0 { h.center.1.clone() } else { String::new() },
             T::Sub => if h.center.0 > 0.0 { h.center.2.clone() } else { String::new() },
+            T::Pick if crate_.is_some() => "Buksan ang supply crate".into(),
+            T::PickSub if crate_.is_some() => if crate_.is_some_and(|c| c.1) { "Hulog ng eroplano: RPG o mortar, at Lv.3 na gamit".into() } else { "Baril, bala at panangga".into() },
+            T::Layo => {
+                let look = me.filter(|m| m.aim > 0.8 && (m.weapon().stats().scope || m.weapon() == WeaponId::Rpg));
+                look.and_then(|m| s.world.raycast(m.eye(), look_dir(wish.yaw + m.punch[1], wish.pitch + m.punch[0]), 900.0, true)).map_or(String::new(), |h| format!("{:.0} m", h.t))
+            }
+            T::Mortar => match (tutok.0, me) {
+                (Some((_, secs, far)), Some(m)) => {
+                    let ready = m.reload == 0.0 && m.mag[m.slot.min(2) as usize] > 0;
+                    color = Some(if ready { PAPER } else { RED });
+                    format!("Layo {far:.0} m   lipad {secs:.1} s   {}", if ready { "CLICK: putok" } else if m.reload > 0.0 { "Ikinakarga..." } else { "Walang bala" })
+                }
+                _ => String::new(),
+            },
             T::Pick => match (pick, car) {
                 (Some(l), _) if me.is_some_and(|m| swaps(&m, l.item)) => format!("Palitan ng {}", l.item.name()),
                 (Some(l), _) => l.item.name(),
@@ -650,7 +755,7 @@ let base = format!("{:.0} km/h      Kondisyon {hp}%", c.map_or(0.0, |c| c.now.sp
 
 #[allow(clippy::type_complexity)]
 pub fn marks(
-    session: Option<Res<Session>>, wish: Res<Wish>, time: Res<Time>, mut h: ResMut<HudState>, win: Query<&Window>, scale: Res<UiScale>, cam: Query<&Projection, With<MainCam>>,
+    session: Option<Res<Session>>, wish: Res<Wish>, feel: Res<crate::view::Feel>, time: Res<Time>, mut h: ResMut<HudState>, win: Query<&Window>, scale: Res<UiScale>, cam: Query<&Projection, With<MainCam>>,
     mut cross: Query<(&Cross, &mut Node, &mut Visibility)>,
     mut vis: ParamSet<(
         Query<&mut Visibility, (With<Dot>, Without<Cross>)>, Query<&mut Visibility, (With<ScopeUi>, Without<Cross>)>,
@@ -671,7 +776,7 @@ pub fn marks(
     let height = win.single().map_or(720.0, |w| w.height()) / scale.0;
     let gap = me.map_or(0.0, |m| m.spread_deg().to_radians().tan() / (fov / 2.0).tan() * height / 2.0).clamp(3.0, 90.0);
     let walk = me.is_some_and(|m| m.mode == Mode::Walk && !m.swimming() && m.vault.is_none() || m.mode == Mode::Ride && m.car.is_none());
-    let show = walk && gun.is_some_and(|g| (!g.stats().scope || g == WeaponId::Dm14) && !g.melee()) && aim < 0.5;
+    let show = walk && gun.is_some_and(|g| (!g.stats().scope || g == WeaponId::Dm14) && !g.melee() && g != WeaponId::Mortar) && (aim < 0.5 || feel.back > 0.5);
     for (c, mut n, mut v) in &mut cross {
         v.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
         n.margin = match c.0 {
@@ -683,7 +788,7 @@ pub fn marks(
     }
     let on = |b: bool| if b { Visibility::Inherited } else { Visibility::Hidden };
     for mut v in &mut vis.p0() {
-        v.set_if_neq(on(aim > 0.7 && gun.is_some_and(|g| crate::rig::marks(g).optic) && me.is_some_and(|m| m.reload == 0.0)));
+        v.set_if_neq(on(feel.back < 0.5 && aim > 0.7 && gun.is_some_and(|g| crate::rig::marks(g).optic) && me.is_some_and(|m| m.reload == 0.0)));
     }
     for mut v in &mut vis.p1() {
         v.set_if_neq(on(aim > 0.85 && gun.is_some_and(|g| g.stats().scope)));
@@ -730,7 +835,7 @@ pub fn marks(
 
 /// Compass, maliit at malaking mapa, zone, eroplano at mga kakampi.
 pub fn maps(
-    session: Option<Res<Session>>, wish: Res<Wish>, keys: Res<ButtonInput<KeyCode>>, mut big: ResMut<BigMap>, mut h: ResMut<HudState>, time: Res<Time>, mut pings: Query<(&PingTick, &mut Node, &mut Visibility, &mut BackgroundColor), (Without<Tick>, Without<Pin>, Without<MiniImage>, Without<BigUi>)>, cam: Query<&GlobalTransform, With<MainCam>>, mut ticks: Query<(&Tick, &mut Node, &mut Visibility), (Without<MiniImage>, Without<Pin>)>,
+    session: Option<Res<Session>>, wish: Res<Wish>, tutok: Res<crate::lipad::Tutok>, keys: Res<ButtonInput<KeyCode>>, mut big: ResMut<BigMap>, mut h: ResMut<HudState>, time: Res<Time>, mut pings: Query<(&PingTick, &mut Node, &mut Visibility, &mut BackgroundColor), (Without<Tick>, Without<Pin>, Without<MiniImage>, Without<BigUi>)>, cam: Query<&GlobalTransform, With<MainCam>>, mut ticks: Query<(&Tick, &mut Node, &mut Visibility), (Without<MiniImage>, Without<Pin>)>,
     mut mini: Query<&mut Node, (With<MiniImage>, Without<Pin>)>, mut ui: Query<&mut Visibility, (With<BigUi>, Without<Tick>, Without<Pin>)>, mut pins: Query<(&Pin, &mut Node, &mut Visibility, Option<&mut UiTransform>, Option<&mut BackgroundColor>), Without<Tick>>,
 ) {
     let Some(s) = session else {
@@ -790,9 +895,18 @@ pub fn maps(
     let plane = s.plane_now();
     let mates: Vec<_> = s.roster.values().filter(|p| s.mate(p.id)).filter_map(|p| s.remotes.get(&p.id).and_then(|r| r.now)).filter(|v| v.flags & F_ALIVE != 0).collect();
     for (p, mut n, mut v, tf, bg) in &mut pins {
-        let active = p.big == big.0 || !p.big;
+        let (is_big, aim) = (p.on == Map::Big, tutok.0.map(|t| t.0));
+        let active = match p.on { Map::Mini => true, Map::Big => big.0, Map::Mortar => aim.is_some() };
+        // gitna at sukat ng mapang ito
+        let (mid, side, k, reach) = if p.on == Map::Mortar { (aim.unwrap_or(here), TUTOK, TUTOK / 2.0 / TUTOK_R, TUTOK_R) } else { (here, MINI, k, MINI_R) };
         // pwesto: metro papunta sa px (maliit) o porsiyento (malaki)
-        let at = |x: f32, z: f32| if p.big { (percent((x / MAP + 0.5) * 100.0), percent((z / MAP + 0.5) * 100.0)) } else { (px(MINI / 2.0 + (x - here.x) * k), px(MINI / 2.0 + (z - here.z) * k)) };
+        let at = |x: f32, z: f32| if is_big { (percent((x / MAP + 0.5) * 100.0), percent((z / MAP + 0.5) * 100.0)) } else { (px(side / 2.0 + (x - mid.x) * k), px(side / 2.0 + (z - mid.z) * k)) };
+        // lampas sa gilid ng maliit na mapa: idikit sa gilid
+        let clamp = |x: f32, z: f32| {
+            let (dx, dz) = (x - mid.x, z - mid.z);
+            let m = dx.abs().max(dz.abs()) / (reach * 0.95);
+            if is_big || m <= 1.0 { (x, z, false) } else { (mid.x + dx / m, mid.z + dz / m, true) }
+        };
         let mut show = active;
         let place = |n: &mut Node, x: f32, z: f32, half: f32| {
             (n.left, n.top) = at(x, z);
@@ -801,7 +915,8 @@ pub fn maps(
         match p.what {
             What::Me => {
                 show &= s.me.is_some() || watched.is_some();
-                place(&mut n, here.x, here.z, 6.0);
+                let (x, z, _) = clamp(here.x, here.z);
+                place(&mut n, x, z, 6.0);
                 if let Some(mut t) = tf {
                     t.rotation = Rot2::radians(-yaw);
                 }
@@ -812,15 +927,8 @@ pub fn maps(
             },
             What::Ping(i) => match h.shots.get(i as usize).copied() {
                 Some((left, a, _, boom)) => {
-                    let (mut x, mut z) = (a.x, a.z);
-                    let mut half = 5.0;
-                    // lampas sa maliit na mapa: nasa gilid nito, mas maliit
-                    let (dx, dz) = (x - here.x, z - here.z);
-                    let m = dx.abs().max(dz.abs()) / (MINI_R * 0.95);
-                    if !p.big && m > 1.0 {
-                        (x, z) = (here.x + dx / m, here.z + dz / m);
-                        half = 3.5;
-                    }
+                    let (x, z, edge) = clamp(a.x, a.z);
+                    let mut half = if edge { 3.5 } else { 5.0 };
                     // bagong putok: lumalaki saglit
                     half += (left - 0.86).max(0.0) * 18.0;
                     (n.width, n.height) = (px(half * 2.0), px(half * 2.0));
@@ -835,18 +943,35 @@ pub fn maps(
                 Some((_, a, _)) => place(&mut n, a.x, a.z, 0.0),
                 None => show = false,
             },
+            What::Crate(i) => {
+                // mga hulog lang ng eroplano na hindi pa nabubuksan; ang mga nakalapag na ay hahanapin mo
+                let mut l: Vec<_> = s.crates.iter().filter(|c| c.1.air && !c.1.open).collect();
+                l.sort_by_key(|c| std::cmp::Reverse(c.1.tick));
+                match l.get(i as usize) {
+                    Some((_, c)) => {
+                        let (x, z, _) = clamp(c.pos.x, c.pos.z);
+                        place(&mut n, x, z, 6.5);
+                    }
+                    None => show = false,
+                }
+            }
+            What::Target => {
+                let r = WeaponId::Mortar.stats().blast.map_or(8.0, |b| b.0) * k;
+                (n.width, n.height) = (px(r * 2.0), px(r * 2.0));
+                place(&mut n, mid.x, mid.z, r);
+            }
             What::Now | What::Next => {
                 let (c, r) = if p.what == What::Now { now } else { s.zone.to };
                 show &= s.zone.stage > 0 && r > 0.6;
                 (n.left, n.top) = at(c.x - r, c.y - r);
-                let w = if p.big { percent(r * 2.0 / MAP * 100.0) } else { px(r * 2.0 * k) };
+                let w = if is_big { percent(r * 2.0 / MAP * 100.0) } else { px(r * 2.0 * k) };
                 (n.width, n.height) = (w, w);
             }
             What::Plane => match plane {
                 Some((a, _)) => place(&mut n, a.x, a.z, 5.0),
                 None => show = false,
             },
-            What::Path => match plane.filter(|_| p.big) {
+            What::Path => match plane.filter(|_| is_big) {
                 Some((a, d)) => {
                     // mula sa eroplano hanggang gilid ng mapa
                     let len = MAP * 0.7;

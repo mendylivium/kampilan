@@ -12,6 +12,9 @@ use game_server::bot::{Bot, Scene, Seen};
 use game_server::nav::Nav;
 use shared::*;
 
+/// Nasa pagkuha ng larawan: huwag baguhin ang settings ng tunay na player.
+#[derive(Resource)]
+pub struct Still;
 #[derive(Resource)]
 pub struct Demo {
     pub dir: String,
@@ -47,7 +50,7 @@ pub fn drive(s: &mut Session, brain: &mut Brain, wish: &mut Wish) {
     wish.buttons = 0;
     let Some(me) = s.me.filter(|_| s.phase != net::Phase::Lobby) else { return };
     let seen: Vec<Seen> = s.remotes.iter().filter(|(id, _)| Some(**id) != s.id).filter_map(|(id, r)| r.now.map(|v| (*id, v))).filter(|(_, v)| v.flags & net::F_ALIVE != 0)
-        .map(|(id, v)| Seen { id, squad: s.roster.get(&id).map_or(id, |p| p.squad), pos: v.pos, chest: v.pos + Vec3::Y * 1.25, walk: v.flags & (net::F_FALL | net::F_CHUTE) == 0 }).collect();
+        .map(|(id, v)| Seen { vel: Vec3::ZERO, id, squad: s.roster.get(&id).map_or(id, |p| p.squad), pos: v.pos, chest: v.pos + Vec3::Y * 1.25, walk: v.flags & (net::F_FALL | net::F_CHUTE) == 0 }).collect();
     let scene = Scene { others: &seen, world: &w, smokes: &[], zone: s.zone, tick: s.now() };
     if rand::random::<f32>() < 0.06 {
         let loot: Vec<Loot> = s.loot.values().copied().collect();
@@ -168,8 +171,12 @@ pub struct Trip {
     i: usize,
     t: f32,
     hot: u32,
+    /// `--demo-armas`: scope, rocket at mortar sa halip na mga sasakyan.
+    pub armas: bool,
+    pub third: bool,
 }
 enum Do {
+    Give(WeaponId),
     Nothing,
     Board,
     Leave,
@@ -188,6 +195,21 @@ const TRIP: &[(&str, f32, u16, (f32, f32), Do)] = &[
     ("r5b_sabit", 1.0, 0, (0.45, -0.12), Do::Shift(8)),
     ("", 0.8, 0, (0.0, 0.0), Do::Leave),
     ("r6_dapa", 1.4, btn::PRONE, (1.0, -0.02), Do::Nothing),
+];
+const ARMAS: &[(&str, f32, u16, (f32, f32), Do)] = &[
+    ("", 1.6, 0, (1.9, -0.02), Do::Give(WeaponId::Lr7)),
+    ("s1_scope", 1.0, btn::AIM, (1.9, 0.0), Do::Nothing),
+    ("s2_bala", 0.05, btn::AIM | btn::FIRE, (1.9, 0.0), Do::Nothing),
+    ("", 1.6, 0, (1.9, 0.0), Do::Give(WeaponId::Rk7)),
+    ("s3_recoil", 0.7, btn::FIRE, (1.9, 0.02), Do::Nothing),
+    ("", 1.6, 0, (1.9, 0.03), Do::Give(WeaponId::Rpg)),
+    ("s4_rpg", 0.9, 0, (1.9, 0.03), Do::Nothing),
+    ("s5_rpg_tutok", 1.0, btn::AIM, (1.9, 0.03), Do::Nothing),
+    ("s6_rocket", 0.22, btn::AIM | btn::FIRE, (1.9, 0.03), Do::Nothing),
+    ("s7_karga", 1.6, 0, (1.9, 0.03), Do::Nothing),
+    ("", 1.6, 0, (1.9, -0.2), Do::Give(WeaponId::Mortar)),
+    ("s8_mortar", 1.6, btn::AIM, (1.9, -0.30), Do::Nothing),
+    ("s9_mortar_putok", 0.12, btn::AIM | btn::FIRE, (1.9, -0.30), Do::Nothing),
 ];
 #[allow(clippy::too_many_arguments)]
 pub fn trip(
@@ -225,7 +247,8 @@ pub fn trip(
     }
     let Some(mut s) = session else { return };
     let Some(me) = s.me.filter(|_| s.phase != net::Phase::Lobby) else { return };
-    let Some((name, long, press, look, what)) = TRIP.get(p.i) else {
+    let list = if p.armas { ARMAS } else { TRIP };
+    let Some((name, long, press, look, what)) = list.get(p.i) else {
         p.t += time.delta_secs();
         if p.t > 2.0 {
             exit.write(AppExit::Success);
@@ -241,6 +264,7 @@ pub fn trip(
             }
             Do::Leave => s.send(net::ClientMsg::Board(255)),
             Do::Shift(k) => s.send(net::ClientMsg::Shift(*k)),
+            Do::Give(w) => game_server::GIFT.store(WeaponId::ALL.iter().position(|x| x == w).unwrap_or(0) as u8, std::sync::atomic::Ordering::Relaxed),
             Do::Nothing => {}
         }
     }
@@ -253,12 +277,14 @@ pub fn trip(
     }
     wish.buttons = *press;
     wish.pitch = look.1;
-    wish.yaw = if look.0 > 5.0 { let t = car.pos - me.pos; (-t.x).atan2(-t.z) } else { car.yaw + look.0 };
+    // 3rd person: sa hilera ng sasakyan ang tingin, para may lugar ang camera
+    let turn = if p.armas && p.third { 1.35 } else { 0.0 };
+    wish.yaw = if look.0 > 5.0 { let t = car.pos - me.pos; (-t.x).atan2(-t.z) } else { car.yaw + look.0 + turn };
     // kunwaring putukan sa paligid, para makita ang mga marka sa mapa at compass
     if *name == "r3_arangkada" || *name == "r5_pasahero" {
         for (k, (x, z, w)) in [(60.0, -90.0, WeaponId::Ar4), (-150.0, 30.0, WeaponId::Lr7), (20.0, 120.0, WeaponId::Rk7), (260.0, 60.0, WeaponId::K30)].into_iter().enumerate() {
             let origin = me.pos + Vec3::new(x, 1.4, z);
-            out.write(crate::session::GameMsg::Net(net::ServerMsg::Shot { id: 200 + k as u8, weapon: w, origin, end: me.pos + Vec3::new(3.0, 1.0, 3.0), flesh: false }));
+            out.write(crate::session::GameMsg::Net(net::ServerMsg::Shot { id: 200 + k as u8, weapon: w, origin, dir: (me.pos + Vec3::new(3.0, 2.0, 3.0) - origin).normalize(), flesh: false }));
         }
         if p.t == 0.0 {
             out.write(crate::session::GameMsg::Net(net::ServerMsg::Kill { killer: None, victim: 250, cause: net::Cause::Zone, head: false, at: me.pos + Vec3::new(-60.0, 0.0, -50.0) }));
@@ -291,6 +317,7 @@ pub struct Photo {
     only: Option<String>,
     i: usize,
     n: u32,
+    held: u32,
     warm: bool,
     set: bool,
     /// Panahon ng kasalukuyang larawan.
@@ -299,7 +326,7 @@ pub struct Photo {
 impl Photo {
     pub fn new(dir: String, only: Option<String>) -> Self {
         std::fs::create_dir_all(&dir).ok();
-        Photo { dir, only, i: crate::knob("START", 0.0) as usize, n: 0, warm: false, set: false, sky: net::Sky::Araw }
+        Photo { dir, only, i: crate::knob("START", 0.0) as usize, n: 0, held: 0, warm: false, set: false, sky: net::Sky::Araw }
     }
 }
 /// Pangalan, camera, tinitingnan (y ay mula sa lupa), at FOV.
@@ -334,6 +361,15 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
     ("motor_likod", Vec3::new(-2.6, 1.35, -8.6), Vec3::new(-4.5, 0.75, -11.6), 46.0),
     ("jersey", Vec3::new(-6.4, 1.45, 5.2), Vec3::new(-6.6, 1.0, 2.0), 46.0),
     ("molotov", Vec3::new(3.2, 1.5, 21.5), Vec3::new(0.0, 0.7, 16.0), 60.0),
+    ("crate", Vec3::new(-3.6, 1.7, 33.6), Vec3::new(0.2, 0.75, 28.6), 60.0),
+    ("crate_bukas", Vec3::new(3.0, 1.75, 38.6), Vec3::new(-0.2, 0.5, 35.4), 62.0),
+    ("crate_hulog", Vec3::new(-9.0, 1.7, 41.0), Vec3::new(0.0, 13.6, 24.0), 66.0),
+    ("crate_hulog2", Vec3::new(8.0, 3.0, 43.0), Vec3::new(0.0, 12.6, 24.0), 66.0),
+    ("crate_hulog3", Vec3::new(-1.0, 10.0, 46.0), Vec3::new(0.0, 12.6, 24.0), 60.0),
+    ("rpg", Vec3::new(-3.6, 1.45, 45.6), Vec3::new(-0.4, 1.25, 42.8), 52.0),
+    ("mortar", Vec3::new(3.6, 1.35, 52.4), Vec3::new(0.2, 0.75, 49.6), 52.0),
+    ("putok", Vec3::new(-6.5, 1.9, 35.5), Vec3::new(4.5, 2.4, 19.5), 70.0),
+    ("rocket", Vec3::new(-7.0, 1.7, 63.0), Vec3::new(4.0, 2.6, 56.0), 62.0),
 ];
 /// Mga gusali: prefab, camera at tinitingnan sa sariling axes ng gusali (z = harap).
 const PREFABS: &[(&str, &str, Vec3, Vec3, f32)] = &[
@@ -359,12 +395,16 @@ const PLACES: &[(&str, Vec3, Vec3, f32)] = &[
 /// Pinagtayuan ng mga modelo sa larawan: patag na daan sa loob ng bayan.
 const SPOT: Vec3 = Vec3::new(82.0, 0.0, 218.0);
 
-pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, scenes: Res<crate::cars::CarScenes>, snd: Res<crate::fx::Sounds>, mut commands: Commands, mut cam: Query<(&mut Transform, &mut Camera, &mut Projection), With<crate::view::MainCam>>, mut exit: MessageWriter<AppExit>, frames: Res<bevy::diagnostic::FrameCount>, q: Query<Entity, With<crate::menu::MenuRoot>>) {
+pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, scenes: Res<crate::cars::CarScenes>, snd: Res<crate::fx::Sounds>, mut commands: Commands, mut cam: Query<(&mut Transform, &mut Camera, &mut Projection), With<crate::view::MainCam>>, mut exit: MessageWriter<AppExit>, frames: Res<bevy::diagnostic::FrameCount>, clock: Res<Time<Real>>, q: Query<Entity, With<crate::menu::MenuRoot>>) {
     for e in &q {
         commands.entity(e).despawn();
     }
     let up = |v: Vec3| v.with_y(v.y + isla.0.height(v.x, v.z).max(0.0));
     let ready = !lib.loading() && kits.ready();
+    // walang iguguhit habang naglo-load: mas mabilis matapos
+    for (_, mut c, _) in &mut cam {
+        c.is_active = ready;
+    }
     if ready && !p.set {
         p.set = true;
         use WeaponId as W;
@@ -423,6 +463,29 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
         put(23, 9, -7.0, 2.1, pi + 0.25, PoseIn { weapon: W::Sm9, ..b });
         put(24, 8, -7.9, 1.6, 0.35, PoseIn { weapon: W::Ar4, ..b });
         put(25, 1, 1.9, 17.6, 1.1, PoseIn { weapon: W::Molotov, ..b });
+        put(26, 0, 0.0, 43.0, pi - 0.65, aim(W::Rpg));
+        put(27, 4, -1.5, 42.2, pi - 0.95, PoseIn { weapon: W::Rpg, ..b });
+        put(28, 3, 0.0, 50.4, 0.5, PoseIn { crouch: 1.0, ..aim(W::Mortar) });
+        put(29, 6, -1.3, 50.9, 0.1, PoseIn { weapon: W::Mortar, ..b });
+        let at = up(SPOT + Vec3::new(0.0, 0.0, 50.4));
+        crate::lipad::spawn_tubo(&mut commands, &lib, &kits, crate::lipad::tubo_at(&isla.0, at, 0.5));
+        let mut kit = |n: &str, at: Vec3, r: Quat| {
+            let e = commands.spawn((Transform::from_translation(at).with_rotation(r), Visibility::Inherited)).id();
+            crate::isla::spawn_parts(&mut commands, &lib, &kits, n, e, 0);
+            e
+        };
+        let y = Quat::from_rotation_y;
+        let c = kit("krate1", up(SPOT + Vec3::new(0.6, 0.0, 28.4)), y(0.5));
+        kit("krate0", up(SPOT + Vec3::new(-1.5, 0.0, 29.4)), y(-0.4));
+        kit("krate1_b", up(SPOT + Vec3::new(-0.6, 0.0, 35.2)), y(0.4));
+        kit("krate0_b", up(SPOT + Vec3::new(1.4, 0.0, 35.9)), y(-0.3));
+        for (n, x, z, r) in [("rpg_lo", 0.2, 36.5, 0.4), ("rocket", 0.7, 36.7, 1.1), ("rocket", 0.8, 36.95, 1.3), ("mortar_lo", -1.3, 36.4, -0.7), ("bala81", -1.6, 36.8, 0.4), ("bala81", -1.45, 36.95, 0.9), ("vest3_m", -2.1, 35.9, 0.3)] {
+            kit(n, up(SPOT + Vec3::new(x, 0.0, z)) + Vec3::Y * if n.starts_with("vest") { 0.17 } else { 0.055 }, y(r) * if n.starts_with("vest") { Quat::from_rotation_x(-1.45) } else if n.ends_with("_lo") { Quat::from_rotation_z(1.5708) } else { Quat::IDENTITY });
+        }
+        for h in ["krate1", "krate_p"] { kit(h, up(SPOT + Vec3::new(0.0, 0.0, 24.0)) + Vec3::Y * 12.0, y(0.3)); }
+        let fly = kit("rocket", up(SPOT + Vec3::new(3.0, 0.0, 56.0)) + Vec3::Y * 2.6, Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::new(1.0, 0.03, -0.25).normalize()));
+        commands.entity(c).insert(crate::krate::Sample(0));
+        commands.entity(fly).insert(crate::krate::Sample(1));
         crate::fx::start_fire(&mut commands, &snd, 0.0, up(SPOT + Vec3::new(-0.4, 0.0, 14.8)));
     }
     let wait = !ready || frames.0 < 90;
@@ -471,7 +534,7 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
     if let Ok((mut t, _, mut pr)) = cam.single_mut() {
         let near = p.i >= 11 && !(PHOTOS.len()..guns).contains(&p.i);
         let g = if near { SPOT } else { Vec3::ZERO };
-        let base = if near { isla.0.height(SPOT.x, SPOT.z) } else { 0.0 };
+        let base = if matches!(name, "rocket" | "mortar" | "rpg") { isla.0.height(SPOT.x + a.x, SPOT.z + a.z) } else if near { isla.0.height(SPOT.x, SPOT.z) } else { 0.0 };
         let (a, b) = if near { (a + g + Vec3::Y * base, b + g + Vec3::Y * base) } else { (up(a), up(b)) };
         p.sky = net::Sky::ALL.into_iter().zip(["_araw", "_hamog", "_kulimlim", "_ulan"]).find(|x| name.ends_with(x.1)).map_or(net::Sky::Araw, |x| x.0);
         *t = Transform::from_translation(a).looking_at(b, Vec3::Y);
@@ -480,17 +543,104 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
         }
     }
     p.n += 1;
+    eprintln!("frame {name} {} {:.1}s natitira {}", p.n, clock.elapsed_secs(), crate::ganda::compiling());
+    if name == "putok" && p.n == 2 {
+        commands.insert_resource(crate::krate::Putok(up(SPOT + Vec3::new(1.2, 0.0, 24.5)) + Vec3::Y * 0.12));
+    }
     // ang unang larawan ay maghihintay na ma-compile ang mga shader
     if !p.warm {
         p.warm = p.n >= crate::knob("WARM", 26.0) as u32;
         p.n = if p.warm { 1 } else { p.n };
         return;
     }
-    if p.n == 5 {
+    // hintayin ang mga shader ng eksenang ito
+    p.held += 1;
+    let snap = if name == "putok" { 5 } else { 3 };
+    if p.n + 1 == snap && crate::ganda::compiling() > 0 && p.held < 60 {
+        p.n = snap - 2;
+        return;
+    }
+    if p.n == snap {
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}/{name}.png", p.dir)));
     }
-    if p.n >= 6 {
+    if p.n > snap {
         p.i += 1;
-        p.n = 0;
+        (p.n, p.held) = (0, 0);
+    }
+}
+
+/// Subok ng menu at ng mga room sa tunay na server: --demo-menu DIR --address IP:PORT
+#[derive(Resource, Default)]
+pub struct Pindot {
+    pub dir: String,
+    i: usize,
+    t: f32,
+    n: u32,
+}
+impl Pindot {
+    pub fn new(dir: String) -> Self {
+        Pindot { dir, ..default() }
+    }
+}
+enum Hakbang {
+    Click(crate::menu::Act),
+    Shot(&'static str),
+    Room,
+    Hall,
+    Lipad,
+    Pause(bool),
+}
+#[allow(clippy::too_many_arguments)]
+pub fn pindot(mut p: ResMut<Pindot>, lib: Res<Library>, kits: Res<Kits>, q: Query<(Entity, &crate::menu::Act)>, mut click: MessageWriter<crate::menu::Click>, hall: Res<crate::session::Hall>, session: Option<Res<Session>>, mut typing: ResMut<crate::Typing>, mut menu: ResMut<crate::menu::Menu>, notice: Res<crate::session::Notice>, time: Res<Time<Real>>, mut commands: Commands, mut exit: MessageWriter<AppExit>, mut cam: Query<&mut Camera, With<crate::view::MainCam>>) {
+    use Hakbang::*;
+    use crate::menu::{Act, Page};
+    let list = [
+        Shot("m1_main"), Click(Act::Go(Page::Settings)), Shot("m2_settings"), Click(Act::Go(Page::Effects)), Shot("m3_epekto"), Click(Act::Go(Page::Settings)), Click(Act::Go(Page::Main)),
+        Click(Act::Go(Page::Direct)), Click(Act::Direct), Hall, Shot("m4_rooms"), Click(Act::Go(Page::Create)), Click(Act::Private), Shot("m5_gawa"), Click(Act::NewRoom), Room, Pause(true), Shot("m6_room"), Click(Act::Start), Pause(false), Lipad, Shot("m7_lipad"),
+    ];
+    let ready = !lib.loading() && kits.ready();
+    if let Ok(mut c) = cam.single_mut() {
+        // guhit lang kapag kukunan, para mabilis
+        c.is_active = matches!(list.get(p.i), Some(Shot(_)));
+    }
+    if !ready {
+        return;
+    }
+    p.t += time.delta_secs().min(3.0);
+    p.n += 1;
+    let mut done = false;
+    match list.get(p.i) {
+        None => {
+            exit.write(AppExit::Success);
+        }
+        Some(Click(a)) => {
+            if p.n >= 3 && let Some((e, _)) = q.iter().find(|x| x.1 == a) {
+                println!("menu {a:?}");
+                click.write(crate::menu::Click(e));
+                done = true;
+            }
+        }
+        Some(Shot(n)) => {
+            if p.n == 6 {
+                println!("menu {n}  {}", notice.0);
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}/{n}.png", p.dir)));
+            }
+            done = p.n >= 8;
+        }
+        Some(Hall) => done = hall.open && !hall.rooms.is_empty() || hall.open && p.t > 6.0,
+        Some(Room) => done = session.as_ref().is_some_and(|s| s.room.is_some() && s.me.is_some()),
+        Some(Lipad) => done = session.as_ref().is_some_and(|s| s.phase != shared::net::Phase::Lobby) && p.t > 4.0,
+        Some(Pause(on)) => {
+            typing.paused = *on;
+            menu.page = Page::Main;
+            menu.dirty = true;
+            done = true;
+        }
+    }
+    if done {
+        (p.i, p.t, p.n) = (p.i + 1, 0.0, 0);
+    } else if p.t > 60.0 {
+        println!("menu NABITIN sa hakbang {}  {}", p.i, notice.0);
+        exit.write(AppExit::error());
     }
 }

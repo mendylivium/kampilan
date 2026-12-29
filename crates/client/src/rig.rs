@@ -117,6 +117,8 @@ pub fn marks(w: WeaponId) -> Marks {
         WeaponId::Au5 => m([0., 0.485, 0.028], [0., -0.05, 0.127], 0.369, true),
         WeaponId::K30 => m([0., 0.782, 0.031], [0., 0.01, 0.0688], 0.326, false),
         WeaponId::S38 => m([0., 0.13, 0.040], [0., -0.05, 0.0575], 0.0, false),
+        WeaponId::Rpg => m([0., 0.47, 0.064], [0., -0.06, 0.1425], 0.285, false),
+        WeaponId::Mortar => m([0., 0.40, 0.082], [0., -0.05, 0.165], 0.31, false),
         WeaponId::Bolo => m([0., 0.4, 0.], [0., 0., 0.05], 0.0, false),
         WeaponId::Balisong => m([0., 0.11, 0.], [0., 0., 0.03], 0.0, false),
         WeaponId::Molotov => m([0., 0., 0.16], [0., 0., 0.05], 0.0, false),
@@ -479,7 +481,8 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
     let mut gun = if long {
         let up = {
             let q = look;
-            let x = 0.055;
+            // ang tubo ng rocket launcher ay nakapatong sa balikat, sa labas ng pisngi
+            let x = if i.weapon == WeaponId::Rpg { 0.140 } else { 0.055 };
             let y = eye.y - (q * mk.sight).y - 0.012;
             let mut t = pocket - q * Vec3::new(0.0, -0.015, mk.butt);
             t.x = x;
@@ -490,6 +493,7 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
             let q = Quat::from_euler(EulerRot::YXZ, 0.42, -0.42 + i.pitch * 0.35, 0.10);
             (pocket + Vec3::new(-0.02, -0.075, 0.0) - q * Vec3::new(0.0, -0.015, mk.butt), q)
         };
+        let rdy = if i.weapon == WeaponId::Rpg { (up.0 + Vec3::new(0.0, -0.02, 0.0), Quat::from_rotation_x(0.16 + i.pitch * 0.6)) } else { rdy };
         let port = {
             let s = (i.phase + 0.6).sin();
             let q = Quat::from_euler(EulerRot::YXZ, 0.95 + 0.10 * s, 0.62 + 0.05 * (i.phase * 2.0).sin(), 0.25);
@@ -562,6 +566,16 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
         }
     };
     let mut hands = [rw, lw];
+    // nakatayo ang mortar sa harap: isang kamay sa bunganga ng tubo, isa sa paa nito
+    let crew = i.weapon == WeaponId::Mortar && live > 0.0 && i.ride.is_none() && !i.heal && i.prone < 0.1;
+    if crew && i.aim > 0.0 {
+        let k = smooth(i.aim * 2.0);
+        let drop = i.kick * 0.05;
+        let (r, l) = (Vec3::new(0.10, 0.99 + drop, -0.50), Vec3::new(-0.14, 0.72, -0.50));
+        hands[0] = (hands[0].0.lerp(r, k), hands[0].1.slerp(b.q[2] * Quat::from_euler(EulerRot::YXZ, 0.5, 0.9, 0.7), k), std::array::from_fn(|n| hands[0].2[n].slerp(loose(rifle, 0)[n], k)));
+        hands[1] = (hands[1].0.lerp(l, k), hands[1].1.slerp(b.q[2] * Quat::from_euler(EulerRot::YXZ, -0.4, 0.8, -0.6), k), std::array::from_fn(|n| hands[1].2[n].slerp(loose(rifle, 1)[n], k)));
+        gun.scale = Vec3::splat((1.0 - k).max(0.0001));
+    }
     if let Some((seat, _, kind)) = hang {
         // kaliwang kamay sa tubo sa tabi ng pinto; binibitawan kapag tumututok o bumabaril
         let m = if seat == HANG { -1.0 } else { 1.0 };
@@ -573,7 +587,7 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
         hands[1] = (p.lerp(l.0, free), q.slerp(l.1, free), std::array::from_fn(|k| g.f[k].slerp(l.2[k], free)));
     }
     // kapag hindi abot ng braso, ilapit ang baril sa halip na maiwan ang kamay
-    if hold.l.is_some() && !i.heal && live > 0.0 && hang.is_none() {
+    if hold.l.is_some() && !i.heal && live > 0.0 && hang.is_none() && !(crew && i.aim > 0.3) {
         for _ in 0..3 {
             for k in 0..2 {
                 let s = SIDE[k];

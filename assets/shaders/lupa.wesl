@@ -3,7 +3,7 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
-    mesh_view_bindings::view,
+    mesh_view_bindings::{view, globals},
 };
 
 @group(3) @binding(100) var color_t: texture_2d_array<f32>;
@@ -14,7 +14,13 @@ import bevy_pbr::render::{
 @group(3) @binding(105) var macro_t: texture_2d<f32>;
 @group(3) @binding(106) var shape_t: texture_2d<f32>;
 // x = basa (0 tuyo, 1 umuulan)
+// y = sanaw na naiwan kahit tuyo na ang paligid
 @group(3) @binding(107) var<uniform> air: vec4<f32>;
+// salamin ng tubig (planar reflection): x bukas, y taas ng ibabaw, z umuulan
+@group(3) @binding(108) var<uniform> mirror: mat4x4<f32>;
+@group(3) @binding(109) var<uniform> glass: vec4<f32>;
+@group(3) @binding(110) var mirror_t: texture_2d<f32>;
+@group(3) @binding(111) var mirror_s: sampler;
 
 const MAP: f32 = 2048.0;
 
@@ -120,22 +126,40 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     rough = mix(rough, 0.22, wet * 0.8);
     // ulan: mas madilim ang basang lupa, may mga sanaw sa mga daan at patag
     var pool = 0.0;
-    if air.x > 0.0 {
+    if air.x + air.y > 0.0 {
         let hard = clamp(asph + dirt, 0.0, 1.0);
         let dip = noise(p * 0.33 + 3.0) * 0.6 + noise(p * 1.1 + 9.0) * 0.4;
-        pool = smoothstep(0.56, 0.66, dip) * (0.35 + 0.65 * hard) * (1.0 - smoothstep(0.02, 0.06, slope)) * air.x;
+        // tumila na ang ulan: sa mga daan at mababaw na lubak na lang may tubig, may basang gilid
+        let low = mix(0.585, 0.56, air.x);
+        pool = smoothstep(low, low + mix(0.045, 0.10, air.x), dip) * mix(hard, 0.35 + 0.65 * hard, air.x) * (1.0 - smoothstep(0.02, 0.06, slope)) * max(air.x, air.y);
+        let damp = smoothstep(low - 0.10, low, dip) * hard * air.y * (1.0 - air.x);
+        c *= mix(1.0, 0.60, damp);
+        rough = mix(rough, 0.40, damp * 0.8);
         c *= mix(1.0, 0.62, air.x * (0.55 + 0.45 * hard));
         c = mix(c, c * 0.55, pool);
         rough = mix(mix(rough, 0.42, air.x * (0.45 + 0.4 * hard)), 0.07, pool);
     }
 
     pbr.material.base_color = vec4(c, 1.0);
-    pbr.material.perceptual_roughness = clamp(max(rough, 0.62 - 0.45 * max(wet, air.x * 1.25)), mix(0.18, 0.06, air.x), 1.0);
+    pbr.material.perceptual_roughness = clamp(max(rough, 0.62 - 0.45 * max(max(wet, pool * 1.3), air.x * 1.25)), mix(0.18, 0.06, max(air.x, pool)), 1.0);
     pbr.material.metallic = 0.0;
     pbr.material.reflectance = vec3(mix(0.16, 0.45, max(max(wet, pool), asph * 0.7)));
     pbr.diffuse_occlusion *= m.g;
     pbr.N = normalize(vec3(N.x + tn.x * (1.0 - pool), N.y, N.z - tn.y * (1.0 - pool)));
     var out: FragmentOutput;
-    out.color = main_pass_post_lighting_processing(pbr, apply_pbr_lighting(pbr));
+    var lit = apply_pbr_lighting(pbr);
+    if glass.x > 0.5 && max(pool, wet * 0.6 * step(0.0, h)) > 0.02 {
+        // kunin ang baligtad na mundo; malumanay na alon, at talsik kapag umuulan
+        let t = globals.time;
+        let rip = vec2(noise(p * 5.0 + t * 0.7) - 0.5, noise(p * 5.0 - t * 0.6 + 17.0) - 0.5) * 0.010 + vec2(noise(p * 26.0 + t * 7.0) - 0.5, noise(p * 26.0 - t * 6.0) - 0.5) * 0.045 * glass.z;
+        let clip = mirror * vec4(p.x, glass.y, p.y, 1.0);
+        let m_uv = clip.xy / max(clip.w, 0.001) * vec2(0.5, -0.5) + 0.5 + rip;
+        let seen = textureSampleLevel(mirror_t, mirror_s, clamp(m_uv, vec2(0.002), vec2(0.998)), 0.0).rgb;
+        let V = normalize(view.world_position - in.world_position.xyz);
+        let f = 0.04 + 0.96 * pow(1.0 - clamp(V.y, 0.0, 1.0), 4.0);
+        let near = 1.0 - smoothstep(0.35, 0.9, abs(h - glass.y));
+        lit = vec4(mix(lit.rgb, seen, clamp(f * 1.15, 0.0, 0.92) * max(pool, wet * 0.6 * step(0.0, h)) * near), lit.a);
+    }
+    out.color = main_pass_post_lighting_processing(pbr, lit);
     return out;
 }

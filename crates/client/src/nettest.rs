@@ -93,6 +93,8 @@ pub fn run() {
         let mut last: Option<Vec3> = None;
         let mut brain = None;
         let mut trace = 0;
+        let mut air: Vec<(Bala, f32)> = vec![];
+        let mut tick = Instant::now();
         while start.elapsed() < Duration::from_secs(180) {
             let t = Instant::now();
             app.world_mut().resource_scope(|w, mut wish: Mut<Wish>| {
@@ -104,14 +106,9 @@ pub fn run() {
             let msgs: Vec<_> = app.world_mut().resource_mut::<Messages<GameMsg>>().drain().collect();
             for m in msgs {
                 match m {
-                    GameMsg::Sim(SimEvent::Fire { origin, dir, .. }) => {
+                    GameMsg::Sim(SimEvent::Fire { weapon, origin, dir, .. }) if !weapon.melee() && weapon.stats().blast.is_none() => {
                         shots += 1;
-                        // tumama ba ayon sa nakikita ng player?
-                        if let Some(s) = app.world().get_resource::<Session>() {
-                            let wall = s.world.raycast(origin, dir, 200.0, true).map_or(200.0, |h| h.t);
-                            let see = s.remotes.iter().filter(|(id, _)| !s.mate(**id) && Some(**id) != s.id).filter_map(|(_, r)| r.now).filter(|v| v.flags & F_ALIVE != 0).any(|v| hit_player(origin, dir, &Pose { pos: v.pos, yaw: v.yaw, crouch: v.crouch, prone: v.prone, tail: 0.0 }).is_some_and(|h| h.0 < wall));
-                            seen += see as u32;
-                        }
+                        air.push((Bala::new(weapon, origin, dir), 0.0f32));
                     }
                     GameMsg::Net(ServerMsg::Hit { killed, .. }) => { hits += 1; kills += killed as u32 }
                     GameMsg::Net(ServerMsg::Spawned { .. }) => last = None,
@@ -119,6 +116,24 @@ pub fn run() {
                 }
             }
             let Some(s) = app.world().get_resource::<Session>() else { println!("{name}: naputol"); break };
+            // paliparin ang sariling mga bala sa mundong nakikita ng client, gaya ng ginagawa ng lipad.rs
+            let dt = tick.elapsed().as_secs_f32();
+            tick = Instant::now();
+            air.retain_mut(|(b, acc)| {
+                *acc += dt;
+                while *acc >= DT {
+                    *acc -= DT;
+                    let (from, dir, len) = b.step();
+                    let wall = s.world.raycast(from, dir, len, true).map_or(len, |h| h.t);
+                    let hit = s.remotes.iter().filter(|(id, _)| !s.mate(**id) && Some(**id) != s.id).filter_map(|(_, r)| r.now).filter(|v| v.flags & F_ALIVE != 0)
+                        .any(|v| hit_player(from, dir, &Pose { pos: v.pos, yaw: v.yaw, crouch: v.crouch, prone: v.prone, tail: 0.0 }).is_some_and(|h| h.0 < wall));
+                    seen += hit as u32;
+                    if hit || wall < len || b.spent() {
+                        return false;
+                    }
+                }
+                true
+            });
             if std::env::var("KMP_TRACE").is_ok() && start.elapsed().as_millis() / 1000 != trace {
                 trace = start.elapsed().as_millis() / 1000;
                 println!("{trace:>4}s {:?} me {:?} hp {} buhay {} remotes {} loot {} watch {:?} tick {:.0}", s.phase, s.me.map(|m| (m.mode, m.pos.round(), m.weapon())), s.hp, s.alive, s.remotes.len(), s.loot.len(), s.watch, s.now());

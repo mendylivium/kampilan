@@ -8,6 +8,7 @@ pub struct Seen {
     pub id: u8,
     pub squad: u8,
     pub pos: Vec3,
+    pub vel: Vec3,
     pub chest: Vec3,
     pub walk: bool,
 }
@@ -102,6 +103,9 @@ impl Bot {
         let guns = me.slots[0].is_some() as u8 + me.slots[1].is_some() as u8;
         let uses = |a: Ammo| me.slots.iter().take(3).flatten().any(|w| w.stats().ammo == Some(a));
         match l.item {
+            // mabigat na armas: pangalawa lang; hindi marunong mag-mortar ang bots
+            Item::Gun(WeaponId::Mortar) | Item::Ammo(Ammo::A81) => 0.0,
+            Item::Gun(WeaponId::Rpg) => if guns == 1 && me.slots[0] != Some(WeaponId::Rpg) { 5.0 } else { 0.0 },
             Item::Gun(w) if w.class() == 0 => [10.0, 4.0, 0.0][guns as usize] * if me.slots[0] == Some(w) { 0.0 } else { 1.0 },
             Item::Gun(_) => if me.slots[2].is_none() && guns < 2 { 4.0 } else { 0.0 },
             Item::Ammo(a) => if uses(a) && me.pool[a as usize] < a.pack() * 4 { 3.5 } else { 0.0 },
@@ -112,6 +116,11 @@ impl Bot {
             Item::Frag if me.frags < 2 => 1.5,
             _ => 0.0,
         }
+    }
+
+    /// Walang kalaban at walang pinupuntahang gamit.
+    pub fn idle(&self) -> bool {
+        self.target.is_none() && self.want.is_none() && self.lost_for > 8.0
     }
 
     fn go(&mut self, to: Vec3) {
@@ -225,6 +234,8 @@ impl Bot {
                     WeaponId::Sm9 => if dist < 30.0 { 5.0 } else { 2.0 },
                     WeaponId::Lr7 | WeaponId::K30 | WeaponId::Dm14 => if dist > 45.0 && dist < 900.0 { 6.0 } else { 1.5 },
                     WeaponId::P12 | WeaponId::S38 => 1.0,
+                    WeaponId::Rpg => if dist > 16.0 && dist < 85.0 { 5.5 } else { 0.3 },
+                    WeaponId::Mortar => -1.0,
                     _ => 4.0,
                 };
                 base + if me.slot as usize == k { 0.8 } else { 0.0 } + if me.mag[k] == 0 { -2.0 } else { 0.0 }
@@ -241,9 +252,12 @@ impl Bot {
                 let e = (4.8 - 3.2 * self.skill).to_radians() * (0.55 + 1.5 * (-self.seen_for * 1.1).exp()) * (1.0 + (dist / 110.0));
                 self.err = Vec2::new(rng.random_range(-e..e), rng.random_range(-e..e) * 0.7);
             }
-            let d = t.chest - eye;
-            want_yaw = (-d.x).atan2(-d.z) + self.err.x - me.punch[1] * 0.7;
-            want_pitch = (d.y / d.length()).asin() + self.err.y - me.punch[0] * 0.7;
+            // unahan ang tumatakbo at itaas para sa bagsak ng bala; mas magaling, mas tumpak
+            let aimed = if gun == WeaponId::Rpg { t.pos + Vec3::Y * 0.25 } else { t.chest };
+            let (time, rise) = if gun.melee() || gun.throwable() { (0.0, 0.0) } else { (gun.flight(dist).0, gun.hold(dist) - gun.zeroed()) };
+            let d = aimed + t.vel.with_y(0.0) * time * (0.55 + 0.45 * self.skill) - eye;
+            want_yaw = (-d.x).atan2(-d.z) + self.err.x - me.punch[1] * 0.85;
+            want_pitch = (d.y / d.length()).asin() + rise + self.err.y - me.punch[0] * 0.85;
             turn = 4.5 + 6.5 * self.skill;
             let off = Vec2::new(wrap(want_yaw - self.yaw), want_pitch - self.pitch).length();
             let react = 0.95 - 0.5 * self.skill;

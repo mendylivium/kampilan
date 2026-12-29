@@ -1,7 +1,8 @@
 //! Daanan ng bots: malawak na ruta sa 4 m na grid, at pinong ruta (0.5 m) sa paligid at loob ng bahay.
 use shared::*;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::BinaryHeap;
+use std::sync::{Arc, OnceLock, atomic::{AtomicU32, Ordering}};
 
 
 const CELL: f32 = 0.5;
@@ -10,10 +11,20 @@ const BLOCK: i16 = i16::MAX;
 const WIDE: f32 = 4.0;
 const WN: i32 = (MAP / WIDE) as i32;
 
-pub struct Nav {
+/// Ilang bloke ng pinong grid sa bawat gilid ng mapa.
+const BN: i32 = (MAP / CELL) as i32 / CH;
+/// Hindi pa nakukuwenta ang cell na ito.
+const UNKNOWN: u32 = u32::MAX;
+
+/// Bahaging hindi nagbabago at iisa para sa lahat ng rooms. Kinukuwenta lang kapag kailangan, at walang lock:
+/// pareho ang lalabas kahit sabay itong kuwentahin ng dalawang thread.
+pub struct Grid {
     /// Halaga ng pagdaan sa bawat 4 m na parisukat (0 = bawal).
     wide: Vec<u8>,
-    fine: HashMap<(i32, i32), Box<[(i16, u8); (CH * CH) as usize]>>,
+    fine: Vec<OnceLock<Box<[AtomicU32]>>>,
+}
+pub struct Nav {
+    g: Arc<Grid>,
     // gamit nang paulit-ulit para hindi laging nag-aallocate: (halaga, pinanggalingan, taas, tatak)
     big: Vec<(u32, i32, u32)>,
     small: Vec<(u32, i32, i16, u32)>,
@@ -34,8 +45,8 @@ fn wpos(i: i32, w: &World) -> Vec3 {
     Vec3::new(x, w.height(x, z), z)
 }
 
-impl Nav {
-    pub fn new(w: &World) -> Nav {
+impl Grid {
+    pub fn new(w: &World) -> Grid {
         let mut wide = vec![0u8; (WN * WN) as usize];
         for i in 0..WN * WN {
             let p = wpos(i, w);
@@ -56,30 +67,45 @@ impl Nav {
                 wide[i as usize] = 10 + (5 - free) * 6 + ((1.0 - n) * 40.0) as u8 + if p.y < 0.0 { 14 } else { 0 };
             }
         }
-        Nav { wide, fine: HashMap::new(), big: vec![(0, 0, 0); (WN * WN) as usize], small: vec![(0, 0, 0, 0); (WW * WW) as usize], stamp: 0, spent: [0.0; 4] }
+        Grid { wide, fine: (0..BN * BN).map(|_| OnceLock::new()).collect() }
+    }
+}
+impl Nav {
+    pub fn new(w: &World) -> Nav {
+        Nav::with(Arc::new(Grid::new(w)))
+    }
+    pub fn with(g: Arc<Grid>) -> Nav {
+        Nav { g, big: vec![(0, 0, 0); (WN * WN) as usize], small: vec![(0, 0, 0, 0); (WW * WW) as usize], stamp: 0, spent: [0.0; 4] }
     }
 
     pub fn cell(&mut self, w: &World, x: i32, z: i32) -> (i16, u8) {
-        let k = (x.div_euclid(CH), z.div_euclid(CH));
-        let c = self.fine.entry(k).or_insert_with(|| Box::new([(i16::MIN, 0); (CH * CH) as usize]));
-        let i = (z.rem_euclid(CH) * CH + x.rem_euclid(CH)) as usize;
-        if c[i].0 == i16::MIN {
-            c[i] = (BLOCK, 0);
-            let r = RADIUS + 0.03;
-            for (n, (dx, dz)) in SHIFT.iter().enumerate() {
-                let p = Vec3::new((x as f32 + 0.5) * CELL + dx, 0.0, (z as f32 + 0.5) * CELL + dz);
-                let g = w.height(p.x, p.z);
-                let y = w.floor(p, RADIUS, g + 1.35);
-                if y < -1.0 || (y < g + 0.05 && w.normal(p.x, p.z).y < 0.64) {
-                    break;
-                }
-                if !w.overlaps(Vec3::new(p.x - r, y + 0.05, p.z - r), Vec3::new(p.x + r, y + STAND_H, p.z + r)) {
-                    c[i] = (((y * 50.0) as i16).max(-900), n as u8);
-                    break;
-                }
+        let half = (MAP / CELL) as i32 / 2;
+        let (gx, gz) = (x + half, z + half);
+        if gx < 0 || gz < 0 || gx >= BN * CH || gz >= BN * CH {
+            return (BLOCK, 0);
+        }
+        let block = self.g.fine[(gz / CH * BN + gx / CH) as usize].get_or_init(|| (0..CH * CH).map(|_| AtomicU32::new(UNKNOWN)).collect());
+        let c = &block[(gz % CH * CH + gx % CH) as usize];
+        let v = c.load(Ordering::Relaxed);
+        if v != UNKNOWN {
+            return ((v >> 16) as u16 as i16, v as u8);
+        }
+        let mut out = (BLOCK, 0u8);
+        let r = RADIUS + 0.03;
+        for (n, (dx, dz)) in SHIFT.iter().enumerate() {
+            let p = Vec3::new((x as f32 + 0.5) * CELL + dx, 0.0, (z as f32 + 0.5) * CELL + dz);
+            let g = w.height(p.x, p.z);
+            let y = w.floor(p, RADIUS, g + 1.35);
+            if y < -1.0 || (y < g + 0.05 && w.normal(p.x, p.z).y < 0.64) {
+                break;
+            }
+            if !w.overlaps(Vec3::new(p.x - r, y + 0.05, p.z - r), Vec3::new(p.x + r, y + STAND_H, p.z + r)) {
+                out = (((y * 50.0) as i16).max(-900), n as u8);
+                break;
             }
         }
-        c[i]
+        c.store((out.0 as u16 as u32) << 16 | out.1 as u32, Ordering::Relaxed);
+        out
     }
     /// Nasa bubong o itaas na palapag: hindi abot ng grid.
     pub fn above(&mut self, w: &World, p: Vec3) -> bool {
@@ -114,7 +140,7 @@ impl Nav {
                     for dx in -r..=r {
                         if dx.abs().max(dz.abs()) == r {
                             let (a, b) = (x + dx, z + dz);
-                            if a >= 0 && b >= 0 && a < WN && b < WN && self.wide[(b * WN + a) as usize] > 0 {
+                            if a >= 0 && b >= 0 && a < WN && b < WN && self.g.wide[(b * WN + a) as usize] > 0 {
                                 return b * WN + a;
                             }
                         }
@@ -149,7 +175,7 @@ impl Nav {
                     continue;
                 }
                 let k = b * WN + a;
-                let v = self.wide[k as usize] as u32;
+                let v = self.g.wide[k as usize] as u32;
                 if v == 0 {
                     continue;
                 }

@@ -11,6 +11,8 @@ const HELP: &str = "Kampilan game server
   --squad N           ilan bawat squad, 1 hanggang 4 (default 1)
   --lobby N           segundo ng paghihintay bago lumipad (default 30)
   --weather W         araw, hamog, kulimlim o ulan (default: pabago-bago)
+  --rooms N           server na maraming room: hanggang N na room ang magagawa ng mga player
+  --max-players N     kabuuang koneksyon kapag may --rooms, hanggang 1024 (default 500)
   --master URL        hal. https://master.example.com (walang nito = open/LAN server)
 
 Env: KAMPILAN_OFFICIAL_KEY para sa official servers.";
@@ -44,6 +46,8 @@ fn main() {
                     _ => fail(&a),
                 })
             }
+            "--rooms" => c.rooms = v.parse().unwrap_or_else(|_| fail(&a)),
+            "--max-players" => c.max_players = v.parse().unwrap_or_else(|_| fail(&a)),
             "--master" => c.master = Some(v),
             _ => fail(&a),
         }

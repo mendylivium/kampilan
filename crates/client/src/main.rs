@@ -6,8 +6,11 @@ mod cars;
 mod demo;
 mod fx;
 mod gait;
+mod ganda;
 mod hud;
 mod isla;
+mod krate;
+mod lipad;
 mod menu;
 mod nettest;
 mod panahon;
@@ -36,12 +39,17 @@ pub struct Typing {
     pub text: String,
 }
 
+/// Isulat sa crash.txt, katabi ng laro, kung bakit ito nagsara.
+pub fn crash(note: &str) {
+    let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+    std::fs::write(dir.join("crash.txt"), format!("Kampilan {}\n{note}\n", env!("CARGO_PKG_VERSION"))).ok();
+}
+
 fn main() {
     // walang console sa Windows, kaya isulat sa file ang dahilan kapag nag-crash
     let old = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |i| {
-        let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
-        std::fs::write(dir.join("crash.txt"), format!("Kampilan {}\n{i}\n{}", env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture())).ok();
+        crash(&format!("{i}\n{}", std::backtrace::Backtrace::force_capture()));
         old(i);
     }));
     let args: Vec<String> = std::env::args().collect();
@@ -60,9 +68,25 @@ fn main() {
     }
     let demo = opt("--demo");
     let photo = opt("--photo");
-    let settings = if demo.is_some() || photo.is_some() || opt("--demo-ride").is_some() { settings::Settings { quality: match opt("--quality").as_deref() { Some("low") => settings::Quality::Low, Some("high") => settings::Quality::High, Some("ultra") => settings::Quality::Ultra, _ => settings::Quality::Medium }, detected: true, render: knob("RENDER", 1.0), ..default() } } else { settings::Settings::load() };
+    let still = photo.is_some() || demo.is_some() || opt("--demo-ride").is_some() || opt("--demo-armas").is_some() || opt("--demo-menu").is_some();
+    let mut settings = if still { settings::Settings { quality: match opt("--quality").as_deref() { Some("low") => settings::Quality::Low, Some("high") => settings::Quality::High, Some("ultra") => settings::Quality::Ultra, _ => settings::Quality::Medium }, detected: true, render: knob("RENDER", 1.0), ..default() } } else { settings::Settings::load() };
+
+    if still {
+        settings.fx = settings::Effects::of(settings.quality);
+        settings.third = args.iter().any(|a| a == "--third");
+        if let Some(f) = opt("--fx") {
+            // --fx soft,ao,grade : ito lang ang bukas; --fx wala: sarado lahat
+            settings.fx = settings::Effects::of(settings::Quality::Low);
+            for (i, n) in ["soft", "ao", "sss", "reflect", "gpu", "volume", "blur", "grade", "bloom"].iter().enumerate() {
+                *settings.fx.at(i) = f.split(',').any(|x| x == *n || x == "lahat");
+            }
+        }
+    }
 
     let mut app = App::new();
+    if still {
+        app.insert_resource(demo::Still);
+    }
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "Kampilan".into(),
@@ -73,7 +97,7 @@ fn main() {
         ..default()
     }))
     .init_state::<Screen>()
-    .add_plugins((isla::IslaPlugin, panahon::PanahonPlugin))
+    .add_plugins((isla::IslaPlugin, panahon::PanahonPlugin, ganda::GandaPlugin))
     .insert_resource(ClearColor(Color::srgb(0.10, 0.11, 0.12)))
     .insert_resource(settings)
     .init_resource::<Typing>()
@@ -86,20 +110,24 @@ fn main() {
     .init_resource::<rig::Grips>()
     .init_resource::<fx::Holes>()
     .init_resource::<voice::Talk>()
+    .init_resource::<session::Hall>()
+    .init_resource::<lipad::Balas>()
+    .init_resource::<lipad::Tutok>()
+    .add_message::<lipad::Whiz>()
     .add_message::<session::GameMsg>()
     .add_message::<menu::Click>()
     .add_observer(menu::on_activate)
     .add_systems(Startup, ((assets::load, fx::load_sounds, fx::setup, cars::load), (view::setup, hud::spawn)).chain())
-    .add_systems(PreUpdate, session::receive)
+    .add_systems(PreUpdate, (session::hall, session::receive).chain())
     .add_systems(
         Update,
         (
             (menu::pause, menu::keyboard.run_if(menu_open), menu::clicks, menu::replies, menu::hover, hud::chat).chain(),
             (view::controls, session::predict).chain(),
             (cars::sync, cars::index, cars::animate, cars::sounds, voice::update).chain(),
-            (soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::dummies, soldiers::blobs, soldiers::loot).chain(),
-            (view::camera, view::index_nodes, view::viewmodel, view::own_effects, view::own_steps, soldiers::events, fx::frags, fx::fires, fx::wicks).chain(),
-            (hud::events, hud::expire, hud::texts, hud::marks, hud::maps, hud::tags, hud::board, hud_visible).chain(),
+            (soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::own, soldiers::dummies, soldiers::blobs, soldiers::loot).chain(),
+            (view::camera, view::index_nodes, view::viewmodel, view::own_effects, view::own_steps, soldiers::events, lipad::fly, lipad::aim, lipad::tubes, krate::sync, fx::frags, fx::fires, fx::wicks).chain(),
+            (hud::events, hud::whizzes, hud::expire, hud::texts, hud::marks, hud::mils, hud::maps, hud::tags, hud::board, hud_visible).chain(),
             menu::draw,
             menu::cover,
         )
@@ -107,16 +135,25 @@ fn main() {
     )
     .add_systems(Update, (assets::mipmaps, assets::dress, assets::sun_quality, view::loops, view::detect, view::quality, view::cursor, fx::update, fx::volume, settings::autosave, hud::fit, view::resolution, view::adapt))
     .add_systems(Last, view::pace);
-    if photo.is_some() || demo.is_some() || opt("--demo-ride").is_some() {
+    if photo.is_some() || demo.is_some() || (opt("--demo-ride").is_some() || opt("--demo-armas").is_some()) {
         // mabagal ang bawat frame sa test machine; maliliit na hakbang para natural ang usok
         app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(60));
     }
     if let Some(dir) = photo {
-        app.add_systems(Update, cars::parade);
+        app.add_systems(Update, (cars::parade, krate::samples));
         app.insert_resource(demo::Photo::new(dir, opt("--only"))).add_systems(PostUpdate, demo::photo.before(TransformSystems::Propagate));
     }
-    if let Some(dir) = opt("--demo-ride") {
-        app.insert_resource(demo::Demo::new(dir, None)).init_resource::<demo::Trip>().add_systems(Update, demo::trip.before(session::predict));
+    if let Some(dir) = opt("--demo-ride").or(opt("--demo-armas")) {
+        let mut t = demo::Trip::default();
+        t.armas = opt("--demo-armas").is_some();
+        t.third = args.iter().any(|a| a == "--third");
+        app.insert_resource(demo::Demo::new(dir, None)).insert_resource(t).add_systems(Update, demo::trip.before(session::predict));
+    }
+    if let Some(dir) = opt("--demo-menu") {
+        if let Some(a) = opt("--address") {
+            app.world_mut().resource_mut::<settings::Settings>().address = a;
+        }
+        app.insert_resource(demo::Demo::new(dir.clone(), None)).insert_resource(demo::Pindot::new(dir)).add_systems(Update, demo::pindot.before(menu::clicks));
     }
     if let Some(dir) = demo {
         app.insert_resource(demo::Demo::new(dir, opt("--connect"))).add_systems(Update, demo::run.before(session::predict));

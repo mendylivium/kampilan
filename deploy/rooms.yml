@@ -1,0 +1,8 @@
+# Isang server na maraming room, walang accounts at walang database.
+#   docker compose -f deploy/rooms.yml up -d --build
+services:
+  game:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: game_server }
+    command: ["--name", "${NAME:-Kampilan Server}", "--rooms", "${ROOMS:-30}", "--max-players", "${PLAYERS:-300}"]
+    ports: ["27100:27100/udp"]
+    restart: unless-stopped

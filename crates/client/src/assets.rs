@@ -7,6 +7,7 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::gltf::GltfMaterialName;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, NotShadowCaster};
+use crate::ganda::{BalatExt, BalatMat};
 use bevy::prelude::*;
 use bevy::render::render_resource::WgpuFeatures;
 use bevy::render::renderer::RenderDevice;
@@ -31,6 +32,8 @@ pub struct Library {
     pub people: Vec<Handle<WorldAsset>>,
     pub arms: Vec<Handle<WorldAsset>>,
     pub leaves: Handle<HanginMat>,
+    /// Balat at damit ng mga tauhan, may subsurface scattering.
+    pub skins: HashMap<String, Handle<BalatMat>>,
     pub display: Handle<Font>,
     pub body: Handle<Font>,
     pub flash: Handle<StandardMaterial>,
@@ -95,7 +98,7 @@ pub fn linear_image(server: &AssetServer, f: &str) -> Handle<Image> {
     server.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(f.to_string())
 }
 
-pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<Assets<StandardMaterial>>, mut windy: ResMut<Assets<HanginMat>>, images: Res<Assets<Image>>) {
+pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<Assets<StandardMaterial>>, mut windy: ResMut<Assets<HanginMat>>, mut balat: ResMut<Assets<BalatMat>>, images: Res<Assets<Image>>) {
     let mut need_mips = vec![];
     // reserved muna ang handle; ilan-ilan lang ang aktwal na nilo-load para hindi lumobo ang memory
     let mut img = |file: String, srgb: bool| -> Handle<Image> {
@@ -105,9 +108,10 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
         h
     };
     let mut materials = HashMap::new();
+    let mut skins = HashMap::new();
     let names: Vec<String> = [
         "asphalt", "floor", "concrete", "container0", "container1", "container2", "container3", "metal", "steel", "bark", "rail", "wood", "burlap", "paint", "wallin", "hollow", "bamboo", "roof", "yero", "tiles", "planks", "pawid", "bato1", "bato2",
-        "k30_acc", "trapal", "graba", "tinda", "korte",
+        "k30_acc", "trapal", "graba", "tinda", "korte", "rocket", "bala81", "mortar_t",
     ]
     .into_iter()
     .map(String::from)
@@ -135,6 +139,9 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
         };
         // balat na kayumanggi: mas malalim kaysa sa orihinal na litrato
         let m = if LOOKS.iter().any(|l| l.0 == n.as_str()) { StandardMaterial { base_color: Color::linear_rgb(0.80, 0.735, 0.70), reflectance: 0.32, ..m } } else { m };
+        if LOOKS.iter().any(|l| l.0 == n.as_str()) {
+            skins.insert(n.to_string(), balat.add(BalatMat { base: m.clone(), extension: BalatExt { k: Vec4::new(1.0, 0.0, 0.0, 0.0) } }));
+        }
         if ["jeep", "jeepb", "trike", "motor"].contains(&n.as_str()) {
             // sunog na sasakyan
             let t = StandardMaterial { base_color: Color::linear_rgb(0.07, 0.06, 0.055), metallic: 0.3, reflectance: 0.15, ..m.clone() };
@@ -207,6 +214,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
         people: LOOKS.iter().map(|l| scene(l.0.into())).collect(),
         arms: LOOKS.iter().map(|l| scene(format!("{}_fp", l.0))).collect(),
         leaves,
+        skins,
         display: server.load("fonts/display.ttf"),
         body: server.load("fonts/body.ttf"),
         flash,
@@ -298,9 +306,12 @@ pub fn dress(mut commands: Commands, q: Query<(Entity, &GltfMaterialName), Added
             continue;
         }
         let mut ec = commands.entity(e);
-        ec.insert(MeshMaterial3d(lib.tinted(&name.0, 0)));
+        match lib.skins.get(name.0.as_str()) {
+            Some(h) => { ec.remove::<MeshMaterial3d<StandardMaterial>>().insert(MeshMaterial3d(h.clone())); }
+            None => { ec.insert(MeshMaterial3d(lib.tinted(&name.0, 0))); }
+        }
         if parents.iter_ancestors(e).any(|a| vm.contains(a)) {
-            ec.insert((InHand, NotShadowCaster, NoFrustumCulling));
+            ec.insert((InHand, NotShadowCaster, NoFrustumCulling, bevy::camera::visibility::RenderLayers::layer(crate::ganda::HAND_LAYER)));
         }
         if name.0 == "glass" {
             ec.insert(NotShadowCaster);

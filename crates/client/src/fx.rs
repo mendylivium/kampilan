@@ -8,6 +8,7 @@ use bevy::audio::{PlaybackSettings, SpatialScale, Volume};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
+use crate::ganda::{Buga, Butil, ButilMat, Uri};
 use bevy::prelude::*;
 use rand::Rng;
 use shared::{FIRE_RADIUS, FIRE_TIME, SMOKE_RADIUS, SMOKE_TIME, Surface, WeaponId};
@@ -38,11 +39,6 @@ pub struct Move {
     g: f32,
     spin: Vec3,
     floor: f32,
-}
-#[derive(Component)]
-pub struct Beam {
-    dir: Vec3,
-    left: f32,
 }
 #[derive(Component)]
 pub struct Puff {
@@ -100,8 +96,21 @@ pub struct Fx<'w, 's> {
     mats: ResMut<'w, Assets<StandardMaterial>>,
     holes: ResMut<'w, Holes>,
     vms: Query<'w, 's, (Entity, &'static Visibility), With<ViewModelRoot>>,
+    set: Res<'w, Settings>,
+    butil: Option<Res<'w, Butil>>,
+    bmats: ResMut<'w, Assets<ButilMat>>,
+    time: Res<'w, Time>,
 }
 impl Fx<'_, '_> {
+    /// GPU particles, kung bukas sa Settings. False = gamitin ang dating paraan.
+    fn gpu(&mut self, list: &[Buga]) -> bool {
+        let Some(b) = self.butil.as_ref().filter(|_| self.set.fx.gpu) else { return false };
+        let now = self.time.elapsed_secs_wrapped();
+        for x in list {
+            self.commands.spawn((b.make(&mut self.bmats, &self.lib, *x, now), Life { t: 0.0, max: x.life + 0.1 }));
+        }
+        true
+    }
     fn facing(n: Vec3) -> Quat {
         Quat::from_rotation_arc(Vec3::Z, n)
     }
@@ -110,6 +119,7 @@ impl Fx<'_, '_> {
             WeaponId::Sm9 => 0.09,
             WeaponId::P12 | WeaponId::S38 => 0.12,
             WeaponId::Lr7 | WeaponId::K30 | WeaponId::Vk12 => 0.26,
+            WeaponId::Rpg => 0.36,
             _ => 0.17,
         };
         let Some((e, _)) = self.vms.iter().find(|v| *v.1 == Visibility::Inherited) else { return };
@@ -127,14 +137,26 @@ impl Fx<'_, '_> {
         }
         self.commands.spawn((PointLight { color: Color::srgb(1.0, 0.8, 0.5), intensity: 26_000.0, range: 7.0, ..default() }, Life { t: 0.0, max: 0.05 }, Transform::from_translation(at + dir * 0.2)));
     }
-    pub fn tracer(&mut self, from: Vec3, to: Vec3) {
-        let d = to - from;
-        let len = d.length();
-        if len < 4.0 {
+    /// Guhit ng isang bala; ang lipad.rs ang nagpapagalaw.
+    pub fn beam(&mut self, t: Transform) -> Entity {
+        self.commands.spawn((Mesh3d(self.m.beam.clone()), MeshMaterial3d(self.m.tracer.clone()), NotShadowCaster, crate::lipad::Flying, t)).id()
+    }
+    /// Buga sa likod ng rocket launcher.
+    pub fn backblast(&mut self, at: Vec3, back: Vec3) {
+        let mut r = rand::rng();
+        self.commands.spawn((Glow(700_000.0), PointLight { color: Color::srgb(1.0, 0.75, 0.45), intensity: 700_000.0, range: 12.0, ..default() }, Life { t: 0.0, max: 0.12 }, Transform::from_translation(at)));
+        let b = Buga { uri: Uri::Apoy, count: 12, at, dir: back, speed: 11.0, spread: 0.16, size: 0.32, life: 0.16, gravity: 0.0, color: Vec4::new(16.0, 7.5, 2.4, 1.0), floor: -99.0, wide: 0.1 };
+        if self.gpu(&[b, Buga { uri: Uri::Usok, count: 80, speed: 13.0, spread: 0.30, size: 0.50, life: 2.3, gravity: -0.2, color: Vec4::new(0.62, 0.60, 0.57, 0.40), ..b }, Buga { uri: Uri::Kislap, count: 32, speed: 14.0, spread: 0.35, size: 0.005, life: 0.4, gravity: 6.0, color: Vec4::new(20.0, 10.0, 3.0, 1.0), ..b }]) {
             return;
         }
-        let dir = d / len;
-        self.commands.spawn((Mesh3d(self.m.beam.clone()), MeshMaterial3d(self.m.tracer.clone()), NotShadowCaster, Beam { dir, left: len - 1.5 }, Transform { translation: from + dir * 1.5, rotation: Quat::from_rotation_arc(Vec3::Z, dir), scale: Vec3::new(1.0, 1.0, 2.6) }));
+        for k in 0..5 {
+            self.puff(at + back * 0.35 * k as f32, back * (9.0 - k as f32), 0.35 + 0.12 * k as f32, 3.0, 0.10, Color::LinearRgba(LinearRgba::new(13.0, 6.0, 1.8, 0.9)));
+        }
+        for k in 0..12 {
+            let v = back * r.random_range(1.5..8.5) + Vec3::new(r.random_range(-0.9..0.9), r.random_range(-0.2..0.9), r.random_range(-0.9..0.9));
+            let g = r.random_range(0.55..0.72);
+            self.puff(at + back * 0.16 * k as f32, v, 0.45, 2.1, r.random_range(0.9..1.7), Color::srgba(g, g * 0.97, g * 0.93, 0.46));
+        }
     }
     pub fn shell(&mut self, at: Vec3, rot: Quat) {
         let mut r = rand::rng();
@@ -175,8 +197,17 @@ impl Fx<'_, '_> {
             self.puff(at + Vec3::Y * 0.25, Vec3::Y * 1.6, 0.25, 1.3, 0.5, c);
             return;
         }
-        self.puff(at + n * 0.05, n * 0.7, 0.12, 1.1, 0.55, c);
-        self.bits(at, n, 5, s == Surface::Metal, if s == Surface::Metal { 5.0 } else { 2.6 });
+        let l = c.to_linear();
+        let tint = Vec4::new(l.red, l.green, l.blue, 1.0);
+        let floor = if n.y > 0.6 { at.y } else { at.y - 1.3 };
+        let base = Buga { uri: Uri::Tipak, count: 12, at: at + n * 0.02, dir: n, speed: 4.2, spread: 0.75, size: 0.012, life: 1.1, gravity: 9.8, color: tint, floor, wide: 0.02 };
+        let metal = s == Surface::Metal;
+        let puff = Buga { uri: Uri::Usok, count: 12, dir: n, speed: 1.9, spread: 0.45, size: 0.14, life: 1.1, gravity: -0.15, color: tint.with_w(if metal { 0.16 } else { 0.42 }), wide: 0.05, ..base };
+        let hot = Buga { uri: Uri::Kislap, count: 32, speed: 9.0, spread: 0.8, size: 0.0045, life: 0.42, color: Vec4::new(20.0, 10.0, 3.0, 1.0), ..base };
+        if !(if metal { self.gpu(&[hot, puff]) } else { self.gpu(&[base, puff]) }) {
+            self.puff(at + n * 0.05, n * 0.7, 0.12, 1.1, 0.55, c);
+            self.bits(at, n, 5, metal, if metal { 5.0 } else { 2.6 });
+        }
         let roll = rand::rng().random_range(0.0..6.28);
         let e = self
             .commands
@@ -226,27 +257,51 @@ impl Fx<'_, '_> {
         // sunog na marka
         self.commands.spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.blob.clone()), NotShadowCaster, Life { t: 0.0, max: 40.0 }, Transform { translation: at + Vec3::Y * 0.03, rotation: Self::facing(Vec3::Y), scale: Vec3::splat(FIRE_RADIUS * 2.1) }));
     }
-    pub fn boom(&mut self, at: Vec3) {
+    /// `z`: 1 = granada, mas malaki ang rocket at mortar.
+    pub fn boom(&mut self, at: Vec3, z: f32) {
         let mut r = rand::rng();
-        self.commands.spawn((Glow(2_600_000.0), PointLight { color: Color::srgb(1.0, 0.7, 0.4), intensity: 2_600_000.0, range: 22.0, ..default() }, Life { t: 0.0, max: 0.22 }, Transform::from_translation(at + Vec3::Y * 0.6)));
-        for k in 0..6 {
-            let v = Vec3::new(r.random_range(-2.0..2.0), r.random_range(0.4..2.6), r.random_range(-2.0..2.0));
-            self.puff(at + Vec3::Y * 0.4 + v * 0.12, v * 1.4, 0.8, 4.0, 0.22, Color::LinearRgba(LinearRgba::new(12.0, 5.0 + 0.5 * k as f32, 1.3, 0.9)));
+        self.commands.spawn((Glow(2_600_000.0 * z * z), PointLight { color: Color::srgb(1.0, 0.7, 0.4), intensity: 2_600_000.0 * z * z, range: 22.0 * z, ..default() }, Life { t: 0.0, max: 0.22 * z }, Transform::from_translation(at + Vec3::Y * 0.6)));
+        let b = Buga { uri: Uri::Kislap, count: 200, at: at + Vec3::Y * 0.15, dir: Vec3::Y, speed: 17.0 * z, spread: 1.1, size: 0.010 * z, life: 1.3 * z.sqrt(), gravity: 9.8, color: Vec4::new(26.0, 12.0, 3.2, 1.0), floor: at.y - 0.12, wide: 0.15 };
+        let done = self.gpu(&[
+            b,
+            Buga { uri: Uri::Tipak, count: 80, speed: 12.0 * z, spread: 0.9, size: 0.035 * z, life: 2.4, color: Vec4::new(0.16, 0.125, 0.085, 1.0), ..b },
+            Buga { uri: Uri::Apoy, count: 32, speed: 6.5 * z, spread: 1.4, size: 0.85 * z, life: 0.36 * z, gravity: -2.0, color: Vec4::new(16.0, 7.5, 2.2, 1.0), wide: 0.5 * z, ..b },
+            Buga { uri: Uri::Usok, count: 80, speed: 5.2 * z, spread: 0.75, size: 0.95 * z, life: 3.0 * z, gravity: -0.45, color: Vec4::new(0.20, 0.185, 0.165, 0.50), wide: 0.6 * z, ..b },
+            Buga { uri: Uri::Singsing, count: 80, speed: 9.5 * z, spread: 0.0, size: 0.62 * z, life: 1.9 * z, gravity: -0.1, color: Vec4::new(0.50, 0.43, 0.33, 0.30), wide: 0.4, ..b },
+        ]);
+        self.commands.spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.blob.clone()), NotShadowCaster, Life { t: 0.0, max: 45.0 }, Transform { translation: at.with_y(at.y - 0.06), rotation: Self::facing(Vec3::Y), scale: Vec3::splat(2.6 * z) }));
+        if done {
+            return;
         }
-        for _ in 0..12 {
-            let v = Vec3::new(r.random_range(-1.6..1.6), r.random_range(0.3..1.9), r.random_range(-1.6..1.6));
+        for k in 0..(6.0 * z) as i32 {
+            let v = Vec3::new(r.random_range(-2.0..2.0), r.random_range(0.4..2.6), r.random_range(-2.0..2.0)) * z;
+            self.puff(at + Vec3::Y * 0.4 + v * 0.12, v * 1.4, 0.8 * z, 4.0 * z, 0.22 * z, Color::LinearRgba(LinearRgba::new(12.0, 5.0 + 0.5 * k as f32, 1.3, 0.9)));
+        }
+        for _ in 0..(12.0 * z) as i32 {
+            let v = Vec3::new(r.random_range(-1.6..1.6), r.random_range(0.3..1.9), r.random_range(-1.6..1.6)) * z;
             let g = r.random_range(0.2..0.42);
-            self.puff(at + Vec3::Y * 0.3 + v * 0.3, v, 1.0, 1.5, r.random_range(1.1..2.3), Color::srgba(g, g * 0.95, g * 0.88, 0.62));
+            self.puff(at + Vec3::Y * 0.3 + v * 0.3, v, 1.0 * z, 1.5 * z, r.random_range(1.1..2.3) * z, Color::srgba(g, g * 0.95, g * 0.88, 0.62));
         }
-        self.bits(at + Vec3::Y * 0.1, Vec3::Y, 26, true, 11.0);
-        self.bits(at + Vec3::Y * 0.1, Vec3::Y, 14, false, 7.0);
+        if z > 1.2 {
+            // haligi ng lupa at makapal na usok na pumapaitaas
+            for k in 0..9 {
+                let up = 3.0 + k as f32 * 0.95;
+                let g = r.random_range(0.15..0.28);
+                self.soot(at + Vec3::Y * (0.3 + 0.22 * k as f32), Vec3::new(r.random_range(-0.7..0.7), up, r.random_range(-0.7..0.7)), 0.9, 1.7, r.random_range(1.8..3.2), Color::srgba(g * 1.1, g, g * 0.86, 0.60));
+            }
+            for k in 0..14 {
+                let a = k as f32 * 0.449;
+                self.puff(at + Vec3::Y * 0.2, Vec3::new(a.cos() * 6.5, 0.6, a.sin() * 6.5) * z, 0.8, 2.2, 1.0, Color::srgba(0.58, 0.51, 0.40, 0.36));
+            }
+        }
+        self.bits(at + Vec3::Y * 0.1, Vec3::Y, (26.0 * z) as usize, true, 11.0 * z);
+        self.bits(at + Vec3::Y * 0.1, Vec3::Y, (14.0 * z * z) as usize, false, 7.0 * z);
     }
 }
 
 pub fn update(
     mut commands: Commands, time: Res<Time>, cam: Query<&GlobalTransform, With<MainCam>>, mut mats: ResMut<Assets<StandardMaterial>>,
-    mut q: Query<(Entity, &mut Life, &mut Transform, Option<&mut Move>, Option<&mut Puff>, Option<&MeshMaterial3d<StandardMaterial>>, Option<&Glow>, Option<&mut PointLight>, Option<&Cloud>, Option<&Tongue>), Without<Beam>>,
-    mut beams: Query<(Entity, &mut Beam, &mut Transform), Without<Life>>,
+    mut q: Query<(Entity, &mut Life, &mut Transform, Option<&mut Move>, Option<&mut Puff>, Option<&MeshMaterial3d<StandardMaterial>>, Option<&Glow>, Option<&mut PointLight>, Option<&Cloud>, Option<&Tongue>)>,
 ) {
     let dt = time.delta_secs();
     let face = cam.single().map_or(Quat::IDENTITY, |c| c.rotation());
@@ -301,14 +356,6 @@ pub fn update(
         }
         if let (Some(g), Some(mut p)) = (glow, light) {
             p.intensity = g.0 * (1.0 - k) * (1.0 - k);
-        }
-    }
-    for (e, mut b, mut t) in &mut beams {
-        let s = (260.0 * dt).min(b.left);
-        t.translation += b.dir * s;
-        b.left -= s;
-        if b.left <= 0.0 {
-            commands.entity(e).try_despawn();
         }
     }
 }
@@ -408,7 +455,8 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
 
 #[derive(Resource)]
 pub struct Sounds(HashMap<String, Handle<AudioSource>>);
-const NAMES: [&str; 77] = [
+const NAMES: [&str; 87] = [
+    "sagitsit0", "sagitsit1", "sagitsit2", "rpg", "rocket", "mortar", "mortar_karga", "sipol", "crate_lapag", "crate_bukas",
     "ar4", "rk7", "sm9", "lr7", "p12", "au5", "mg5", "dm14", "k30", "vk12", "s38", "mag_out", "mag_in", "bolt", "draw", "dry", "swing", "throw", "step_c0", "step_c1", "step_c2", "step_c3", "step_m0", "step_m1", "step_m2", "step_m3", "step_d0", "step_d1",
     "step_d2", "step_d3", "step_w0", "step_w1", "step_w2", "step_w3", "land", "hit", "headshot", "kill", "hurt", "impact0", "impact1", "impact2", "impact_m", "bounce", "boom", "ui", "start", "win", "lose", "ambient", "wind", "hum", "chute", "heal", "pick",
     "splash", "hiss", "zone", "alarm", "bounce", "preno", "makina_jeep", "makina_trike", "busina_jeep", "bomba1", "bomba2", "arangkada", "busina_trike", "ulan", "ulan_loob", "kulog0", "kulog1", "apoy", "basag", "balisong", "makina_motor", "busina_motor",
@@ -449,11 +497,20 @@ impl Sfx<'_, '_> {
     pub fn shot(&mut self, w: WeaponId, at: Vec3) {
         let (vol, reach) = match w.class() {
             2 => (0.9, 26.0),
+            _ if w == WeaponId::Rpg => (1.25, 60.0),
+            _ if w == WeaponId::Mortar => (1.2, 70.0),
             _ if w.stats().bolt || w == WeaponId::Dm14 => (1.15, 55.0),
             _ if w == WeaponId::Sm9 => (0.85, 26.0),
             _ => (1.0, 40.0),
         };
         self.far(w.stats().file, vol, at, reach);
+    }
+    /// Dumaan sa tabi mismo ng tenga: walang paghina.
+    pub fn near(&mut self, name: &str, vol: f32, at: Vec3) {
+        let ear = self.cam.single().map_or(Vec3::ZERO, |c| c.translation());
+        let Some(h) = self.sounds.0.get(name).cloned() else { return };
+        let p = ear + (at - ear).normalize_or(Vec3::Z);
+        self.commands.spawn((AudioPlayer::new(h), PlaybackSettings::DESPAWN.with_speed(rand::rng().random_range(0.92..1.10)).with_volume(Volume::Linear(vol.max(0.0))).with_spatial(true).with_spatial_scale(SpatialScale::new(1.0)), Transform::from_translation(p)));
     }
     /// Tunog na mas mabagal humina kaysa sa karaniwan.
     pub fn far(&mut self, name: &str, vol: f32, at: Vec3, reach: f32) {

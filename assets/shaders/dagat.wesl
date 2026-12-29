@@ -10,6 +10,10 @@ import bevy_pbr::render::{
 @group(3) @binding(101) var shape_s: sampler;
 @group(3) @binding(102) var wave_t: texture_2d<f32>;
 @group(3) @binding(103) var wave_s: sampler;
+@group(3) @binding(104) var<uniform> mirror: mat4x4<f32>;
+@group(3) @binding(105) var<uniform> glass: vec4<f32>;
+@group(3) @binding(106) var mirror_t: texture_2d<f32>;
+@group(3) @binding(107) var mirror_s: sampler;
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
@@ -50,6 +54,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.material.metallic = 0.0;
     pbr.N = normalize(vec3(n.x, 1.0, n.y));
     var out: FragmentOutput;
-    out.color = main_pass_post_lighting_processing(pbr, apply_pbr_lighting(pbr));
+    var lit = apply_pbr_lighting(pbr);
+    if glass.x > 0.5 && abs(glass.y) < 0.2 {
+        let clip = mirror * vec4(p.x, 0.0, p.y, 1.0);
+        let m_uv = clip.xy / max(clip.w, 0.001) * vec2(0.5, -0.5) + 0.5 + n * vec2(0.06, 0.09);
+        let seen = textureSampleLevel(mirror_t, mirror_s, clamp(m_uv, vec2(0.002), vec2(0.998)), 0.0).rgb;
+        let V = normalize(view.world_position - in.world_position.xyz);
+        let k2 = 0.02 + 0.98 * pow(1.0 - clamp(dot(V, normalize(vec3(n.x, 1.0, n.y))), 0.0, 1.0), 5.0);
+        let s2 = clamp(k2 * 1.1, 0.0, 0.85) * (1.0 - f) * smoothstep(0.02, 0.4, depth);
+        lit = vec4(mix(lit.rgb, seen * max(lit.a, 0.5), s2), max(lit.a, s2));
+    }
+    out.color = main_pass_post_lighting_processing(pbr, lit);
     return out;
 }
