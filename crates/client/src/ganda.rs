@@ -11,6 +11,9 @@ use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::camera::{Exposure, Hdr, RenderTarget};
 use bevy::core_pipeline::fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin};
 use bevy::core_pipeline::tonemapping::{Tonemapping, tonemapping};
+use bevy::anti_alias::contrast_adaptive_sharpening::cas;
+use bevy::anti_alias::fxaa::fxaa;
+use bevy::anti_alias::smaa::smaa;
 use bevy::core_pipeline::Core3dSystems;
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::BoxedSystem;
@@ -57,8 +60,25 @@ impl FullscreenMaterial for Kulay {
         "shaders/kulay.wesl".into()
     }
     fn schedule_configs(system: ScheduleConfigs<BoxedSystem>) -> ScheduleConfigs<BoxedSystem> {
-        system.in_set(Core3dSystems::PostProcess).after(tonemapping)
+        if luma() {
+            return system.in_set(Core3dSystems::PostProcess).after(tonemapping);
+        }
+        system.in_set(Core3dSystems::PostProcess).in_set(Pasa::Kulay).after(tonemapping).after(smaa).after(fxaa).after(cas)
     }
+}
+/// Ang mga pasa sa buong screen ay nagpapalitan ng iisang pares ng larawan (`post_process_write`), pero hindi ito alam ng Bevy:
+/// kapag walang tiyak na pagkakasunod ang dalawa, sabay silang tatakbo at minsan ay lumang larawan ang mababasa. Iyon ang kurap
+/// ng screen mula Medium pataas. Kaya BAWAT bagong pasa ay dapat may `.after` o `.before` sa lahat ng iba.
+/// Kaayusan: MainPass, Linis, Alon, (motion blur, bloom, tonemapping, smaa, cas ng Bevy), Kulay, Tanaw.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Pasa {
+    Linis,
+    Alon,
+    Kulay,
+}
+/// Pansubok: ang dating kaayusan na kumukurap.
+pub fn luma() -> bool {
+    std::env::var("KMP_LUMA").is_ok()
 }
 fn kulay(s: Sky) -> Kulay {
     let v = |a: [f32; 4]| Vec4::from(a);
@@ -86,7 +106,10 @@ impl FullscreenMaterial for Linis {
         "shaders/linis.wesl".into()
     }
     fn schedule_configs(system: ScheduleConfigs<BoxedSystem>) -> ScheduleConfigs<BoxedSystem> {
-        system.in_set(Core3dSystems::EarlyPostProcess)
+        if luma() {
+            return system.in_set(Core3dSystems::EarlyPostProcess);
+        }
+        system.in_set(Core3dSystems::EarlyPostProcess).in_set(Pasa::Linis).after(Core3dSystems::MainPass).before(Core3dSystems::PostProcess)
     }
 }
 

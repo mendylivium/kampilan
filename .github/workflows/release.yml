@@ -52,6 +52,11 @@ jobs:
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
             echo "::error::The version must look like 0.3.0"; exit 1
           fi
+          # The updater inside the game compares its own version with the one on the release.
+          CARGO="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          if [ "$TAG" != "$CARGO" ]; then
+            echo "::error::Cargo.toml says $CARGO, but the release would be $TAG. Change the version in Cargo.toml first, or leave the version empty."; exit 1
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - name: Draft release
         if: ${{ steps.tag.outputs.tag }}
@@ -97,6 +102,8 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Windows ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
           cargo build --release --locked -p client -p game_server -p master
+          cargo build --release --locked -p patch --features pack
+          cargo build --profile setup --locked -p setup
 
       - name: Test
         shell: bash
@@ -104,7 +111,7 @@ jobs:
           CARGO_INCREMENTAL: "0"
         run: |
           if [ "$RUNNER_OS" = Windows ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
-          cargo test --release --locked -p shared -p game_server
+          cargo test --release --locked -p shared -p game_server -p patch --features patch/pack
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
@@ -113,6 +120,9 @@ jobs:
           cp target/release/client pkg/Kampilan-Linux/kampilan
           cp target/release/game_server target/release/master pkg/Kampilan-Linux/
           cp -r assets packaging/README.txt docs/CREDITS.md pkg/Kampilan-Linux/
+          # .pak and .json: what the updater and the installer download, one piece per file
+          target/release/pack pkg/Kampilan-Linux dist/Kampilan-Linux "$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" packaging/BAGO.txt
+          cp target/setup/kampilan-setup dist/Kampilan-Setup-Linux
           tar -C pkg -czf dist/${{ matrix.file }} Kampilan-Linux
           # the server alone, small, for a VPS
           mkdir -p pkg/Kampilan-Server
@@ -130,6 +140,10 @@ jobs:
           Copy-Item target/release/client.exe "$pkg/kampilan.exe"
           Copy-Item target/release/game_server.exe, target/release/master.exe, packaging/README.txt, docs/CREDITS.md $pkg
           Copy-Item -Recurse assets "$pkg/assets"
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          target/release/pack.exe $pkg dist/Kampilan-Windows $v packaging/BAGO.txt
+          if ($LASTEXITCODE) { throw 'pack failed.' }
+          Copy-Item target/setup/kampilan-setup.exe dist/Kampilan-Setup.exe
           7z a -tzip -mx=5 dist/${{ matrix.file }} ./pkg/Kampilan-Windows
           if ($LASTEXITCODE) { throw '7z failed.' }
           Get-ChildItem dist | Format-Table Name, Length

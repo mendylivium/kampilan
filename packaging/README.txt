@@ -1,6 +1,7 @@
 KAMPILAN
 
 Buksan ang kampilan.exe (Windows) o ./kampilan (Linux), tapos "Practice kasama ang bots".
+May bagong bersyon? May lalabas na kahon sa menu: pindutin ang I-UPDATE. Ang nagbago lang ang ida-download, tapos kusang magre-restart.
 Dapat magkatabi ang program at ang assets folder. Kapag nag-crash, may crash.txt sa tabi ng program.
 
 WASD galaw at lipad | Shift takbo | Space talon, tawid sa railing at bintana, lundag sa eroplano, parachute
@@ -9,7 +10,7 @@ Mouse 1 putok | Mouse 2 tutok | R reload | F pulot, buksan ang crate, sakay o ba
 1 2 mahabang baril | 3 pistola | 4 bolo o balisong | 5 o G granada, molotov, smoke (pindutin ulit para lumipat)
 6 bandage | 7 first aid | H gamot | Q huling armas
 Jeep, tricycle, Rider 150, Touch 150, TROPA EV: WASD maneho | Space preno | Mouse 1 busina | Mouse 2 bomba (jeep) | E lipat ng upuan
-Tanke: nasa Kampo, o hulog ng eroplano. WASD takbo | mouse turret | Mouse 1 putok ng kanyon. RPG, mortar at granada lang ang nakakasira.
+Tanke: nasa Kampo, o hulog ng eroplano. WASD takbo | mouse turret | Mouse 1 putok ng kanyon | Mouse 2 scope. RPG, mortar at granada lang ang nakakasira.
   Mabigat ang turret: mga 7 segundo ang kalahating ikot. Iharap agad ang tanke sa kalaban.
   Apat ang sakay: driver, gunner sa taas (Kal .50: Mouse 1 putok, Mouse 2 tutok, R palit sinturon), at dalawang pasahero. E lipat ng upuan.
 FPV drone (nasa supply crate, minsan nasa lupa): K isuot ang goggles | mouse tingin | WASD lipad | Space taas | Ctrl baba | Shift bilis
@@ -17,7 +18,7 @@ FPV drone (nasa supply crate, minsan nasa lupa): K isuot ang goggles | mouse tin
 Puno, kubo, bakod, kahon at bariles: nasisira kapag binangga ng sasakyan o nasabugan. Ang kubo ay nasusunog din sa molotov at granada.
 Backhoe at bulldozer: nasa ginagawang kalsada sa San Pedro. WASD takbo | Mouse 2 busina.
   Backhoe: mouse ikot at braso, Mouse 1 hampas ng pala. Bulldozer: Mouse 1 angat o baba ng talim.
-Squad: kapag naubos ang buhay, NAKADOWN muna. HAWAKAN ang F sa tabi ng kakampi nang 6 segundo para buhayin.
+Squad: kapag naubos ang buhay, NAKADOWN muna: nakakausog nang mabagal pero hindi makakabaril. HAWAKAN ang F sa tabi ng kakampi nang 6 segundo para buhayin.
 Granada, molotov, smoke: hawakan ang Mouse 1 para bumwelo, bitawan para ihagis.
 Sabit: lumapit sa likod ng jeep na may driver, tapos F. Pwedeng bumaril habang nakasabit.
 Boses: hawakan ang V (hanggang 45 m) | N mute ng lahat

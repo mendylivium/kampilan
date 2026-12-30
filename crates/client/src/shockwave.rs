@@ -4,6 +4,7 @@ use bevy::asset::AssetServer;
 use bevy::core_pipeline::{Core3d, Core3dSystems, FullscreenShader};
 use bevy::ecs::query::QueryItem;
 use bevy::prelude::*;
+use crate::ganda::Pasa;
 use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex, ExtractComponent, ExtractComponentPlugin, UniformComponentPlugin};
 use bevy::render::render_resource::binding_types::{sampler, texture_2d, texture_depth_2d, uniform_buffer};
 use bevy::render::render_resource::*;
@@ -41,7 +42,7 @@ impl Plugin for ShockwavePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((ExtractComponentPlugin::<Alon>::default(), UniformComponentPlugin::<Alon>::default()));
         if let Some(r) = app.get_sub_app_mut(RenderApp) {
-            r.add_systems(RenderStartup, begin).add_systems(Render, prepare.in_set(RenderSystems::Prepare)).add_systems(Core3d, draw.in_set(Core3dSystems::EarlyPostProcess));
+            r.add_systems(RenderStartup, begin).add_systems(Render, prepare.in_set(RenderSystems::Prepare)).add_systems(Core3d, if crate::ganda::luma() { draw.in_set(Core3dSystems::EarlyPostProcess) } else { draw.in_set(Core3dSystems::EarlyPostProcess).in_set(Pasa::Alon).after(Pasa::Linis).after(Core3dSystems::MainPass).before(Core3dSystems::PostProcess) });
         }
     }
 }

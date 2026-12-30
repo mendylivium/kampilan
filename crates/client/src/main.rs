@@ -22,6 +22,7 @@ mod shockwave;
 mod sira;
 mod settings;
 mod soldiers;
+mod update;
 mod view;
 mod voice;
 mod yupi;
@@ -71,6 +72,10 @@ fn main() {
         nettest::run();
         return;
     }
+    // ituloy ang update na naputol, bago basahin ang anumang file ng laro
+    if args.len() == 1 && update::resume() {
+        return;
+    }
     let demo = opt("--demo");
     let photo = opt("--photo");
     let still = photo.is_some() || demo.is_some() || opt("--demo-ride").is_some() || (opt("--demo-armas").or(opt("--demo-tanke")).or(opt("--demo-wasak")).or(opt("--demo-drone"))).is_some() || opt("--demo-menu").is_some();
@@ -100,13 +105,14 @@ fn main() {
             ..default()
         }),
         ..default()
-    }))
+    }).set(hilo()))
     .init_state::<Screen>()
     .add_plugins((isla::IslaPlugin, panahon::PanahonPlugin, ganda::GandaPlugin, fpv::FpvPlugin))
     .insert_resource(ClearColor(Color::srgb(0.10, 0.11, 0.12)))
     .insert_resource(settings)
     .init_resource::<Typing>()
     .init_resource::<menu::Menu>()
+    .init_resource::<update::Update>()
     .init_resource::<session::Wish>()
     .init_resource::<session::Eye>()
     .init_resource::<session::Notice>()
@@ -136,7 +142,8 @@ fn main() {
             (lambot::listen, soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::own, soldiers::dummies, soldiers::blobs, soldiers::loot).chain(),
             ((fpv::look, view::camera, fpv::drones).chain(), view::index_nodes, view::viewmodel, view::own_effects, view::own_steps, soldiers::events, lipad::fly, lipad::aim, lipad::tubes, krate::sync, fx::alon, fx::pelikula, fx::frags, fx::fires, fx::wicks).chain(),
             (sira::update, sira::galaw, sira::sigaan).chain(),
-            (hud::events, hud::whizzes, hud::expire, hud::texts, hud::marks, hud::mils, hud::maps, hud::tags, hud::kanyon, hud::board, hud_visible).chain(),
+            (hud::events, hud::whizzes, hud::expire, hud::texts, hud::marks, hud::mils, hud::maps, hud::tags, hud::kanyon, hud::silip, hud::board, hud_visible).chain(),
+            update::show,
             menu::draw,
             menu::cover,
         )
@@ -147,6 +154,9 @@ fn main() {
     if photo.is_some() || demo.is_some() || (opt("--demo-ride").is_some() || (opt("--demo-armas").or(opt("--demo-tanke")).or(opt("--demo-wasak")).or(opt("--demo-drone"))).is_some()) {
         // mabagal ang bawat frame sa test machine; maliliit na hakbang para natural ang usok
         app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(60));
+    }
+    if !still || std::env::var("KMP_UPDATE").is_ok() {
+        app.add_systems(Startup, update::begin);
     }
     if let Some(dir) = photo {
         app.add_systems(Update, ((cars::parade, cars::tikas), krate::samples));
@@ -217,6 +227,11 @@ fn prof(app: &mut App) {
     o.insert_after(PostUpdate, Mark(3));
     o.insert_after(Last, Mark(4));
     o.insert_after(Mark(4), Mark(5));
+}
+
+/// `KMP_HILO=8`: ganito karaming thread kahit kakaunti ang core, para lumabas ang mga gulo sa pagkakasabay.
+fn hilo() -> bevy::app::TaskPoolPlugin {
+    std::env::var("KMP_HILO").ok().and_then(|n| n.parse().ok()).map_or(default(), |n| bevy::app::TaskPoolPlugin { task_pool_options: bevy::app::TaskPoolOptions::with_num_threads(n) })
 }
 
 fn menu_open(t: Res<Typing>, s: Res<State<Screen>>) -> bool {

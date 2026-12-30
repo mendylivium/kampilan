@@ -45,6 +45,13 @@ pub struct Dot;
 pub struct Kanyon;
 #[derive(Component)]
 pub struct ScopeUi;
+/// Scope ng tanke: bintana, layo ng tinititigan, at anggulo ng turret sa katawan.
+#[derive(Component)]
+pub struct TankUi;
+#[derive(Component)]
+pub struct TankRange;
+#[derive(Component)]
+pub struct TankHull;
 #[derive(Component)]
 pub struct HitMark;
 #[derive(Component)]
@@ -186,6 +193,38 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
     commands.insert_resource(HudState::default());
     commands.spawn((HudRoot, Node { width: percent(100), height: percent(100), ..default() }, GlobalZIndex(1))).with_children(|root| {
         // scope ng mga sniper
+        root.spawn((TankUi, Node { width: percent(100), height: percent(100), ..abs() }, Visibility::Hidden)).with_children(|p| {
+            p.spawn((Node { width: percent(100), height: percent(100), ..abs() }, BackgroundColor(Color::srgba(0.10, 0.30, 0.14, 0.10))));
+            // bilugang bintana: makapal na gilid ang nagtatakip sa labas
+            p.spawn(Node { left: percent(12), right: percent(12), top: percent(7), bottom: percent(7), ..abs() }).with_children(|p| {
+                p.spawn((Node { left: px(-700), right: px(-700), top: px(-700), bottom: px(-700), border: UiRect::all(px(700)), border_radius: BorderRadius::all(px(810)), ..abs() }, BorderColor::all(Color::srgb(0.006, 0.008, 0.007))));
+                p.spawn((Node { left: px(-3), right: px(-3), top: px(-3), bottom: px(-3), border: UiRect::all(px(4)), border_radius: BorderRadius::all(px(112)), ..abs() }, BorderColor::all(Color::srgba(0.20, 0.26, 0.20, 0.9))));
+            });
+            let ink = Color::srgba(0.62, 1.0, 0.62, 0.92);
+            let mut bar = |x: f32, y: f32, w: f32, h: f32| { p.spawn((Node { left: percent(50), top: percent(50), margin: UiRect { left: px(x), top: px(y), ..default() }, width: px(w), height: px(h), ..abs() }, BackgroundColor(ink), Outline { width: px(1), offset: px(0), color: Color::srgba(0.0, 0.0, 0.0, 0.45) })); };
+            // krus na may puwang, at mga guhit sa gilid
+            for (x, y, w, h) in [(-150.0, -1.0, 120.0, 2.0), (30.0, -1.0, 120.0, 2.0), (-1.0, 30.0, 2.0, 120.0), (-1.0, -54.0, 2.0, 24.0), (-1.0, -1.0, 2.0, 2.0)] { bar(x, y, w, h); }
+            for k in 1..4 {
+                let d = 30.0 + k as f32 * 30.0;
+                for x in [-d, d] { bar(x - 1.0, -6.0, 2.0, 12.0); }
+                bar(-8.0, d, 16.0, 2.0);
+            }
+            // sulok ng tutukan
+            for (x, y) in [(-22.0f32, -22.0f32), (22.0, -22.0), (-22.0, 22.0), (22.0, 22.0)] {
+                bar(if x < 0.0 { x } else { x - 9.0 }, y - if y > 0.0 { 2.0 } else { 0.0 }, 9.0, 2.0);
+                bar(x - if x > 0.0 { 2.0 } else { 0.0 }, if y < 0.0 { y } else { y - 9.0 }, 2.0, 9.0);
+            }
+            p.spawn((TankRange, Text::new(""), lib.text(19.0), TextColor(ink), TextShadow { offset: Vec2::ONE, color: Color::BLACK }, Node { left: percent(50), top: percent(50), margin: UiRect { left: px(40), top: px(36), ..default() }, ..abs() }));
+            p.spawn((Text::new(format!("{:.1}x", 1.0 / crate::view::SILIP)), lib.text(19.0), TextColor(ink), TextShadow { offset: Vec2::ONE, color: Color::BLACK }, Node { right: percent(17), top: percent(13), ..abs() }));
+            // katawan ng tanke mula sa itaas; pataas = saan nakatingin
+            p.spawn(Node { left: percent(17), bottom: percent(15), width: px(64), height: px(64), ..abs() }).with_children(|p| {
+                p.spawn((TankHull, Node { left: px(18), top: px(8), width: px(28), height: px(48), border: UiRect::all(px(2)), border_radius: BorderRadius::all(px(4)), ..abs() }, BorderColor::all(ink), UiTransform::IDENTITY)).with_children(|p| {
+                    p.spawn((Node { left: px(5), top: px(3), width: px(14), height: px(3), ..abs() }, BackgroundColor(ink)));
+                });
+                p.spawn((Node { left: px(31), top: px(-4), width: px(2), height: px(36), ..abs() }, BackgroundColor(ink)));
+                p.spawn((Node { left: px(25), top: px(25), width: px(14), height: px(14), border_radius: BorderRadius::MAX, ..abs() }, BackgroundColor(ink)));
+            });
+        });
         root.spawn((ScopeUi, Node { width: percent(100), height: percent(100), justify_content: JustifyContent::Center, ..abs() }, Visibility::Hidden)).with_children(|p| {
             let black = BackgroundColor(Color::BLACK);
             p.spawn((Node { flex_grow: 1.0, height: percent(100), ..default() }, black));
@@ -743,7 +782,7 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                     }
                 }
                 _ if car.is_some_and(|c| c.2 == Hop::Hang) => "Pwedeng bumaril habang nakasabit".into(),
-                _ if car.is_some_and(|c| c.1.armor()) => "WASD   mouse turret   click putok ng kanyon".into(),
+                _ if car.is_some_and(|c| c.1.armor()) => "WASD   mouse turret   click kanyon   kanan scope".into(),
                 _ if car.is_some_and(|c| c.1 == Ride::Hukay) => "WASD   mouse braso at ikot   click hampas ng pala".into(),
                 _ if car.is_some_and(|c| c.1 == Ride::Dozer) => "WASD   click angat o baba ng talim".into(),
                 _ if car.is_some() => "WASD   SPACE preno   click busina".into(),
@@ -782,7 +821,7 @@ let base = format!("{:.0} km/h      Kondisyon {hp}%", c.map_or(0.0, |c| c.now.sp
                         } else if m.car.is_none() {
                             format!("{base}      E  Lipat upuan      F  Baba")
                         } else if c.is_some_and(|c| c.now.kind.armor()) {
-                            format!("{base}      Mouse  Turret      Click  Kanyon      SPACE  Preno      E  Upuan      F  Baba")
+                            format!("{base}      Mouse  Turret      Click  Kanyon      Kanan  Scope      SPACE  Preno      E  Upuan      F  Baba")
                         } else if c.is_some_and(|c| c.now.kind == Ride::Hukay) {
                             format!("{base}      Mouse  Ikot at braso      Click  Hampas ng pala      Kanan  Busina      F  Baba")
                         } else if c.is_some_and(|c| c.now.kind == Ride::Dozer) {
@@ -1091,7 +1130,7 @@ pub fn tags(win: Query<&Window>, session: Option<Res<Session>>, scale: Res<UiSca
         {
             let mate = s.mate(id);
             let d = r.pos.distance(eye);
-            let aimed = || d < 60.0 && s.me.is_some() && hit_player(eye, fwd, &Pose { pos: r.pos, yaw: r.yaw, crouch: r.crouch, prone: r.prone, tail: 0.0 }).is_some_and(|h| s.world.raycast(eye, fwd, h.0, true).is_none());
+            let aimed = || d < 60.0 && s.me.is_some() && hit_player(eye, fwd, &Pose { pos: r.pos, yaw: r.yaw, crouch: r.crouch, prone: r.prone, down: r.flags & shared::net::F_DOWN != 0, tail: 0.0 }).is_some_and(|h| s.world.raycast(eye, fwd, h.0, true).is_none());
             if (mate || aimed()) && let Some(sd) = soldiers.iter().find(|x| x.id == id) && let Ok(p) = c.world_to_viewport(ct, sd.head) {
                 show = true;
                 // mas maliit ang camera kaysa sa window kapag binabaan ang render scale
@@ -1135,6 +1174,25 @@ pub fn kanyon(win: Query<&Window>, session: Option<Res<Session>>, scale: Res<UiS
         let p = p * z / scale.0;
         (n.left, n.top) = (px(p.x), px(p.y));
         *b = BorderColor::all(if k.rev > 0.0 { RED.with_alpha(0.8) } else { GREEN });
+    }
+}
+
+/// Scope ng tanke habang nakapindot ang kanang click.
+pub fn silip(session: Option<Res<Session>>, feel: Res<crate::view::Feel>, wish: Res<Wish>, cam: Query<&GlobalTransform, With<MainCam>>, mut ui: Query<&mut Visibility, With<TankUi>>, mut far: Query<&mut Text, With<TankRange>>, mut hull: Query<&mut UiTransform, With<TankHull>>) {
+    let (Some(s), Ok(mut v)) = (session, ui.single_mut()) else { return };
+    let car = s.me.and_then(|m| m.car).filter(|c| c.kind.armor() && feel.silip > 0.5);
+    v.set_if_neq(if car.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    let (Some(car), Ok(c)) = (car, cam.single()) else { return };
+    let (from, dir) = (c.translation(), c.forward().as_vec3());
+    let id = s.me.and_then(|m| m.seat).map(|x| x.car);
+    let wall = s.world.raycast(from, dir, 900.0, true).map_or(900.0, |h| h.t);
+    let d = s.cars.iter().filter(|c| Some(*c.0) != id).filter_map(|c| c.1.now.ray(from, dir, wall)).fold(wall, f32::min);
+    if let Ok(mut t) = far.single_mut() {
+        let x = if d > 890.0 { "--- m".to_string() } else { format!("{d:.0} m") };
+        if t.0 != x { t.0 = x; }
+    }
+    if let Ok(mut t) = hull.single_mut() {
+        t.rotation = Rot2::radians(wish.yaw - car.yaw);
     }
 }
 

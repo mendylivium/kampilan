@@ -7,3 +7,5 @@
 *.wav binary
 *.ttf binary
 *.z binary
+*.webp binary
+*.ico binary

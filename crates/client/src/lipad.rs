@@ -80,12 +80,12 @@ pub fn fly(
                     continue;
                 }
                 let tail = if v.prone > 0.5 { lying_tail(&s.world, v.pos, v.yaw) } else { 0.0 };
-                if let Some((t, _)) = hit_player(from, dir, &Pose { pos: v.pos, yaw: v.yaw, crouch: v.crouch, prone: v.prone, tail }) && t < limit(&best) {
+                if let Some((t, _)) = hit_player(from, dir, &Pose { pos: v.pos, yaw: v.yaw, crouch: v.crouch, prone: v.prone, down: v.flags & shared::net::F_DOWN != 0, tail }) && t < limit(&best) {
                     best = Some((t, Tama::Flesh));
                 }
             }
             if let Some(m) = me.filter(|m| Some(l.by) != s.id && m.pos.distance_squared(from) < (len + 3.0).powi(2))
-                && let Some((t, _)) = hit_player(from, dir, &Pose { pos: m.pos, yaw: m.yaw, crouch: m.crouch, prone: m.prone, tail: 0.0 })
+                && let Some((t, _)) = hit_player(from, dir, &Pose { pos: m.pos, yaw: m.yaw, crouch: m.crouch, prone: m.prone, down: m.down, tail: 0.0 })
                 && t < limit(&best)
             {
                 best = Some((t, Tama::Flesh));

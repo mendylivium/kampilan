@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 shared.workspace = true
 game_server.workspace = true
+patch.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 renet.workspace = true
@@ -14,4 +15,7 @@ rand.workspace = true
 ureq.workspace = true
 cpal = "0.17.3"
 unsafe-libopus = "0.2.0"
-bevy = { version = "=0.20.1", default-features = false, features = ["3d", "ui", "audio", "wav", "jpeg", "experimental_pbr_pcss"] }
+bevy = { version = "=0.20.1", default-features = false, features = ["3d", "ui", "audio", "wav", "jpeg", "webp", "experimental_pbr_pcss"] }
+
+[build-dependencies]
+winresource = "0.1.34"

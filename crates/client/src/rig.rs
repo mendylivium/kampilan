@@ -695,13 +695,73 @@ fn blend(a: (Joints, Transform, Vec3), b: (Joints, Transform, Vec3), k: f32) -> 
     (std::array::from_fn(|n| (a.0[n].0.lerp(b.0[n].0, k), a.0[n].1.slerp(b.0[n].1, k))), gun, a.2.lerp(b.2, k))
 }
 
+/// Nakadown: nakasalampak nang patagilid, nakasandal sa isang kamay, hawak ng kabila ang sugat; nakatayo ang isang tuhod,
+/// nakatiklop sa lupa ang isa. Kapag gumagalaw: umaabot ang kamay, tumutulak ang paa, at kinakaladkad ang balakang.
+fn salampak(rest: &Rest, rifle: &Hold, i: &PoseIn, ground: &dyn Fn(f32, f32) -> f32) -> (Joints, Transform, Vec3) {
+    const HAKBANG: f32 = 0.58;
+    let mut b = Build::new(rest);
+    let speed = (i.fwd * i.fwd + i.side * i.side).sqrt();
+    let go = smooth(speed / 0.45);
+    let dir = if speed > 0.05 { Vec3::new(i.side, 0.0, -i.fwd) / speed } else { Vec3::NEG_Z };
+    let ph = i.phase / std::f32::consts::TAU * stride(speed, 0.86) / HAKBANG;
+    let g = |v: Vec3| ground(v.x, v.z).clamp(-0.35, 0.35);
+    // 0.62 ng siklo ay nakatukod at naiiwan sa lupa, ang natitira ay nakaangat papunta sa unahan
+    let step = |off: f32| {
+        const D: f32 = 0.62;
+        let u = (ph + off).rem_euclid(1.0);
+        let half = HAKBANG * D * 0.5;
+        if u < D { (half - u / D * half * 2.0, 0.0) } else { let v = (u - D) / (1.0 - D); (-half + smooth(v) * half * 2.0, (v * std::f32::consts::PI).sin()) }
+    };
+    let t = i.time;
+    let pant = (t * 2.3).sin();
+    let heave = (ph * std::f32::consts::TAU + 0.8).sin() * go;
+    // ang mga binti ay nakaturo sa kaliwa ng tinitingnan
+    const PIHIT: f32 = 1.72;
+    let at = |a: f32| Quat::from_rotation_y(PIHIT + a);
+    let base = at(0.0);
+    let hip = base * Vec3::new(0.02, 0.0, -0.06);
+    b.p[0] = hip + Vec3::Y * (g(hip) + 0.092 + 0.030 * heave.max(0.0));
+    b.q[0] = base * Quat::from_rotation_z(-0.24) * Quat::from_rotation_x(0.64 + 0.05 * heave);
+    b.q[1] = at(-0.18) * Quat::from_rotation_z(-0.24) * Quat::from_rotation_x(0.56 + 0.02 * pant + 0.06 * heave);
+    b.q[2] = at(-0.52) * Quat::from_rotation_z(-0.12) * Quat::from_rotation_x(0.30 + 0.03 * pant + 0.05 * heave);
+    // nakatingin sa tinititigan, lumalaylay paminsan-minsan
+    let droop = -0.16 - 0.16 * (t * 0.6).sin().max(0.0) + 0.03 * pant + i.pitch.clamp(-0.5, 0.6) * 0.55;
+    b.q[4] = Quat::from_euler(EulerRot::YXZ, 0.30 + 0.06 * (t * 0.5).sin(), droop, -0.10);
+    b.q[3] = b.q[2].slerp(b.q[4], 0.5);
+    for k in 1..5 {
+        b.place(k);
+    }
+    let sho = |b: &Build, k: usize| b.p[2] + b.q[2] * (b.rest(SIDE[k] + ARM) - b.rest(2));
+    // kanang kamay: nakatukod sa lupa sa likod ng balikat
+    let s0 = sho(&b, 0);
+    let out = (base * Vec3::new(0.62, 0.0, 0.78)).normalize();
+    let (s, up) = step(0.0);
+    let mut w = (s0 + out * 0.17 + dir * s * go).with_y(0.0);
+    w.y = g(w) + 0.065 + 0.09 * up * go;
+    let q = Quat::from_euler(EulerRot::YXZ, (-out.x).atan2(-out.z) - 0.35, -1.34 + 0.5 * up * go, 0.0);
+    let f = loose(rifle, 0).map(|q| Quat::IDENTITY.slerp(q, 0.25 + 0.4 * up * go));
+    b.arm(0, w, q, &f, out + Vec3::Y * 0.25, Vec3::new(0.0, 0.06, 0.0));
+    // kaliwang kamay: nakadiin sa sugat sa tiyan
+    let w = b.p[1] + b.q[1] * Vec3::new(0.035, 0.035, -0.165 + 0.004 * pant);
+    let q = b.q[1] * Quat::from_euler(EulerRot::YXZ, -1.25, 0.15, 0.10);
+    b.arm(1, w, q, &loose(rifle, 1), b.q[1] * Vec3::new(-1.0, -0.45, -0.15), Vec3::ZERO);
+    // kaliwang binti: nakatayo ang tuhod, tumutulak ang paa
+    let (s, up) = step(0.5);
+    let mut foot = hip + base * Vec3::new(-0.15, 0.0, -0.47) + dir * s * 0.75 * go;
+    foot.y = g(foot) + b.rest(SIDE[1] + FOOT).y + 0.07 * up * go;
+    b.leg(1, foot, base * Quat::from_rotation_y(0.22), 0.0, base * Vec3::new(-0.30, 1.0, -0.25));
+    // kanang binti: nakatiklop at nakahiga sa lupa
+    let mut foot = hip + base * Vec3::new(0.0, 0.0, -0.45) + dir * s * 0.25 * go;
+    foot.y = g(foot) + 0.075;
+    b.leg(0, foot, base * Quat::from_rotation_y(-0.25) * Quat::from_rotation_z(-1.42), 0.0, base * Vec3::new(1.0, 0.16, -0.25));
+    // nakasukbit sa likod ang baril: hindi iginuguhit
+    (b.done(), Transform::from_xyz(0.0, 0.4, 0.2).with_scale(Vec3::splat(0.0001)), Vec3::ZERO)
+}
+
 /// Nakadapa: ang ugat ay nasa ilalim ng ulo, ang katawan ay nasa likod nito. Gumagapang kapag gumagalaw.
 fn lying(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn(f32, f32) -> f32) -> (Joints, Transform, Vec3) {
     if i.down {
-        // hila-hila ang sarili; nakatago ang baril
-        let (pose, mut gun, mag) = lying(rest, &Hold::default(), rifle, &PoseIn { down: false, weapon: WeaponId::Bolo, reload: -1.0, kick: 0.0, pitch: i.pitch.clamp(-0.25, 0.35) - 0.12 + 0.05 * (i.time * 2.2).sin(), ..*i }, ground);
-        gun.scale = Vec3::splat(0.0001);
-        return (pose, gun, mag);
+        return salampak(rest, rifle, i, ground);
     }
     let mut b = Build::new(rest);
     let speed = (i.fwd * i.fwd + i.side * i.side).sqrt();

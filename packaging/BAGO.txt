@@ -1,0 +1,8 @@
+Mga nakikita sa update card ng laro. Isang bahagi bawat bersyon: "## bersyon", tapos mga linyang may "- ".
+
+## 0.3.5
+- Update sa loob ng laro, at maliit na installer
+- Wala nang kurap ang screen sa Medium pataas
+- Tanke: scope sa kanang click, at gumagalaw na ang belt
+- Nakadown: nakasalampak at hawak ang sugat, nakakausog nang mabagal
+- FPV drone at gunner ng tanke (mula 0.3.4)

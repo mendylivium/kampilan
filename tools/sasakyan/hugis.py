@@ -1,6 +1,6 @@
 """Hugis ng jeepney at tricycle -> assets/models/{jeep,trike}.glb. Blender axes: +Y harap, +X kanan, +Z taas.
 Mga node: "katawan" at mga gulong "g0".. na may sariling gitna (umiikot sa X; ang mga nasa harap ay lumiliko sa Z)."""
-import os, sys
+import os, sys, json
 D = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [os.path.join(D, "..", "blender"), D]
 from common import *
 import pinta
@@ -468,9 +468,8 @@ def tank():
         n = len(pt); x0, x1 = lo(q * .97, q * 1.44); L = []
         for i in range(n + 1): p = V((0, *pt[i % n])); d = (V((0, *pt[(i + 1) % n])) - V((0, *pt[i - 1 if i else n - 1]))).normalized(); o = V((0, d.z, -d.y)) * .034; L.append([V((x0, 0, 0)) + p + o, V((x1, 0, 0)) + p + o, V((x1, 0, 0)) + p - o, V((x0, 0, 0)) + p - o])
         s.loft(L, "goma", close=False, smooth=20); s.loft([[l[3], l[0]] for l in L], "goma", smooth=20)
-        for i in range(n):   # mga ngipin ng uod
-            a, c = V((0, *pt[i])), V((0, *pt[(i + 1) % n])); m = max(1, round((c - a).length / .19)); d = (c - a).normalized(); o = V((0, d.z, -d.y))
-            for j in range(m): h = a.lerp(c, (j + .5) / m); e = d * .055; out = o * (-.066); mid = o * (-.030); r = [[V((x, 0, 0)) + h + e * u + w for u, w in ((-1, mid), (-.8, out), (.8, out), (1, mid))] for x in (x0 + .01, x1 - .01)]; s.loft(r, "bakal", close=True, smooth=10)
+        # mga ngipin ng uod: isang piraso lang; ang client ang nagpaparami at nagpapagalaw nito sa landas
+        if q > 0: ngipin = kabit(s, pt, x0 + .01, x1 - .01, ((-.055, .030), (-.044, .066), (.044, .066), (.055, .030)))
         # gulong na pang-ibabaw, sprocket at idler
         for y, z, r in ((b_[0], b_[1], .25), (f[0], f[1], .24)): s.lathe([(r, -.17), (r, .17), (r * .75, .19), (.08, .16), (.07, .21), (.001, .215)], (q * 1.205, y, z), "X" if q > 0 else "-X", "upuan", 18)
         for y in (-1.4, .0, 1.4): s.add(cyl((q * 1.02, y, .93), (q * 1.36, y, .93), .075, "dark", seg=10), "upuan")
@@ -520,7 +519,13 @@ def tank():
         for i in range(6):
             y = 1.72 - i * .69; keep, s.parts = s.parts, []; k = 1 if q > 0 else -1; s.lathe([(.27, -.17), (.325, -.17), (.325, -.03), (.27, -.03), (.27, .03), (.325, .03), (.325, .17), (.26, .17)], (0, 0, 0), "X", "goma", 22, True); s.lathe([(.27, .165), (.24, .13), (.12, .10), (.095, .175), (.001, .18)], (0, 0, 0), "X" if q > 0 else "-X", "upuan", 22); s.add(cyl((-.02 * k, 0, 0), (.02 * k, 0, 0), .27, "dark", seg=22, bevel=0), "upuan"); [s.lathe([(.016, 0), (.012, .012)], (k * .118, math.cos(a) * .165, math.sin(a) * .165), "X" if q > 0 else "-X", "bakal", 6) for a in [j * math.tau / 8 for j in range(8)]]
             w = join(s.parts, f"g{len(W)}"); tatlo(w); w.location = (q * 1.205, y, .395); s.parts = keep; W.append(w)
-    s.tapos(W + [tore, baril, braso])
+    s.tapos(W + [tore, baril, braso, ngipin])
+
+
+def kabit(s, pt, x0, x1, hugis):
+    """Isang ngipin ng uod (harap = +Y, labas = +Z) na ang gitna ay nasa pinagmulan; ang landas ay papunta sa assets/uod.json"""
+    f = ROOT + "/assets/uod.json"; J = json.load(open(f)) if os.path.exists(f) else {}; J[s.name] = dict(x=round((x0 + x1) / 2, 4), pts=[[round(a, 4), round(b, 4)] for a, b in pt]); json.dump(J, open(f, "w"), separators=(",", ":"), sort_keys=True)
+    base, s.parts = s.parts, []; w = (x1 - x0) / 2; s.loft([[V((x, y, z)) for y, z in hugis] for x in (-w, w)], "bakal", close=True, smooth=10); n = join(s.parts, "kabit"); tatlo(n); s.parts = base; return n
 
 
 def riles(s, q, x0, x1, f, b, taas, gitna=5):
@@ -529,9 +534,7 @@ def riles(s, q, x0, x1, f, b, taas, gitna=5):
     n = len(pt); x0, x1 = min(q * x0, q * x1), max(q * x0, q * x1); L = []
     for i in range(n + 1): p = V((0, *pt[i % n])); d = (V((0, *pt[(i + 1) % n])) - V((0, *pt[i - 1 if i else n - 1]))).normalized(); o = V((0, d.z, -d.y)) * .030; L.append([V((x0, 0, 0)) + p + o, V((x1, 0, 0)) + p + o, V((x1, 0, 0)) + p - o, V((x0, 0, 0)) + p - o])
     s.loft(L, "loob", close=False, smooth=20); s.loft([[l[3], l[0]] for l in L], "loob", smooth=20)
-    for i in range(n):
-        a, c = V((0, *pt[i])), V((0, *pt[(i + 1) % n])); m = max(1, round((c - a).length / .20)); d = (c - a).normalized(); o = V((0, d.z, -d.y))
-        for j in range(m): h = a.lerp(c, (j + .5) / m); e = d * .085; r = [[V((x, 0, 0)) + h + e * u + o * w for u, w in ((-1, -.026), (-1, -.045), (.5, -.045), (.62, -.085), (.8, -.085), (1, -.026))] for x in (x0, x1)]; s.loft(r, "bakal", close=True, smooth=10)
+    if q > 0: s.ngipin = kabit(s, pt, x0, x1, ((-.085, .026), (-.085, .045), (.0425, .045), (.0527, .085), (.068, .085), (.085, .026)))
     ax = "X" if q > 0 else "-X"; xm = q * (abs(x0) + abs(x1)) / 2
     for y, z, r in (f, b): s.lathe([(r - .05, -.10), (r - .05, .10), (r * .70, .13), (r * .30, .12), (r * .28, .18), (.001, .185)], (xm, y, z), ax, "main", 18)
     for i in range(gitna): y = b[0] + .42 + i * (f[0] - b[0] - .84) / (gitna - 1); s.lathe([(.13, -.13), (.13, .13), (.06, .15), (.001, .16)], (xm, y, .20), ax, "upuan", 12)
@@ -590,7 +593,7 @@ def hukay():
     for q in Q: s.plate(a.x + q * .455, [X(*p) for p in H] + [X(.80, -.20), X(.10, -.24), X(-.10, -.10)], .028, "loob", .004); s.box((a.x + q * .15 - .02, a.y - .12, a.z - .10), (a.x + q * .15 + .02, a.y + .20, a.z + .30), "bakal", .01)
     for i in range(5): x = -.40 + i * .20; s.loft([[V(W(x + u * w, y, z + v * h)) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))] for y, z, w, h in ((.88, -.05, .045, .035), (1.02, -.18, .040, .030), (1.13, -.30, .018, .010))], "bakal", close=True, smooth=20)
     s.box(W(-.47, .86, -.16), W(.47, .99, -.10), "bakal", .01); s.add(cyl(W(-.19, 0, 0), W(.19, 0, 0), .06, "dark", seg=12), "bakal"); pala = ilagay(s, "pala", a)
-    s.parts = base; s.tapos([tore, bisig, siko, pala])
+    s.parts = base; s.tapos([tore, bisig, siko, pala, s.ngipin])
 
 
 def dozer():
@@ -621,7 +624,7 @@ def dozer():
         s.plate(q * 1.60, [(2.50, .04), (2.52, 1.22), (2.36, 1.24), (2.14, .80), (2.14, .30), (2.30, .06)], .045, "main", .006); s.tube([(q * 1.36, .20, .62), (q * 1.36, 1.20, .50), (q * 1.36, 2.24, .38)], .085, "main", 10); s.add(cyl((q * 1.27, .20, .62), (q * 1.46, .20, .62), .13, "dark", seg=14), "bakal"); s.tube([(q * 1.34, 1.15, .52), (q * 1.10, 2.26, .86)], .04, "chrome", 8)
         s.tube([(q * .42, 1.66, 1.20), (q * .46, 2.0, 1.02)], .055, "main", 10); s.tube([(q * .46, 2.0, 1.02), (q * .50, 2.28, .84)], .032, "chrome", 8)
     for x in (-.9, -.3, .3, .9): s.plate(x, [(2.24, .30), (2.10, .42), (2.10, .84), (2.27, .96)], .05, "loob", .004)
-    talim = ilagay(s, "kanyon", o); s.parts = base; s.tapos([talim])
+    talim = ilagay(s, "kanyon", o); s.parts = base; s.tapos([talim, s.ngipin])
 
 
 if __name__ == "__main__":

@@ -210,14 +210,14 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
         diffuse_transmission: 0.35,
         ..default()
     };
-    let leaves = windy.add(HanginMat { base: leaf(img("foliage.png".into(), true), 0.42), extension: HanginExt { wind: Vec4::new(0.045, 0.0, 1.0, 0.0), blast: Vec4::ZERO, push: Vec4::ZERO } });
-    materials.insert("billboard".into(), mats.add(StandardMaterial { base_color: Color::linear_rgb(0.50, 0.52, 0.44), reflectance: 0.03, perceptual_roughness: 1.0, diffuse_transmission: 0.1, ..leaf(img("billboard.png".into(), true), 0.45) }));
+    let leaves = windy.add(HanginMat { base: leaf(img("foliage.webp".into(), true), 0.42), extension: HanginExt { wind: Vec4::new(0.045, 0.0, 1.0, 0.0), blast: Vec4::ZERO, push: Vec4::ZERO } });
+    materials.insert("billboard".into(), mats.add(StandardMaterial { base_color: Color::linear_rgb(0.50, 0.52, 0.44), reflectance: 0.03, perceptual_roughness: 1.0, diffuse_transmission: 0.1, ..leaf(img("billboard.webp".into(), true), 0.45) }));
     let foliage = windy.get(&leaves).unwrap().base.clone();
     materials.insert("foliage".into(), mats.add(foliage));
-    materials.insert("signs".into(), mats.add(StandardMaterial { base_color_texture: Some(img("signs.png".into(), true)), perceptual_roughness: 0.6, lightmap_exposure: lm, ..default() }));
+    materials.insert("signs".into(), mats.add(StandardMaterial { base_color_texture: Some(img("signs.webp".into(), true)), perceptual_roughness: 0.6, lightmap_exposure: lm, ..default() }));
     materials.insert("chute".into(), mats.add(StandardMaterial { perceptual_roughness: 0.8, reflectance: 0.2, double_sided: true, cull_mode: None, diffuse_transmission: 0.45, ..default() }));
     for (n, _) in LOOKS {
-        let m = StandardMaterial { base_color_texture: Some(img(format!("{n}_hair.png"), true)), perceptual_roughness: 0.62, reflectance: 0.28, alpha_mode: AlphaMode::Mask(0.38), double_sided: true, cull_mode: None, ..default() };
+        let m = StandardMaterial { base_color_texture: Some(img(format!("{n}_hair.webp"), true)), perceptual_roughness: 0.62, reflectance: 0.28, alpha_mode: AlphaMode::Mask(0.38), double_sided: true, cull_mode: None, ..default() };
         materials.insert(format!("{n}_hair"), mats.add(m));
     }
     materials.insert("brass".into(), mats.add(plain(0.8, 0.62, 0.3, 0.35, 1.0)));
@@ -236,7 +236,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     let sabog_low = img("sabog_l.png".into(), true);
     let wick = mats.add(sprite(flame.clone(), AlphaMode::Add, Color::LinearRgba(LinearRgba::rgb(2.6, 1.7, 0.9))));
     let scene = |f: String| server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{f}.glb")));
-    let (grass, wave, zone) = (img("damo.png".into(), true), img("alon.png".into(), false), img("zone.png".into(), true));
+    let (grass, wave, zone) = (img("damo.webp".into(), true), img("alon.png".into(), false), img("zone.png".into(), true));
 
     commands.insert_resource(Library {
         materials,
@@ -257,7 +257,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
         wick,
         hole,
         blob,
-        map: server.load("textures/mapa.png"),
+        map: server.load("textures/mapa.webp"),
         vignette: server.load("textures/vignette.png"),
         grass,
         wave,

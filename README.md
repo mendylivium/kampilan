@@ -14,6 +14,7 @@
 | | |
 |---|---|
 | ![The view through the goggles of an FPV drone, closing in on a tank](docs/screenshots/fpv.jpg) | ![A drone pilot with goggles and a controller](docs/screenshots/piloto.jpg) |
+| ![The scope of the tank](docs/screenshots/scope.jpg) | ![A downed player holding the wound](docs/screenshots/nakadown.jpg) |
 | ![The gunner on top of the tank](docs/screenshots/gunner.jpg) | ![The FPV drone with its warhead](docs/screenshots/drone.jpg) |
 | ![Aiming the RPG in third person](docs/screenshots/rpg.jpg) | ![An explosion next to supply crates](docs/screenshots/putok.jpg) |
 | ![A supply crate coming down on a parachute](docs/screenshots/crate.jpg) | ![Setting up a mortar](docs/screenshots/mortar.jpg) |
@@ -70,6 +71,7 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Bots** that parachute, loot, heal, fight and run from the zone, so you can play alone
 - **Server-authoritative** movement, hits and loot, with client prediction and lag compensation
 - **Accounts, EXP and a server list** through a master server
+- **Small installer and in-game updates** that download only what changed
 - **Golden hour light and ten effects you can switch on or off**, with four presets, a render scale and an FPS cap, from old PCs to powerful GPUs
 
 A match lasts about 7 to 8 minutes with 40 players.
@@ -134,7 +136,7 @@ You find drones as loot, most often in supply crates, and can carry two. Press K
 
 ### Down and revive
 
-In a squad, a player who runs out of health goes down. They can crawl but not shoot, and bleed out in 60 seconds. Each time they go down again, that time gets shorter: 40, 25, then 12 seconds.
+In a squad, a player who runs out of health goes down. They sit propped on one hand, holding the wound. They can slide slowly in any direction but not shoot, and bleed out in 60 seconds. Each time they go down again, that time gets shorter: 40, 25, then 12 seconds.
 
 To help, stand next to them and hold F for 6 seconds. They get up with 30 HP. Moving or letting go cancels it. Enemies can still finish a downed player, and if everyone in the squad is down, the squad is out. When you play solo, you die right away.
 
@@ -163,7 +165,7 @@ Vehicles can drive through trees, huts, wooden fences, crates and barrels. Each 
 
 Motorcycles lean into turns, and the faster you go, the wider they turn.
 
-**The tank** has one driver, who also fires the cannon. WASD drives, the mouse turns the turret, and Mouse 1 fires. The turret is heavy: it takes about 7 seconds to turn halfway around, so face the tank toward trouble. The circle on the screen shows where the shell will land; it is red while reloading. Firing rocks the whole tank. The driver is safe from bullets, but the squad mates riding on the back are not. Bullets do nothing to the tank. It takes about three direct RPG hits to destroy it; mortars, molotovs and grenades also hurt it.
+**The tank** has one driver, who also fires the cannon. WASD drives, the mouse turns the turret, and Mouse 1 fires. The turret is heavy: it takes about 7 seconds to turn halfway around, so face the tank toward trouble. Hold Mouse 2 for the scope, which zooms in and shows the distance. The circle on the screen shows where the shell will land; it is red while reloading. Firing rocks the whole tank. The driver is safe from bullets, but the squad mates riding on the back are not. Bullets do nothing to the tank. It takes about three direct RPG hits to destroy it; mortars, molotovs and grenades also hurt it.
 
 **The gunner** stands in the hatch on top of the tank and fires the KAL .50 in any direction. It turns with the turret, never runs out of ammo, and needs 5 seconds for a new belt after 100 rounds. Mouse 1 fires, Mouse 2 aims and R changes the belt. Only the lower body is covered by the tank, so the gunner can be shot. The other two seats are for passengers, who use their own guns. Press E to change seats.
 
@@ -173,10 +175,24 @@ Motorcycles lean into turns, and the faster you go, the wider they turn.
 
 ## Play
 
-1. Download the Windows or Linux archive from this repo's **Releases**.
-2. Extract it. Keep the program and the `assets` folder side by side.
-3. Open `kampilan.exe` (Windows) or `./kampilan` (Linux).
-4. Choose **Practice kasama ang bots** (practice with bots).
+**With the installer (small, about 3 MB)**
+
+1. From this repo's **Releases**, download `Kampilan-Setup.exe` (Windows) or `Kampilan-Setup-Linux`.
+2. Run it. It downloads the game, about 200 MB, and picks up where it stopped if the connection drops. On Linux: `chmod +x Kampilan-Setup-Linux && ./Kampilan-Setup-Linux`.
+3. Open Kampilan and choose **Practice kasama ang bots** (practice with bots).
+
+The installer is not signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**. It installs for your user only and never asks for admin rights. To remove the game, use **Settings > Apps** in Windows.
+
+**Without the installer**
+
+1. Download `Kampilan-Windows.zip` or `Kampilan-Linux.tar.gz` from **Releases** and extract it. Keep the program and the `assets` folder side by side.
+2. Open `kampilan.exe` (Windows) or `./kampilan` (Linux).
+
+### Updates
+
+![The update card in the menu](docs/screenshots/update.jpg)
+
+When a newer version is out, a card appears in the main menu. Press **I-update**: the game downloads only the files that changed, shows the progress, then restarts. Your settings stay. This works with the installer and with the extracted archive, from version 0.3.5 on.
 
 The in-game text is in Taglish (Tagalog and English).
 
@@ -257,7 +273,17 @@ To build the `.exe` from Linux, run `tools/build_windows.sh` (requires `mingw-w6
 
 ### Releases
 
-On GitHub, open **Actions > Release > Run workflow** and press the green button. It uses the version in `Cargo.toml` unless you type another one. Pushing a tag such as `v0.3.2` does the same. [`release.yml`](.github/workflows/release.yml) builds the Windows and Linux versions, plus a small Linux server archive, and puts them straight on the Releases page. It keeps no Actions artifacts or caches. Tick **Check only** to build and test without making a release.
+On GitHub, open **Actions > Release > Run workflow** and press the green button. It uses the version in `Cargo.toml`, and stops if you type a different one, because the updater compares the two. Pushing a tag such as `v0.3.2` does the same. [`release.yml`](.github/workflows/release.yml) builds the Windows and Linux versions, plus a small Linux server archive, and puts them straight on the Releases page. It keeps no Actions artifacts or caches. Tick **Check only** to build and test without making a release.
+
+Each release also gets a `.pak` and a `.json` file. The `.pak` holds every file of the game, compressed one by one, and the `.json` lists them with their SHA-256. The installer and the in-game updater read these two, so keep them on the release. The notes shown on the update card come from [`packaging/BAGO.txt`](packaging/BAGO.txt).
+
+To try an update without a release:
+
+```sh
+cargo build --release -p patch --features pack
+target/release/pack FOLDER out/Kampilan-Linux 0.3.6 packaging/BAGO.txt   # FOLDER holds the program and assets
+KMP_UPDATE=http://127.0.0.1:8000 ./kampilan                              # any web server that supports Range
+```
 
 ## Host a server
 
@@ -348,6 +374,8 @@ Do not commit `deploy/.env` or this key.
 | `crates/game_server` | match rules, rooms, zone, loot, projectiles, lag compensation, bots and their pathfinding |
 | `crates/client` | graphics, character rig, input, prediction, vehicles, voice chat, HUD, menu |
 | `crates/master` | accounts, server list, join tokens, EXP |
+| `crates/patch` | in-game updates: file list, download, checks and swapping files; also packs a release |
+| `crates/setup` | the installer for Windows and Linux |
 | `assets` | models, textures, sounds, map |
 | `tools` | scripts that generate and process the assets ([how to use them](docs/ASSETS.md)) |
 | `deploy` | Dockerfile and Docker Compose |

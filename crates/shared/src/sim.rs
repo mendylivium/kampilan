@@ -240,6 +240,8 @@ impl PlayerSim {
     pub fn eye(&self) -> Vec3 {
         // nakasabit sa jeep: nakaangat ang ulo para makita ang ibabaw ng bubong
         let up = if self.seat.is_some_and(|s| s.seat >= HANG) { 0.34 } else { 0.0 };
+        // nakadown: nakasalampak, kaya mas mataas ang ulo kaysa sa nakadapa
+        let up = if self.down { 0.24 * self.prone } else { up };
         self.pos + Vec3::Y * (self.height() - 0.16 + 0.04 * self.prone + up)
     }
     /// Kabuuang spread sa degrees; ito rin ang laki ng crosshair.
@@ -777,7 +779,8 @@ impl PlayerSim {
             speed *= 0.55;
         }
         if self.down {
-            speed *= 0.72;
+            // usog lang: pareho ang bilis pa-abante at pa-atras
+            speed = 0.52;
         }
 
         let target = wish * speed;
@@ -1054,6 +1057,8 @@ pub struct Pose {
     pub yaw: f32,
     pub crouch: f32,
     pub prone: f32,
+    /// Nakadown: nakasalampak, kaya mas mataas kaysa sa nakadapa.
+    pub down: bool,
     /// Gaano kataas o kababa ang paa ng nakadapa kumpara sa ulo.
     pub tail: f32,
 }
@@ -1102,12 +1107,16 @@ pub fn hit_player(o: Vec3, d: Vec3, p: &Pose) -> Option<(f32, Part)> {
     // nakadapa: pahiga ang mga kapsula, nakasunod sa libis
     let lie = |back: f32, up: f32| p.pos - fwd * back + Vec3::Y * (up + p.tail * back / LYING);
     let flat = [(ray_capsule(o, d, lie(-0.06, 0.33), lie(0.02, 0.33), 0.135), Part::Head), (ray_capsule(o, d, lie(0.2, 0.22), lie(0.62, 0.2), 0.21), Part::Body), (ray_capsule(o, d, lie(0.8, 0.14), lie(1.5, 0.1), 0.15), Part::Legs)];
+    // nakadown: nakasalampak, nasa kaliwa ang mga binti at nakasandal sa kanan
+    let side = Vec3::new(p.yaw.cos(), 0.0, -p.yaw.sin());
+    let sit = |x: f32, up: f32, f: f32| p.pos + side * x + fwd * f + Vec3::Y * up;
+    let down = [(ray_capsule(o, d, sit(0.26, 0.70, 0.12), sit(0.27, 0.78, 0.13), 0.135), Part::Head), (ray_capsule(o, d, sit(0.0, 0.20, 0.0), sit(0.20, 0.50, 0.08), 0.20), Part::Body), (ray_capsule(o, d, sit(-0.06, 0.15, 0.0), sit(-0.50, 0.20, -0.06), 0.17), Part::Legs)];
     let tall = [
         (ray_capsule(o, d, y(h - 0.17) + fwd * 0.03, y(h - 0.1) + fwd * 0.03, 0.135), Part::Head),
         (ray_capsule(o, d, y(h * 0.53), y(h - 0.46), 0.25), Part::Body),
         (ray_capsule(o, d, y(0.15), y(h * 0.45), 0.2), Part::Legs),
     ];
-    for (t, part) in if p.prone > 0.6 { flat } else { tall } {
+    for (t, part) in if p.down { down } else if p.prone > 0.6 { flat } else { tall } {
         if let Some(t) = t
             && best.is_none_or(|b| t < b.0)
         {
@@ -1274,7 +1283,7 @@ mod tests {
         let mut p = PlayerSim::spawn(Vec3::new(0.0, y, 0.0), Vec3::ZERO, Mode::Walk);
         run(&mut p, &w, btn::PRONE, 90);
         assert!(p.height() < 0.6 && p.grounded);
-        let pose = Pose { pos: p.pos, yaw: p.yaw, crouch: p.crouch, prone: p.prone, tail: lying_tail(&w, p.pos, p.yaw) };
+        let pose = Pose { pos: p.pos, yaw: p.yaw, crouch: p.crouch, prone: p.prone, down: p.down, tail: lying_tail(&w, p.pos, p.yaw) };
         // ang putok sa taas ng dibdib ng nakatayo ay lalampas sa nakadapa
         assert!(hit_player(p.pos + Vec3::new(0.0, 1.2, 5.0), -Vec3::Z, &pose).is_none());
         run(&mut p, &w, 0, 90);
@@ -1353,7 +1362,7 @@ mod tests {
     }
     #[test]
     fn hitboxes() {
-        let p = Pose { pos: Vec3::ZERO, yaw: 0.0, crouch: 0.0, prone: 0.0, tail: 0.0 };
+        let p = Pose { pos: Vec3::ZERO, yaw: 0.0, crouch: 0.0, prone: 0.0, down: false, tail: 0.0 };
         let hit = |y: f32, x: f32| hit_player(Vec3::new(x, y, 10.0), Vec3::NEG_Z, &p).map(|h| h.1);
         assert_eq!(hit(1.68, 0.0), Some(Part::Head));
         assert_eq!(hit(1.2, 0.0), Some(Part::Body));

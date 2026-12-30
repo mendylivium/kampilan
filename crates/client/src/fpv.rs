@@ -39,7 +39,7 @@ impl FullscreenMaterial for Tanaw {
         "shaders/fpv.wesl".into()
     }
     fn schedule_configs(system: ScheduleConfigs<BoxedSystem>) -> ScheduleConfigs<BoxedSystem> {
-        system.in_set(Core3dSystems::PostProcess).after(tonemapping)
+        system.in_set(Core3dSystems::PostProcess).after(tonemapping).after(crate::ganda::Pasa::Kulay)
     }
 }
 

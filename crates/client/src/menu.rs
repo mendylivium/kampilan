@@ -21,7 +21,7 @@ pub struct MenuRoot;
 #[derive(Component, Clone, Debug, PartialEq)]
 pub enum Act {
     Go(Page), Practice(f32), Direct, Login, Register, Logout, Refresh, JoinServer(i64), Sens(f32), Vol(f32), Fov(f32), Qual, Full, Loot, Voice, VoiceVol(f32), Render(f32), Fps, Resume, Look(i8), Squad(i8), Sky(i8), Leave, Quit,
-    NewRoom, EnterRoom(u32), ByCode, Private, Seats(i8), Bots(i8), Skill(i8), Hangup, Start, Effect(u8), Third,
+    NewRoom, EnterRoom(u32), ByCode, Private, Seats(i8), Bots(i8), Skill(i8), Hangup, Start, Effect(u8), Third, Update,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Page {
@@ -184,7 +184,7 @@ pub fn keyboard(mut keys: MessageReader<KeyboardInput>, mut m: ResMut<Menu>, mut
 #[allow(clippy::too_many_arguments)]
 pub fn clicks(
     mut msgs: MessageReader<Click>, q: Query<(Option<&Act>, Option<&Field>)>, mut m: ResMut<Menu>, mut s: ResMut<Settings>, mut commands: Commands,
-    mut next: ResMut<NextState<Screen>>, mut notice: ResMut<Notice>, mut typing: ResMut<Typing>, isla: Res<Isla>, mut exit: MessageWriter<AppExit>, mut sfx: crate::fx::Sfx, mut hall: ResMut<Hall>, session: Option<ResMut<Session>>,
+    mut next: ResMut<NextState<Screen>>, mut notice: ResMut<Notice>, mut typing: ResMut<Typing>, isla: Res<Isla>, mut exit: MessageWriter<AppExit>, mut sfx: crate::fx::Sfx, mut hall: ResMut<Hall>, session: Option<ResMut<Session>>, mut up: ResMut<crate::update::Update>,
 ) {
     let Some((act, field)) = msgs.read().last().and_then(|c| q.get(c.0).ok()) else { return };
     sfx.play("ui", 0.8, None);
@@ -260,6 +260,11 @@ pub fn clicks(
             s.fx = Effects::of(s.quality);
         }
         Act::Effect(i) => { let v = s.fx.at(i as usize); *v = !*v; }
+        Act::Update => {
+            if up.press() {
+                exit.write(AppExit::Success);
+            }
+        }
         Act::Third => s.third = !s.third,
         Act::Full => s.fullscreen = !s.fullscreen,
         Act::Loot => s.autoloot = !s.autoloot,
@@ -292,9 +297,9 @@ pub fn clicks(
     }
 }
 
-pub fn hover(mut q: Query<(&Hovered, &mut BackgroundColor), (Changed<Hovered>, With<Act>)>) {
-    for (i, mut b) in &mut q {
-        b.0 = if !i.get() { BTN } else { Color::srgba(0.46, 0.36, 0.14, 0.95) };
+pub fn hover(mut q: Query<(&Hovered, &mut BackgroundColor, Has<crate::update::Strong>), (Changed<Hovered>, With<Act>)>) {
+    for (i, mut b, strong) in &mut q {
+        b.0 = if strong { if i.get() { Color::srgba(0.68, 0.50, 0.12, 0.98) } else { crate::update::STRONG } } else if !i.get() { BTN } else { Color::srgba(0.46, 0.36, 0.14, 0.95) };
     }
 }
 const BTN: Color = Color::srgba(0.13, 0.15, 0.14, 0.92);
@@ -307,7 +312,7 @@ pub fn pause(keys: Res<ButtonInput<KeyCode>>, mut t: ResMut<Typing>, screen: Res
     }
 }
 
-pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notice: Res<Notice>, screen: Res<State<Screen>>, typing: Res<Typing>, hall: Res<Hall>, session: Option<Res<Session>>, lib: Res<Library>, kits: Res<Kits>, old: Query<Entity, With<MenuRoot>>, demo: Option<Res<crate::demo::Demo>>) {
+pub fn draw(up: Res<crate::update::Update>, mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notice: Res<Notice>, screen: Res<State<Screen>>, typing: Res<Typing>, hall: Res<Hall>, session: Option<Res<Session>>, lib: Res<Library>, kits: Res<Kits>, old: Query<Entity, With<MenuRoot>>, demo: Option<Res<crate::demo::Demo>>) {
     let playing = *screen.get() == Screen::Playing;
     let show = (!playing || typing.paused) && demo.is_none_or(|d| d.menu);
     if !(m.dirty || notice.is_changed() || screen.is_changed() || typing.paused != m.was_paused || (lib.loading() || !kits.ready()) != m.was_loading) {
@@ -483,6 +488,9 @@ pub fn draw(mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notic
                 p.spawn(Node { margin: UiRect::top(px(10)), ..default() }).with_children(|p| text(p, notice.0.clone(), 16.0, RED));
             }
         });
+        if !playing || matches!(m.page, Page::Main) {
+            crate::update::card(r, &up, &lib);
+        }
     });
 }
 

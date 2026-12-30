@@ -126,7 +126,7 @@ pub fn run() {
                     let (from, dir, len) = b.step();
                     let wall = s.world.raycast(from, dir, len, true).map_or(len, |h| h.t);
                     let hit = s.remotes.iter().filter(|(id, _)| !s.mate(**id) && Some(**id) != s.id).filter_map(|(_, r)| r.now).filter(|v| v.flags & F_ALIVE != 0)
-                        .any(|v| hit_player(from, dir, &Pose { pos: v.pos, yaw: v.yaw, crouch: v.crouch, prone: v.prone, tail: 0.0 }).is_some_and(|h| h.0 < wall));
+                        .any(|v| hit_player(from, dir, &Pose { pos: v.pos, yaw: v.yaw, crouch: v.crouch, prone: v.prone, down: v.flags & shared::net::F_DOWN != 0, tail: 0.0 }).is_some_and(|h| h.0 < wall));
                     seen += hit as u32;
                     if hit || wall < len || b.spent() {
                         return false;

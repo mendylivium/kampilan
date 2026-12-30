@@ -33,6 +33,10 @@ pub struct CarBody {
     pub hurt: crate::yupi::Yupi,
     /// Turret at kanyon ng tanke; katawan, bisig, siko at pala ng backhoe; talim ng bulldozer (`kanyon`).
     top: [Option<Entity>; 4],
+    /// Mga ngipin ng uod: (piraso, panig, puwesto sa hanay), at nalakbay ng kaliwa at kanan.
+    links: Vec<(Entity, usize, usize)>,
+    rolled: [f32; 2],
+    last_yaw: f32,
     /// Machine gun sa taas ng tanke kapag walang gunner.
     mg: Option<Entity>,
     /// Kakabagsak lang ng pala.
@@ -64,7 +68,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>) {
     commands.insert_resource(CarScenes(["jeep", "jeepb", "trike", "motor", "scoot", "ebike", "tank", "hukay", "dozer"].into_iter().map(|f| (f, server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{f}.glb"))))).collect()));
 }
 pub fn spawn_car(commands: &mut Commands, scenes: &CarScenes, id: u8, kind: Ride, paint: u8, at: Transform) -> Entity {
-    commands.spawn((CarBody { id, kind, paint, wheels: vec![], skin: vec![], burnt: false, lit: false, roll: 0.0, steer: 0.0, smoke: 0.0, dead: 0.0, soot: 0.0, puff: 0.0, hurt: default(), dug: false, top: [None; 4], mg: None, rock: Vec2::ZERO, rock_v: Vec2::ZERO, recoil: 9.0 }, WorldAssetRoot(scenes.0[crate::assets::body(kind, paint).0].clone()), at, Visibility::Inherited)).id()
+    commands.spawn((CarBody { id, kind, paint, wheels: vec![], skin: vec![], burnt: false, lit: false, roll: 0.0, steer: 0.0, smoke: 0.0, dead: 0.0, soot: 0.0, puff: 0.0, hurt: default(), dug: false, top: [None; 4], links: vec![], rolled: [0.0; 2], last_yaw: 0.0, mg: None, rock: Vec2::ZERO, rock_v: Vec2::ZERO, recoil: 9.0 }, WorldAssetRoot(scenes.0[crate::assets::body(kind, paint).0].clone()), at, Visibility::Inherited)).id()
 }
 
 pub fn sync(mut commands: Commands, session: Option<Res<Session>>, scenes: Res<CarScenes>, kits: Res<Kits>, q: Query<(Entity, &CarBody), (Without<Parade>, Without<Hulog>)>) {
@@ -84,8 +88,59 @@ pub fn sync(mut commands: Commands, session: Option<Res<Session>>, scenes: Res<C
 
 /// Mga gumagalaw na bahagi na may sariling node.
 const TAAS: [&str; 4] = ["tore", "kanyon", "siko", "pala"];
+/// Landas ng uod ng tanke, backhoe at bulldozer (galing sa tools/sasakyan/hugis.py), hinati sa magkakapantay na pagitan.
+pub struct Uod {
+    /// Layo ng gitna ng uod mula sa gitna ng sasakyan.
+    x: f32,
+    /// Agwat ng mga ngipin, at ilan bawat panig.
+    pub gap: f32,
+    pub n: usize,
+    /// (pasulong, pataas) sa bawat dulo ng hati, at haba mula sa simula.
+    pts: Vec<(Vec2, f32)>,
+}
+impl Uod {
+    pub fn of(kind: Ride) -> Option<&'static Uod> {
+        static U: std::sync::OnceLock<HashMap<&'static str, Uod>> = std::sync::OnceLock::new();
+        #[derive(serde::Deserialize)]
+        struct Raw {
+            x: f32,
+            pts: Vec<[f32; 2]>,
+        }
+        let u = U.get_or_init(|| {
+            let raw: HashMap<String, Raw> = serde_json::from_str(include_str!("../../../assets/uod.json")).expect("uod.json");
+            raw.into_iter().filter_map(|(k, r)| {
+                let k = ["tank", "hukay", "dozer"].into_iter().find(|n| *n == k)?;
+                let (mut pts, mut far) = (vec![], 0.0);
+                for i in 0..=r.pts.len() {
+                    let p = Vec2::from(r.pts[i % r.pts.len()]);
+                    if let Some((q, _)) = pts.last() { far += p.distance(*q) }
+                    pts.push((p, far));
+                }
+                let n = (far / 0.195).round() as usize;
+                Some((k, Uod { x: r.x, gap: far / n as f32, n, pts }))
+            }).collect()
+        });
+        u.get(kind.stats().file)
+    }
+    /// Lagay ng ngipin sa layong `s` sa landas; `side` = 1 kanan, -1 kaliwa.
+    pub fn at(&self, s: f32, side: f32) -> Transform {
+        let all = self.gap * self.n as f32;
+        let s = s.rem_euclid(all);
+        let i = self.pts.partition_point(|p| p.1 <= s).clamp(1, self.pts.len() - 1);
+        let ((a, sa), (b, sb)) = (self.pts[i - 1], self.pts[i]);
+        let p = a.lerp(b, (s - sa) / (sb - sa).max(1e-5));
+        // makinis na ikot sa mga dulo: halo ng direksyon ng magkatabing hati
+        let d = |k: usize| { let m = self.pts.len() - 1; (self.pts[k % m + 1].0 - self.pts[k % m].0).normalize_or_zero() };
+        let f = (s - sa) / (sb - sa).max(1e-5);
+        let here = d(i - 1);
+        let near = if f < 0.5 { d(i + self.pts.len() - 3) } else { d(i) };
+        let d = here.lerp(near, (f - 0.5).abs()).normalize_or(here);
+        Transform::from_translation(Vec3::new(self.x * side, p.y, -p.x)).with_rotation(Quat::from_rotation_x(d.y.atan2(d.x)))
+    }
+}
+
 /// Hanapin ang mga gulong at lagyan ng tamang pintura.
-pub fn index(mut commands: Commands, mut q: Query<(Entity, &mut CarBody, Has<Parade>)>, kids: Query<&Children>, names: Query<&Name>, up: Query<&ChildOf>, mats: Query<(), With<GltfMaterialName>>, lib: Res<Library>, kits: Res<Kits>) {
+pub fn index(mut commands: Commands, mut q: Query<(Entity, &mut CarBody, Has<Parade>)>, kids: Query<&Children>, names: Query<&Name>, up: Query<&ChildOf>, mats: Query<(), With<GltfMaterialName>>, lib: Res<Library>, kits: Res<Kits>, shapes: Query<&Mesh3d>) {
     for (root, mut c, show) in &mut q {
         if c.kind == Ride::Tank && c.mg.is_none() && kits.ready() {
             let e = commands.spawn((Transform::from_xyz(0.0, -9.0, 0.0), Visibility::Inherited, ChildOf(root))).id();
@@ -97,12 +152,19 @@ pub fn index(mut commands: Commands, mut q: Query<(Entity, &mut CarBody, Has<Par
         }
         c.lit |= show;
         let mut found = vec![];
+        let mut link = None;
         for d in kids.iter_descendants(root) {
             if let Ok(n) = names.get(d) && let Some(k) = n.strip_prefix('g').and_then(|k| k.parse::<usize>().ok()) && !mats.contains(d) {
                 c.wheels.push((d, k));
             }
             if let Ok(n) = names.get(d) && !mats.contains(d) && let Some(k) = TAAS.iter().position(|x| *x == n.as_str()) {
                 c.top[k] = Some(d);
+            }
+            // ngipin ng uod: huwarang piraso na pararamihin sa buong landas
+            if mats.contains(d) && std::iter::once(d).chain(up.iter_ancestors(d)).filter_map(|e| names.get(e).ok()).any(|n| n.as_str() == "kabit") {
+                commands.entity(d).insert(Visibility::Hidden);
+                link = shapes.get(d).ok().map(|m| m.0.clone());
+                continue;
             }
             if mats.contains(d) {
                 let topside = std::iter::once(d).chain(up.iter_ancestors(d)).filter_map(|e| names.get(e).ok()).any(|n| TAAS.contains(&n.as_str()));
@@ -114,6 +176,16 @@ pub fn index(mut commands: Commands, mut q: Query<(Entity, &mut CarBody, Has<Par
         }
         c.wheels.sort_by_key(|w| w.1);
         c.wheels.dedup_by_key(|w| w.1);
+        if let (Some(m), Some(u)) = (link, Uod::of(c.kind)) {
+            for side in 0..2 {
+                for k in 0..u.n {
+                    let t = u.at(k as f32 * u.gap, side as f32 * 2.0 - 1.0);
+                    let e = commands.spawn((Mesh3d(m.clone()), MeshMaterial3d(lib.car(c.kind, c.paint, false, c.lit)), VisibilityRange { start_margin: 0.0..0.0, end_margin: 75.0..75.0, use_aabb: false }, t, ChildOf(root))).id();
+                    c.links.push((e, side, k));
+                    found.push(e);
+                }
+            }
+        }
         c.skin = found;
     }
 }
@@ -244,8 +316,33 @@ pub fn animate(mut commands: Commands, session: Option<Res<Session>>, time: Res<
                 commands.entity(*e).try_insert(MeshMaterial3d(if burnt { lib.materials["sunog_baga"].clone() } else { lib.car(c.kind, c.paint, burnt, lit) }));
             }
         }
+        // uod: ang bawat panig ay may sariling bilis kapag lumiliko, kahit umiikot lang sa puwesto
+        if let Some(u) = Uod::of(c.kind) {
+            let turn = n.now.yaw - c.last_yaw;
+            let turn = turn - (turn / std::f32::consts::TAU).round() * std::f32::consts::TAU;
+            c.last_yaw = n.now.yaw;
+            let turn = if turn.abs() < 0.3 && !burnt { turn } else { 0.0 };
+            let go = if burnt { 0.0 } else { n.now.speed * dt };
+            if far < 80.0 && (go != 0.0 || turn.abs() > 1e-5) {
+                for (side, r) in c.rolled.iter_mut().enumerate() {
+                    *r = (*r + go + turn * u.x * (side as f32 * 2.0 - 1.0)).rem_euclid(u.gap);
+                }
+                for (e, k) in &c.wheels {
+                    let _ = k;
+                    if let Ok(mut w) = nodes.get_mut(*e) {
+                        let x = w.translation.x;
+                        w.rotate_local_x(-(go + turn * x) / 0.34);
+                    }
+                }
+                for (e, side, k) in &c.links {
+                    if let Ok(mut t) = nodes.get_mut(*e) {
+                        *t = u.at(*k as f32 * u.gap + c.rolled[*side], *side as f32 * 2.0 - 1.0);
+                    }
+                }
+            }
+        }
         // gulong
-        if far < 90.0 && (n.now.speed != 0.0 || (n.now.steer - c.steer).abs() > 0.002) {
+        if far < 90.0 && !c.kind.uod() && (n.now.speed != 0.0 || (n.now.steer - c.steer).abs() > 0.002) {
             c.roll = (c.roll - n.now.speed * dt / st.wheels[0].2).rem_euclid(std::f32::consts::TAU);
             c.steer += (n.now.steer - c.steer) * (1.0 - (-14.0 * dt).exp());
             for (e, k) in &c.wheels {
@@ -513,6 +610,31 @@ pub fn parade(q: Query<(&CarBody, &Transform), With<Parade>>, mut fx: Fx, time: 
     for (_, t) in q.iter().filter(|c| c.0.id == 0) {
         for n in 1..3 {
             blow(&mut fx, t.transform_point(Vec3::new(TAMBUTSO.x, TAMBUTSO.y, -TAMBUTSO.z)), t.rotation * Vec3::Z, Vec3::ZERO, n, time.elapsed_secs());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn track_links_follow_the_belt() {
+        for kind in [Ride::Tank, Ride::Hukay, Ride::Dozer] {
+            let u = Uod::of(kind).unwrap();
+            assert!((0.17..0.22).contains(&u.gap) && u.n > 30, "{kind:?} {} {}", u.gap, u.n);
+            let mid = (0..u.n).map(|k| u.at(k as f32 * u.gap, 1.0).translation).sum::<Vec3>() / u.n as f32;
+            for k in 0..u.n * 8 {
+                let s = k as f32 * u.gap / 8.0;
+                let (a, b) = (u.at(s, 1.0), u.at(s + 0.01, 1.0));
+                // walang talon, at nakaharap palabas ang ngipin
+                assert!((0.007..0.0105).contains(&a.translation.distance(b.translation)) && a.rotation.angle_between(b.rotation) < 0.12, "{kind:?} {s}");
+                let out = a.rotation * Vec3::Y;
+                assert!(out.dot((a.translation - mid) * Vec3::new(0.0, 3.0, 1.0)) > 0.0, "{kind:?} {s} {out:.2}");
+                // nasa ilalim: paurong ang takbo habang umaabante ang sasakyan, kaya hindi dumudulas sa lupa
+                if a.translation.y < 0.04 { assert!(b.translation.z > a.translation.z); }
+            }
+            // magkadikit ang dulo at simula
+            assert!(u.at(0.0, 1.0).translation.distance(u.at(u.gap * u.n as f32 - 0.001, 1.0).translation) < 0.01);
         }
     }
 }

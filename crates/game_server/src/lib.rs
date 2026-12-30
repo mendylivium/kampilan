@@ -1434,7 +1434,7 @@ impl Game {
         let k = self.tick as usize % HISTORY;
         for p in self.players.iter_mut().flatten() {
             let tail = if p.sim.prone > 0.5 && p.alive { lying_tail(&self.world, p.sim.pos, p.sim.yaw) } else { 0.0 };
-            p.history[k] = p.alive.then_some(Pose { pos: p.sim.pos, yaw: p.sim.yaw, crouch: p.sim.crouch, prone: p.sim.prone, tail });
+            p.history[k] = p.alive.then_some(Pose { pos: p.sim.pos, yaw: p.sim.yaw, crouch: p.sim.crouch, prone: p.sim.prone, down: p.sim.down, tail });
         }
         self.share_loot();
         // panonood
@@ -1458,7 +1458,7 @@ impl Game {
         let get = |t: f32| p.history[t as usize % HISTORY];
         let pa = get(a)?;
         let pb = if f > 0.0 { get(a + 1.0).unwrap_or(pa) } else { pa };
-        Some(Pose { pos: pa.pos.lerp(pb.pos, f), yaw: pb.yaw, crouch: pa.crouch + (pb.crouch - pa.crouch) * f, prone: pa.prone + (pb.prone - pa.prone) * f, tail: pb.tail })
+        Some(Pose { pos: pa.pos.lerp(pb.pos, f), yaw: pb.yaw, crouch: pa.crouch + (pb.crouch - pa.crouch) * f, prone: pa.prone + (pb.prone - pa.prone) * f, down: pb.down, tail: pb.tail })
     }
 
     fn shoot(&mut self, id: usize, view: f32, weapon: WeaponId, mut origin: Vec3, dir: Vec3, pellet: u8) {

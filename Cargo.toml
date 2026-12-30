@@ -1,14 +1,15 @@
 [workspace]
 resolver = "2"
-members = ["crates/shared", "crates/game_server", "crates/client", "crates/master"]
+members = ["crates/shared", "crates/game_server", "crates/client", "crates/master", "crates/patch", "crates/setup"]
 
 [workspace.package]
-version = "0.3.4"
+version = "0.3.5"
 edition = "2024"
 
 [workspace.dependencies]
 shared = { path = "crates/shared" }
 game_server = { path = "crates/game_server" }
+patch = { path = "crates/patch" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 postcard = { version = "1", features = ["use-std"] }
@@ -26,6 +27,20 @@ strip = true
 lto = false
 codegen-units = 16
 panic = "abort"
+
+# Maliit na installer; ang mga nagbubukas ng files lang ang pinabibilis.
+[profile.setup]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+
+[profile.setup.package.lepton_jpeg]
+opt-level = 3
+[profile.setup.package.lzma-rust2]
+opt-level = 3
+[profile.setup.package.sha2]
+opt-level = 3
 
 # The server and shared crates stay quick to rebuild, dependencies stay fast to run.
 [profile.dev.package."*"]

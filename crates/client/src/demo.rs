@@ -213,7 +213,10 @@ const TANKE: &[(&str, f32, u16, (f32, f32), Do)] = &[
     ("t1d_gunner", 0.6, btn::FIRE | btn::AIM, (0.35, -0.06), Do::Nothing),
     ("t1e_pasahero", 0.8, 0, (0.0, -0.2), Do::Shift(2)),
     ("", 0.6, 0, (0.0, -0.045), Do::Shift(0)),
-    ("", 1.2, 0, (0.0, -0.045), Do::Nothing),
+    ("t1f_uod", 1.6, btn::FWD, (2.2, -0.12), Do::Nothing),
+    ("t1g_scope", 1.5, btn::AIM, (0.0, -0.030), Do::Nothing),
+    ("t1h_scope", 0.10, btn::AIM | btn::FIRE, (0.0, -0.030), Do::Nothing),
+    ("", 4.4, 0, (0.0, -0.045), Do::Nothing),
     ("t2_putok", 0.05, btn::FIRE, (0.0, -0.045), Do::Nothing),
     ("t3_sabog", 0.25, 0, (0.0, -0.045), Do::Nothing),
     ("t4_talsik", 0.35, 0, (0.0, -0.045), Do::Nothing),
@@ -502,6 +505,8 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
     ("banking", Vec3::new(2.3, 0.95, -87.4), Vec3::new(-0.1, 0.62, -91.4), 50.0),
     ("akyat", Vec3::new(3.9, 1.5, -107.0), Vec3::new(0.4, 0.75, -108.0), 62.0),
     ("hagis", Vec3::new(-4.6, 1.5, -110.6), Vec3::new(-2.6, 1.0, -114.0), 60.0),
+    ("gapang", Vec3::new(-7.2, 1.15, -65.8), Vec3::new(-4.7, 0.35, -69.6), 56.0),
+    ("gapang_gilid", Vec3::new(-2.3, 0.95, -80.4), Vec3::new(-4.6, 0.36, -78.6), 50.0),
     ("revive", Vec3::new(-2.6, 1.15, -97.9), Vec3::new(-0.4, 0.35, -101.0), 52.0),
 ];
 /// Mga gusali: prefab, camera at tinitingnan sa sariling axes ng gusali (z = harap).
@@ -663,6 +668,10 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
         put(27, 4, -1.5, 42.2, pi - 0.95, PoseIn { weapon: W::Rpg, ..b });
         put(28, 3, 0.0, 50.4, 0.5, PoseIn { crouch: 1.0, ..aim(W::Mortar) });
         put(30, 4, 0.2, -101.4, 1.15, PoseIn { down: true, prone: 1.0, crouch: 1.0, ..b });
+        for (k, (x, z, go)) in [(-4.2, -68.2, 0.0f32), (-5.6, -69.4, 1.0), (-3.6, -70.2, 1.0), (-4.6, -77.0, 1.0), (-4.6, -78.4, 1.0), (-4.6, -79.8, 1.0)].into_iter().enumerate() {
+            let look = [5, 0, 8, 0, 4, 1][k];
+            put(45 + k, look, x, z, if k < 3 { pi + 0.5 - 0.35 * k as f32 } else { pi }, PoseIn { down: true, prone: 1.0, crouch: 1.0, fwd: 0.75 * go, phase: k as f32 * 1.35, ..b });
+        }
         put(31, 0, -0.75, -101.0, -1.0, PoseIn { heal: true, crouch: 1.0, pitch: -0.7, ..b });
         // akyat: limang bahagi ng galaw, nakahanay
         for k in 0..5u8 {

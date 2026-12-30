@@ -65,6 +65,8 @@ pub struct Feel {
     pub tight: bool,
     /// Hilig ng tanaw habang nagmomotor.
     roll: f32,
+    /// Nakasilip sa scope ng tanke (0-1); lampas 0.5 = nasa scope na ang tanaw.
+    pub silip: f32,
     /// Tulak ng putok ng kanyon sa camera sa likod ng tanke, at ang bilis nito.
     tulak: f32,
     tulak_v: f32,
@@ -74,6 +76,8 @@ pub struct Feel {
     thrown: Option<WeaponId>,
 }
 
+/// Lawak ng tanaw sa scope ng tanke kumpara sa karaniwan.
+pub const SILIP: f32 = 0.26;
 /// Ang baril ay iginuguhit na maliit at malapit sa mata para hindi tumagos sa pader; pareho lang ang itsura sa screen.
 const GUN_SCALE: f32 = 0.35;
 /// Para sa mga larawan ng hawak sa unang-taong view.
@@ -287,6 +291,7 @@ pub fn controls(
         return;
     }
     let zoom = s.me.map_or(1.0, |m| 1.0 + (m.weapon().stats().aim_fov - 1.0) * m.aim);
+    let zoom = if feel.silip > 0.5 { SILIP } else { zoom };
     let d = motion.delta * 0.0016 * set.sensitivity * zoom;
     wish.yaw -= d.x;
     wish.pitch = (wish.pitch - d.y).clamp(-1.53, 1.53);
@@ -447,6 +452,8 @@ pub fn camera(
         let sight = m.aim > 0.02 && !gun_melee(m.weapon());
         set.third && !sight && m.drone.is_none() && !fpv.on() && (m.mode == Mode::Walk || m.mode == Mode::Ride && m.car.is_none())
     });
+    let peek = session.as_ref().and_then(|s| s.me).is_some_and(|m| m.car.is_some_and(|c| c.kind.armor())) && wish.buttons & btn::AIM != 0;
+    feel.silip = if peek { (feel.silip + dt / 0.26).min(1.0) } else { (feel.silip - dt / 0.20).max(0.0) };
     let step = dt / 0.16;
     if over {
         feel.owe = Vec2::ZERO;
@@ -493,6 +500,23 @@ pub fn camera(
                     Mode::Ride if m.car.is_none() => {
                         t.translation = eye.pos;
                         t.rotation = Quat::from_euler(EulerRot::YXZ, wish.yaw + feel.punch[1] + jitter.x, wish.pitch + feel.punch[0] + jitter.y, feel.jolt.z * 0.10);
+                    }
+                    // scope ng tanke: periscope sa bubong ng turret, malaya ang tingin at humahabol ang kanyon
+                    Mode::Ride if feel.silip > 0.5 => {
+                        let c = m.seat.and_then(|x| s.cars.get(&x.car)).map_or(m.car.unwrap(), |c| c.now);
+                        let top = c.rot() * Quat::from_rotation_y(c.turret) * Vec3::new(-0.42, 0.86, 0.10);
+                        t.translation = c.at(TORE.x, TORE.y, TORE.z) + top;
+                        let mut left = dt.min(0.1);
+                        while left > 0.0 {
+                            let h = left.min(0.008);
+                            left -= h;
+                            let acc = -110.0 * feel.tulak - 11.0 * feel.tulak_v;
+                            feel.tulak_v += acc * h;
+                            feel.tulak += feel.tulak_v * h;
+                        }
+                        t.rotation = Quat::from_euler(EulerRot::YXZ, wish.yaw + jitter.x * SILIP, wish.pitch + jitter.y * SILIP + 0.010 * feel.tulak, 0.0);
+                        // papalapit pagkasilip
+                        zoom = SILIP * (1.0 + 1.6 * (1.0 - smooth((feel.silip - 0.5) * 2.0)));
                     }
                     Mode::Ride => {
                         let c = m.seat.and_then(|x| s.cars.get(&x.car)).map_or(eye.pos, |c| c.now.pos);
@@ -556,7 +580,7 @@ pub fn camera(
                     let mut far = s.world.raycast(from, dir, 500.0, true).map_or(500.0, |h| h.t);
                     for (id, r) in &s.remotes {
                         let Some(v) = r.now.filter(|v| v.flags & net::F_ALIVE != 0 && Some(*id) != s.id) else { continue };
-                        if let Some((d, _)) = hit_player(from, dir, &Pose { pos: v.pos, yaw: v.yaw, crouch: v.crouch, prone: v.prone, tail: 0.0 }) {
+                        if let Some((d, _)) = hit_player(from, dir, &Pose { pos: v.pos, yaw: v.yaw, crouch: v.crouch, prone: v.prone, down: v.flags & shared::net::F_DOWN != 0, tail: 0.0 }) {
                             far = far.min(d);
                         }
                     }
@@ -581,7 +605,7 @@ pub fn camera(
                     let rot = Quat::from_euler(EulerRot::YXZ, v.yaw, v.pitch * 0.8, 0.0);
                     let car = v.seat.and_then(|x| s.cars.get(&x.car)).map(|c| c.now);
                     let v = crate::session::View { pos: car.map_or(v.pos, |c| c.pos + Vec3::Y * 0.8), ..v };
-                    let high = if v.flags & net::F_FALL != 0 { 1.0 } else { 1.62 - 0.5 * v.crouch - 0.45 * v.prone };
+                    let high = if v.flags & net::F_FALL != 0 { 1.0 } else { 1.62 - 0.5 * v.crouch - if v.flags & net::F_DOWN != 0 { 0.20 } else { 0.45 } * v.prone };
                     let to = behind(v.pos + Vec3::Y * high, rot, Vec3::new(0.55, 0.28, if v.flags & (net::F_FALL | net::F_CHUTE) != 0 || car.is_some() { 7.0 } else { 2.5 }));
                     let k = if follow.0.distance(to) > 12.0 { 1.0 } else { 1.0 - (-14.0 * dt).exp() };
                     follow.0 = follow.0.lerp(to, k);
