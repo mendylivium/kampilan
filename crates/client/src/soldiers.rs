@@ -48,6 +48,8 @@ pub struct Soldier {
     /// Goggles ng piloto ng drone.
     salamin: Option<Entity>,
     hair: Vec<Entity>,
+    /// Buhok na lampas sa gilid ng helmet: lumalabas lang kapag may helmet.
+    laylay: Vec<Entity>,
     /// Sombrero o headband: tinatanggal kapag may helmet.
     hat: Vec<Entity>,
     /// Rolyo ng benda sa kamay at ang nakabalot sa bisig.
@@ -85,7 +87,7 @@ fn balik(a: f32) -> f32 {
 impl Soldier {
     fn new(id: u8, look: u8, at: Vec3) -> Soldier {
         Soldier {
-            id, look, bones: None, phase: id as f32, vel: Vec3::ZERO, last: at, dead: 0.0, kick: 0.0, alive: false, crouch: 0.0, prone: 0.0, vault: 0.0, climb: 0.0, ledge: Vec3::ZERO, wind: 0.0, toss: 1.0, aim: 0.0, sprint: 0.0, reload: 0.0, chute: 0.0, step: 0.0, gun: None, gear: [(0, None); 2], canopy: None, bag: None, salamin: None, hair: vec![], hat: vec![], benda: None, healt: 0.0, galaw: Galaw::default(), rag: None,
+            id, look, bones: None, phase: id as f32, vel: Vec3::ZERO, last: at, dead: 0.0, kick: 0.0, alive: false, crouch: 0.0, prone: 0.0, vault: 0.0, climb: 0.0, ledge: Vec3::ZERO, wind: 0.0, toss: 1.0, aim: 0.0, sprint: 0.0, reload: 0.0, chute: 0.0, step: 0.0, gun: None, gear: [(0, None); 2], canopy: None, bag: None, salamin: None, hair: vec![], laylay: vec![], hat: vec![], benda: None, healt: 0.0, galaw: Galaw::default(), rag: None,
             head: at, muzzle: at,
         }
     }
@@ -134,13 +136,16 @@ pub fn index(mut q: Query<(Entity, &mut Soldier)>, kids: Query<&Children>, data:
             if !skins.contains(d) {
                 continue;
             }
-            let part = std::iter::once(d).chain(up.iter_ancestors(d)).filter_map(|e| names.get(e).ok()).map(|n| n.as_str().to_string()).find(|n| n.starts_with("lod") || n.starts_with("hair") || n.starts_with("hat")).unwrap_or_default();
+            let part = std::iter::once(d).chain(up.iter_ancestors(d)).filter_map(|e| names.get(e).ok()).map(|n| n.as_str().to_string()).find(|n| n.starts_with("lod") || n.starts_with("hair") || n.starts_with("laylay") || n.starts_with("hat")).unwrap_or_default();
             // "lod1", "lod1.lakan", "hair2" ...
             let k = part.chars().find_map(|c| c.to_digit(10)).unwrap_or(0).min(2) as usize;
             let far = [0.0, 13.0, 42.0, 900.0];
             commands.entity(d).insert((Aabb::from_min_max(Vec3::new(-1.3, -0.3, -1.3), Vec3::new(1.3, 2.3, 1.3)), VisibilityRange { start_margin: far[k]..far[k], end_margin: far[k + 1]..far[k + 1], use_aabb: false }));
             if part.starts_with("hair") {
                 s.hair.push(d);
+            } else if part.starts_with("laylay") {
+                commands.entity(d).insert(Visibility::Hidden);
+                s.laylay.push(d);
             } else if part.starts_with("hat") {
                 s.hat.push(d);
             }
@@ -177,13 +182,13 @@ fn equip(commands: &mut Commands, lib: &Library, kits: &Kits, root: Entity, c: &
             }
             c.gear[k].0 = lv;
             if k == 1 {
-                // ang maikling buhok ay itinatago sa ilalim ng helmet
-                let v = if lv > 0 && !c.female() { Visibility::Hidden } else { Visibility::Inherited };
-                for h in &c.hair {
-                    commands.entity(*h).insert(v);
+                // sa ilalim ng helmet, ang "laylay" na lang ang nakikita
+                let kita = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
+                for h in c.hair.iter().chain(&c.hat) {
+                    commands.entity(*h).insert(kita(lv == 0));
                 }
-                for h in &c.hat {
-                    commands.entity(*h).insert(if lv > 0 { Visibility::Hidden } else { Visibility::Inherited });
+                for h in &c.laylay {
+                    commands.entity(*h).insert(kita(lv > 0));
                 }
             }
         }
@@ -233,9 +238,7 @@ fn put(c: &Soldier, pose: &rig::Joints, gun: Transform, nodes: &mut Query<&mut T
     }
     for (k, bone) in [rig::CHEST, rig::HEAD].into_iter().enumerate() {
         if let Some(e) = c.gear[k].1 && let Ok(mut n) = nodes.get_mut(e) {
-            // mas malapad nang kaunti ang helmet ng may makapal na buhok
-            let scale = if k == 1 && c.female() { Vec3::new(1.09, 1.05, 1.08) } else { Vec3::ONE };
-            *n = Transform { translation: pose[bone].0, rotation: pose[bone].1 * b.rest.0[bone].1.inverse(), scale };
+            *n = Transform { translation: pose[bone].0, rotation: pose[bone].1 * b.rest.0[bone].1.inverse(), scale: Vec3::ONE };
         }
     }
     if let Some(e) = c.salamin && let Ok(mut n) = nodes.get_mut(e) {

@@ -214,11 +214,12 @@ def bupanda(h, m, B, laki=1., n=3, buhol=True):
     """Makapal na telang nakaikot sa leeg"""
     nk = B["neck"][0]; up = (B["head"][0] - nk); co = h.co[:13380]; out = []; W = lambda c: {"neck": .45, "chest": .55} if c.z > nk.z + .01 else {"chest": 1.}
     for i in range(n):
-        t = .15 + .40 * i / max(n - 1, 1); c = nk + up * t; S = co[(np.abs(co[:, 2] - c.z) < .012) & (np.abs(co[:, 0]) < .085)]; rx = np.abs(S[:, 0]).max() + (.016 + .010 * (n - 1 - i)) * laki; y0, y1 = S[:, 1].min(), S[:, 1].max(); cy, ry = (y0 + y1) / 2, (y1 - y0) / 2 + (.020 + .008 * (n - 1 - i)) * laki; P = [V3((math.sin(a) * rx, cy + math.cos(a) * ry, c.z - (.026 * math.cos(a) if math.cos(a) > 0 else .012 * math.cos(a)) * (1.4 - .2 * i) + .006 * math.sin(2 * a + i * 2))) for a in (TAU * j / 40 for j in range(40))]
+        t = .04 + .30 * i / max(n - 1, 1); c = nk + up * t; S = co[(np.abs(co[:, 2] - c.z) < .012) & (np.abs(co[:, 0]) < .085)]; rx = np.abs(S[:, 0]).max() + (.016 + .010 * (n - 1 - i)) * laki; y0, y1 = S[:, 1].min(), min(S[:, 1].max(), c.y + .058);   # huwag isama ang baba
+        cy, ry = (y0 + y1) / 2, (y1 - y0) / 2 + (.020 + .008 * (n - 1 - i)) * laki; P = [V3((math.sin(a) * rx, cy + math.cos(a) * ry, c.z - (.026 * math.cos(a) if math.cos(a) > 0 else .012 * math.cos(a)) * (1.4 - .2 * i) + .006 * math.sin(2 * a + i * 2))) for a in (TAU * j / 40 for j in range(40))]
         o = tubo(P, lambda u, i=i: (.021 + .004 * math.sin(u * 31 + i * 2) + .003 * math.sin(u * 53)) * laki, m, 12, close=True, flat=.8 if laki > .7 else .5); out.append(bigkis(o, W))
     if buhol:   # tatsulok sa dibdib
         S = co[(np.abs(co[:, 0]) < .09) & (co[:, 1] > nk.y)]; front = lambda x, z: max((q[1] for q in S[(np.abs(S[:, 2] - z) < .015) & (np.abs(S[:, 0] - x) < .02)]), default=nk.y + .08); G_ = []
-        for i in range(8): t = i / 7; z = nk.z + .025 - .15 * t; G_.append([V3((x, front(x, z) + .028 - .006 * t + .004 * math.sin(x * 90 + i), z)) for x in ((j / 8 - .5) * 2 * .092 * (1 - t) ** .8 for j in range(9))])
+        for i in range(8): t = i / 7; z = nk.z + .025 - .15 * t; G_.append([V3((x, min(front(x, z), nk.y + .056 + .8 * (nk.z + .025 - z)) + .028 - .006 * t + .004 * math.sin(x * 90 + i), z)) for x in ((j / 8 - .5) * 2 * .092 * (1 - t) ** .8 for j in range(9))])
         out.append(bigkis(grid(G_, m), {"chest": 1.}))
     return out
 def headset_leeg(h, m, m2, B):

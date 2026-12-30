@@ -477,6 +477,7 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
     ("bukid", Vec3::new(-250.0, 6.0, 230.0), Vec3::new(-350.0, 0.0, 120.0), 70.0),
     ("bundok", Vec3::new(-205.0, 14.0, -190.0), Vec3::new(-478.0, 10.0, -402.0), 60.0),
     ("tao", Vec3::new(0.0, 1.30, 7.5), Vec3::new(0.0, 0.98, 0.0), 72.0),
+    ("likod", Vec3::new(-0.3, 1.75, -2.6), Vec3::new(-0.3, 1.35, 0.0), 62.0),
     ("mukha", Vec3::new(-0.2, 1.62, 1.5), Vec3::new(-0.25, 1.50, 0.0), 52.0),
     ("barilan", Vec3::new(-3.0, 1.5, 13.4), Vec3::new(-0.6, 1.0, 9.6), 60.0),
     ("kamay", Vec3::new(6.35, 1.55, 1.35), Vec3::new(6.05, 1.36, 0.0), 40.0),
@@ -623,8 +624,9 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
             commands.entity(e).insert((Dummy(p, gear), Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw))));
         };
         let pi = std::f32::consts::PI;
+        let gayak = std::env::var("KMP_GAYAK").is_ok();   // may vest at helmet ang nakahilera
         for (i, (l, w)) in [(0, W::Ar4), (4, W::Sm9), (1, W::Rk7), (5, W::Au5), (2, W::Vk12), (6, W::K30), (3, W::Mg5), (7, W::Dm14), (8, W::S38), (9, W::Lr7)].into_iter().enumerate() {
-            put(if i < 8 { i } else { i + 20 }, l, (i as f32 - 4.5) * 0.80, 0.12 * (i % 2) as f32, pi - 0.35 + 0.1 * (i % 3) as f32, 0, PoseIn { weapon: w, ..b }, 0.0);
+            put(if i < 8 { i } else { i + 20 }, l, (i as f32 - 4.5) * 0.80, 0.12 * (i % 2) as f32, pi - 0.35 + 0.1 * (i % 3) as f32, if gayak { (i % 3 + 1) as u8 * 5 } else { 0 }, PoseIn { weapon: w, ..b }, 0.0);
         }
         // eksenang barilan
         put(8, 0, 0.6, 9.4, 2.2, 0b1010, aim(W::Ar4), 0.0);

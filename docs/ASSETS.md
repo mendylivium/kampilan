@@ -28,13 +28,16 @@ python3 tools/audio/sounds.py            # sounds
 
 ```sh
 python3 tools/blender/people.py 4096             # all ten, or only some: people.py tala lakan 4096
+python3 tools/blender/palit_buhok.py             # new hair only, without a bake
 python3 tools/blender/maskara.py                 # marks the skin, for subsurface scattering
 python3 tools/blender/grips.py                   # hands on every weapon, writes assets/grips.json
 python3 tools/mocap/gait.py $KMP_SRC/cmu-mocap   # walk and run cycles, writes crates/client/src/gait.rs
 ```
 
-- `people.py` builds a MakeHuman body and face, fits the clothes, shoes and hair, then bakes everything into one texture set per character, with three levels of detail. Characters are listed in `WHO` at the top of the file. If you add one, also add it to the list in `crates/shared/src/lib.rs`.
-- `gayak.py` holds the body shapes (ethnicity, age, muscle, weight) and the gear: caps, glasses, gloves, knee pads, belts, scarves. Cloth gear is copied from the clothes or skin under it, so it bends with the body.
+- `people.py` starts from two shared MakeHuman bodies, one for women and one for men (`KATAWAN`), adds each face, fits the clothes and shoes, then bakes everything into one texture set per character, with three levels of detail. Characters are listed in `WHO` at the top of the file. If you add one, also add it to the list in `crates/shared/src/lib.rs`.
+- `mukha/` holds the ten faces: `.npz` is how far each head point moves from the shared body, and `.jpg` is the skin colour.
+- `buhok.py` builds the hair from strips and paints its texture: ponytail, half-up, bun and messy cuts. The hair below the helmet rim is its own part (`laylay`), so it stays visible with a helmet on.
+- `gayak.py` holds the gear: gloves, knee pads, belts, scarves. Cloth gear is copied from the clothes or skin under it, so it bends with the body.
 - `grips.py` closes each finger until the skin touches the weapon model, for each character's own hands. Run it again if you change a weapon or a body. Name a character or a weapon to do only that one.
 - After changing a body, also run `gamit.py wear=NAME`: vests, helmets, the parachute bag and the bandage are fitted to each character.
 - The game poses the 59 bones in code, in `crates/client/src/rig.rs`. There are no animation files.

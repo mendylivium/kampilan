@@ -1,5 +1,10 @@
 Mga nakikita sa update card ng laro. Isang bahagi bawat bersyon: "## bersyon", tapos mga linyang may "- ".
 
+## 0.4.1
+- Bagong mukha at buhok ng lahat ng sampung tauhan
+- Pare-pareho na ang sukat ng katawan: isa sa babae, isa sa lalaki
+- Kita pa rin ang mahabang buhok kapag may suot na helmet
+
 ## 0.4.0
 - Sampung bagong tauhan: iba-iba ang mukha, katawan, buhok at gayak
 - Mas natural na takbo, talon, lapag at hawak, hanggang mga daliri

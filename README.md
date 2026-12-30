@@ -68,7 +68,7 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Supply crates** on the ground and dropped by plane, with the best guns inside
 - **First person or third person**, switched with one key. Aiming in third person brings up the sights
 - **Rooms**: one server runs many matches at once. Make a public room, or a private one with a code for your friends
-- **Ten characters**, five women and five men, each with their own face, build, age, hair and gear
+- **Ten characters**, five women and five men, each with their own face, hair and outfit. All the women share one body size, and so do all the men
 - **Bots** that parachute, loot, heal, fight and run from the zone, so you can play alone
 - **Server-authoritative** movement, hits and loot, with client prediction and lag compensation
 - **Accounts, EXP and a server list** through a master server
