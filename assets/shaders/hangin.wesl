@@ -6,8 +6,29 @@ import bevy_pbr::render::{
     mesh_view_bindings::globals,
 };
 
-// x = lakas, y = 1 kung damo (nakapako ang ugat), z = bilis
-@group(3) @binding(100) var<uniform> wind: vec4<f32>;
+struct Hangin {
+    // x = lakas, y = 1 kung damo (nakapako ang ugat), z = bilis
+    w: vec4<f32>,
+    // pagsabog: gitna at layo na ng alon
+    b: vec4<f32>,
+    // x lakas ng tulak, y kapal ng alon, z segundo mula nang sumabog
+    k: vec4<f32>,
+}
+@group(3) @binding(100) var<uniform> hg: Hangin;
+
+// Tulak ng shockwave: biglang hawi palayo, tapos umuuga pabalik.
+fn hawi(w: vec3<f32>, root: f32, grass: f32) -> vec3<f32> {
+    if hg.k.x <= 0.0 { return vec3(0.0); }
+    let d = w - hg.b.xyz;
+    let l = max(length(d), 0.3);
+    let past = hg.b.w - l;
+    let up = smoothstep(0.0, hg.k.y, past);
+    let after = max(past, 0.0) * 0.020;
+    let sway = exp(-after * 3.2) * cos(after * 11.0 + w.x * 0.7);
+    let a = hg.k.x * up * sway / (1.0 + l * 0.10) * mix(0.55, root * 1.5, grass);
+    let n = d / l;
+    return vec3(n.x * a, -abs(a) * 0.35 * grass, n.z * a);
+}
 
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
@@ -17,6 +38,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
 @if(VERTEX_NORMALS)
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, raw.instance_index);
     var w = mesh_functions::mesh_position_local_to_world(m, vec4<f32>(v.position, 1.0));
+    let wind = hg.w;
     let t = globals.time * wind.z;
     let gust = 0.55 + 0.45 * sin(t * 0.37 + w.x * 0.021 + w.z * 0.034);
     let ph = w.x * 0.37 + w.z * 0.29;
@@ -26,6 +48,8 @@ fn vertex(raw: Vertex) -> VertexOutput {
     w.x += bend.x * k;
     w.z += bend.y * k;
     w.y -= abs(bend.x) * k * 0.25 * wind.y;
+    let tulak = hawi(w.xyz, root, wind.y);
+    w = vec4(w.xyz + tulak, w.w);
     out.world_position = w;
     out.position = position_world_to_clip(w.xyz);
 @if(VERTEX_UVS_A)

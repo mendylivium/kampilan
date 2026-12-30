@@ -2,6 +2,8 @@
 use glam::Vec3;
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Aabb {
@@ -66,7 +68,67 @@ const GN: usize = 256;
 /// Hanggang dito lang lumulubog ang lumalangoy.
 pub const SWIM: f32 = -1.25;
 
+/// Ang isla: iisa lang ang datos nito para sa lahat ng room; ang bawat room ay may sariling tala ng mga nasira na.
 pub struct World {
+    core: Arc<Core>,
+    gone: Vec<AtomicU64>,
+}
+impl std::ops::Deref for World {
+    type Target = Core;
+    fn deref(&self) -> &Core {
+        &self.core
+    }
+}
+/// Puno o magaan na gusaling puwedeng masira. Ang numero nito ay ang puwesto sa `Core::marupok`.
+#[derive(Clone, Copy, Debug)]
+pub struct Marupok {
+    pub tibay: Tibay,
+    /// Puwesto sa `plants` kung puno, sa `objects` kung hindi.
+    pub of: u32,
+    pub min: Vec3,
+    pub max: Vec3,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tibay {
+    Saging,
+    Niyog,
+    Kawayan,
+    /// Mangga at akasya.
+    Malaki,
+    /// Kubo at sari-sari store: gumuguho at nasusunog.
+    Kubo,
+    /// Bakod, mesa, kahon at bariles.
+    Gamit,
+}
+impl Tibay {
+    pub fn tree(self) -> bool {
+        !matches!(self, Tibay::Kubo | Tibay::Gamit)
+    }
+    /// Pinakamababang bilis (m/s) para masira ng sasakyang ito, at gaanong bahagi ng bilis ang nawawala. None = hindi kaya.
+    pub fn banggain(self, k: crate::Ride) -> Option<(f32, f32)> {
+        use crate::Ride::*;
+        Some(match (k, self) {
+            // mabibigat: dumadaan lang
+            (Tank | Hukay | Dozer, Tibay::Malaki) => (0.0, 0.16),
+            (Tank | Hukay | Dozer, Tibay::Kubo) => (0.0, 0.12),
+            (Tank | Hukay | Dozer, _) => (0.0, 0.05),
+            (Jeep, Tibay::Saging | Tibay::Gamit) => (0.5, 0.07),
+            (Jeep, Tibay::Niyog) => (2.5, 0.24),
+            (Jeep, Tibay::Kawayan) => (3.0, 0.28),
+            (Jeep, Tibay::Kubo) => (3.0, 0.36),
+            (Jeep, Tibay::Malaki) => (5.0, 0.48),
+            (Trike | Ebike, Tibay::Saging | Tibay::Gamit) => (1.5, 0.22),
+            (Trike | Ebike, Tibay::Niyog | Tibay::Kawayan) => (5.0, 0.55),
+            (Trike | Ebike, Tibay::Kubo) => (6.0, 0.65),
+            (Trike | Ebike, Tibay::Malaki) => return None,
+            (_, Tibay::Saging) => (3.0, 0.32),
+            _ => return None,
+        })
+    }
+}
+pub const WALA: u16 = u16::MAX;
+
+pub struct Core {
     pub name: String,
     pub boxes: Vec<Aabb>,
     pub objects: Vec<Object>,
@@ -79,6 +141,9 @@ pub struct World {
     /// Sakop ng bawat uri ng gusali (min, max) na wala pang ikot.
     pub extents: HashMap<String, (Vec3, Vec3)>,
     grid: Vec<Vec<u32>>,
+    pub marupok: Vec<Marupok>,
+    /// May-ari ng bawat kahon sa `marupok`; WALA kung matibay.
+    owner: Vec<u16>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -121,14 +186,23 @@ impl World {
             }
         }
         assert_eq!(h.len(), HM * HM);
-        let mut w = World { name: raw.name, boxes: vec![], objects: vec![], plants: vec![], pois: vec![], loot: vec![], wires: raw.kable, cars: vec![], h, extents: HashMap::new(), grid: vec![vec![]; GN * GN] };
+        let mut w = Core { name: raw.name, marupok: vec![], owner: vec![], boxes: vec![], objects: vec![], plants: vec![], pois: vec![], loot: vec![], wires: raw.kable, cars: vec![], h, extents: HashMap::new(), grid: vec![vec![]; GN * GN] };
         for (n, d) in &raw.prefabs {
             let e = d.boxes.iter().fold((Vec3::MAX, Vec3::MIN), |a, b| (a.0.min(Vec3::new(b.0, b.1, b.2)), a.1.max(Vec3::new(b.3, b.4, b.5))));
             w.extents.insert(n.clone(), e);
         }
+        // idagdag sa listahan ng nasisira ang mga kahon mula sa `from`
+        let frail = |w: &mut Core, tibay: Tibay, of: usize, from: usize| {
+            if from == w.boxes.len() { return }
+            let (min, max) = w.boxes[from..].iter().fold((Vec3::MAX, Vec3::MIN), |a, b| (a.0.min(b.min), a.1.max(b.max)));
+            w.owner.resize(from, WALA);
+            w.owner.resize(w.boxes.len(), w.marupok.len() as u16);
+            w.marupok.push(Marupok { tibay, of: of as u32, min, max });
+        };
         for (p, x, y, z, rot, tint) in raw.objects {
             let at = Vec3::new(x, y, z);
             let d = &raw.prefabs[&p];
+            let from = w.boxes.len();
             for b in &d.boxes {
                 let (min, max) = turn_box(Vec3::new(b.0, b.1, b.2), Vec3::new(b.3, b.4, b.5), rot);
                 let surface = match b.6 {
@@ -140,6 +214,15 @@ impl World {
                 w.boxes.push(Aabb { min: min + at, max: max + at, shoot_through: b.7, surface });
             }
             w.loot.extend(d.loot.iter().map(|l| turn_point(Vec3::from(*l), rot) + at));
+            let tibay = match p.as_str() {
+                "kubo" | "sarisari1" | "sarisari2" => Some(Tibay::Kubo),
+                "bakod" | "mesa" | "kahon" | "kahon2" | "bariles" | "bariles2" => Some(Tibay::Gamit),
+                _ => None,
+            };
+            if let Some(t) = tibay {
+                let of = w.objects.len();
+                frail(&mut w, t, of, from);
+            }
             w.objects.push(Object { prefab: p, pos: at, rot, tint });
         }
         let t = miniz_oxide::inflate::decompress_to_vec_zlib(TREES).expect("isla_t.z");
@@ -152,7 +235,9 @@ impl World {
             let (_, r, tall) = PLANTS[kind as usize];
             if r > 0.0 {
                 let r = r * scale;
+                let (from, of) = (w.boxes.len(), w.plants.len());
                 w.boxes.push(Aabb { min: pos - Vec3::new(r, 0.5, r), max: pos + Vec3::new(r, tall * scale, r), shoot_through: false, surface: Surface::Wood });
+                frail(&mut w, match kind { 0 => Tibay::Niyog, 3 => Tibay::Saging, 7 => Tibay::Kawayan, _ => Tibay::Malaki }, of, from);
             } else if kind == 4 || kind == 5 {
                 // mga bato: dalawang magkapatong na kahon
                 for (r, y) in [(0.78, 0.55), (0.52, 0.95)] {
@@ -172,9 +257,50 @@ impl World {
                 }
             }
         }
-        w
+        w.owner.resize(w.boxes.len(), WALA);
+        assert!(w.marupok.len() < WALA as usize);
+        World { gone: World::blank(w.marupok.len()), core: Arc::new(w) }
     }
+    fn blank(n: usize) -> Vec<AtomicU64> {
+        (0..n.div_ceil(64)).map(|_| AtomicU64::new(0)).collect()
+    }
+    /// Kaparehong isla na buo pa ang lahat; hindi kinokopya ang datos.
+    pub fn fork(&self) -> World {
+        World { core: self.core.clone(), gone: World::blank(self.core.marupok.len()) }
+    }
+    pub fn is_gone(&self, id: u16) -> bool {
+        self.gone.get(id as usize / 64).is_some_and(|g| g.load(Relaxed) >> (id % 64) & 1 == 1)
+    }
+    /// Sirain; false kung wala na ito o walang ganito.
+    pub fn sira(&self, id: u16) -> bool {
+        (id as usize) < self.marupok.len() && self.gone[id as usize / 64].fetch_or(1 << (id % 64), Relaxed) >> (id % 64) & 1 == 0
+    }
+    /// Ibalik sa buo ang lahat.
+    pub fn buo(&self) {
+        self.gone.iter().for_each(|g| g.store(0, Relaxed));
+    }
+    fn live(&self, i: u32) -> bool {
+        let o = self.owner[i as usize];
+        o == WALA || !self.is_gone(o)
+    }
+    /// Mga nasisirang bagay na buo pa at sumasagi sa lugar na ito.
+    pub fn marurupok(&self, min: Vec3, max: Vec3) -> Vec<u16> {
+        let mut out = vec![];
+        for gz in gi(min.z)..=gi(max.z) {
+            for gx in gi(min.x)..=gi(max.x) {
+                for i in &self.grid[gz * GN + gx] {
+                    let o = self.owner[*i as usize];
+                    if o != WALA && !self.is_gone(o) && !out.contains(&o) && overlap(&self.boxes[*i as usize], min, max) {
+                        out.push(o);
+                    }
+                }
+            }
+        }
+        out
+    }
+}
 
+impl Core {
     /// Pinakamalaking kalahating sukat ng isang uri ng gusali.
     pub fn boxes_of(&self, prefab: &str) -> f32 {
         self.extents.get(prefab).map_or(1.0, |e| ((e.1 - e.0) * 0.5).max_element())
@@ -210,12 +336,19 @@ impl World {
         Vec3::new(self.height(x - e, z) - self.height(x + e, z), 2.0 * e, self.height(x, z - e) - self.height(x, z + e)).normalize()
     }
 
+}
+impl World {
     /// Tawagin ang `f` sa bawat kahon na maaaring sumagi sa lugar na ito. Maaaring maulit ang isa.
-    fn near(&self, min: Vec3, max: Vec3, mut f: impl FnMut(&Aabb)) {
+    fn near(&self, min: Vec3, max: Vec3, f: impl FnMut(&Aabb)) {
+        self.near_but(min, max, &[], f)
+    }
+    fn near_but(&self, min: Vec3, max: Vec3, but: &[u16], mut f: impl FnMut(&Aabb)) {
         for gz in gi(min.z)..=gi(max.z) {
             for gx in gi(min.x)..=gi(max.x) {
                 for i in &self.grid[gz * GN + gx] {
-                    f(&self.boxes[*i as usize]);
+                    if self.live(*i) && (but.is_empty() || self.owner[*i as usize] == WALA || !but.contains(&self.owner[*i as usize])) {
+                        f(&self.boxes[*i as usize]);
+                    }
                 }
             }
         }
@@ -227,16 +360,25 @@ impl World {
     }
     /// Gaano kalayo dapat itulak (x, z) ang isang patayong bilog para makaalis sa mga kahon.
     pub fn push(&self, c: Vec3, r: f32, y0: f32, y1: f32) -> glam::Vec2 {
-        let mut best = glam::Vec2::ZERO;
-        self.near(c - Vec3::new(r, 0.0, r), c + Vec3::new(r, 0.0, r), |b| {
+        self.push_but(c, r, y0, y1, &[]).0
+    }
+    /// Gaya ng `push`, pero hindi pinapansin ang mga nasisirang bagay sa `but`. Kasama ang may-ari ng tumulak (WALA kung matibay).
+    pub fn push_but(&self, c: Vec3, r: f32, y0: f32, y1: f32, but: &[u16]) -> (glam::Vec2, u16) {
+        let (mut best, mut who) = (glam::Vec2::ZERO, WALA);
+        for i in (gi(c.z - r)..=gi(c.z + r)).flat_map(|gz| (gi(c.x - r)..=gi(c.x + r)).flat_map(move |gx| self.grid[gz * GN + gx].iter())) {
+            let o = self.owner[*i as usize];
+            if o != WALA && (but.contains(&o) || self.is_gone(o)) {
+                continue;
+            }
+            let b = &self.boxes[*i as usize];
             if b.min.y >= y1 || b.max.y <= y0 {
-                return;
+                continue;
             }
             let q = glam::Vec2::new(c.x.clamp(b.min.x, b.max.x), c.z.clamp(b.min.z, b.max.z));
             let d = glam::Vec2::new(c.x, c.z) - q;
             let l = d.length();
             let p = if l > 1e-5 {
-                if l >= r { return }
+                if l >= r { continue }
                 d / l * (r - l)
             } else {
                 // nasa loob ang gitna: lumabas sa pinakamalapit na gilid
@@ -246,16 +388,20 @@ impl World {
                 [glam::Vec2::new(-m, 0.0), glam::Vec2::new(m, 0.0), glam::Vec2::new(0.0, -m), glam::Vec2::new(0.0, m)][k]
             };
             if p.length_squared() > best.length_squared() {
-                best = p;
+                (best, who) = (p, o);
             }
-        });
-        best
+        }
+        (best, who)
     }
     /// Pinakamataas na matutuntungan na hindi lalampas sa `top`.
     pub fn floor(&self, p: Vec3, r: f32, top: f32) -> f32 {
+        self.floor_but(p, r, top, &[])
+    }
+    /// Gaya ng `floor`, pero hindi pinapansin ang mga nasisirang bagay sa `but`.
+    pub fn floor_but(&self, p: Vec3, r: f32, top: f32, but: &[u16]) -> f32 {
         let mut y = self.height(p.x, p.z);
         let (a, b) = (p - Vec3::new(r, 0.0, r), p + Vec3::new(r, 0.0, r));
-        self.near(a, b, |k| {
+        self.near_but(a, b, but, |k| {
             if k.min.x < b.x && k.max.x > a.x && k.min.z < b.z && k.max.z > a.z && k.max.y <= top && k.max.y > y {
                 y = k.max.y;
             }
@@ -290,7 +436,7 @@ impl World {
         loop {
             for i in &self.grid[gz as usize * GN + gx as usize] {
                 let b = &self.boxes[*i as usize];
-                if bullets && b.shoot_through {
+                if bullets && b.shoot_through || !self.live(*i) {
                     continue;
                 }
                 let t0 = (b.min - o) * inv;

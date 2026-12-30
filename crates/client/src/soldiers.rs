@@ -375,7 +375,7 @@ pub fn blobs(mut commands: Commands, q: Query<Entity, Added<Soldier>>, set: Res<
 }
 
 /// Putok, tama at pagsabog mula sa server.
-pub fn events(mut recoil: ResMut<crate::yupi::Putok>, mut balas: ResMut<crate::lipad::Balas>, mut commands: Commands, snd: Res<crate::fx::Sounds>, mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, mut fx: Fx, mut sfx: Sfx, mut feel: ResMut<Feel>, mut q: Query<&mut Soldier>, cam: Query<&GlobalTransform, With<MainCam>>) {
+pub fn events(mut recoil: ResMut<crate::yupi::Putok>, mut balas: ResMut<crate::lipad::Balas>, mut commands: Commands, snd: Res<crate::fx::Sounds>, mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, mut fx: Fx, mut sfx: Sfx, mut feel: ResMut<Feel>, mut q: Query<&mut Soldier>) {
     let Some(s) = session else {
         msgs.clear();
         return;
@@ -401,7 +401,7 @@ pub fn events(mut recoil: ResMut<crate::yupi::Putok>, mut balas: ResMut<crate::l
                     from = *origin;
                 }
                 if *weapon == WeaponId::Kanyon {
-                    fx.cannon(from, *dir);
+                    fx.cannon(from, *dir, s.world.height(from.x, from.z));
                     recoil.0.push(from);
                 }
                 fx.flash_world(from, *dir);
@@ -412,10 +412,7 @@ pub fn events(mut recoil: ResMut<crate::yupi::Putok>, mut balas: ResMut<crate::l
                 balas.fire(*id, *weapon, *origin, *dir, from, car, false);
             }
             ServerMsg::Boom { pos, size } => {
-                fx.boom(*pos, *size);
-                sfx.far("boom", 1.4 * size.sqrt(), *pos, 60.0 * size);
-                let d = cam.single().map_or(99.0, |c| c.translation().distance(*pos));
-                feel.shake = feel.shake.max((1.4 - d / (14.0 * size)).clamp(0.0, 1.0));
+                fx.boom(*pos, *size, s.world.floor(*pos, 0.1, pos.y + 0.2));
             }
             ServerMsg::Smoke { pos } => {
                 fx.smoke_cloud(*pos);

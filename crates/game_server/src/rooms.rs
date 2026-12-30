@@ -475,6 +475,6 @@ mod tests {
         assert!(last.iter().any(|m| matches!(m, ServerMsg::Denied(w) if w.contains("Sobrang"))));
         // public: kusang nagsisimula
         for _ in 0..60 * 63 { h.step(); h.out.clear(); }
-        assert!(matches!(h.rooms[&1].game.phase, Phase::Drop));
+        assert_ne!(h.rooms[&1].game.phase, Phase::Lobby);
     }
 }

@@ -21,6 +21,8 @@
 | ![Beelijins](docs/screenshots/beelijins.jpg) | ![Betamart](docs/screenshots/betamart.jpg) |
 | ![Madali](docs/screenshots/madali.jpg) | ![The aisles inside Madali](docs/screenshots/madali-loob.jpg) |
 | ![Driving the backhoe](docs/screenshots/backhoe.jpg) | ![The bulldozer with a squad mate on the side](docs/screenshots/bulldozer.jpg) |
+| ![A shockwave leaving a blast](docs/screenshots/shockwave.jpg) | ![A tank losing its turret](docs/screenshots/tore.jpg) |
+| ![A mango tree knocked over by a vehicle](docs/screenshots/puno.jpg) | ![A sari-sari store on fire](docs/screenshots/liyab.jpg) |
 | ![The tank, with a squad mate riding on its back](docs/screenshots/tanke.jpg) | ![A burnt-out jeepney and motorcycle](docs/screenshots/wasak.jpg) |
 | ![The stairwell of the three-storey building](docs/screenshots/hagdan.jpg) | ![The elementary school](docs/screenshots/eskwela.jpg) |
 | ![Reviving a teammate](docs/screenshots/revive.jpg) | ![Motorcycles leaning into a turn](docs/screenshots/banking.jpg) |
@@ -47,7 +49,9 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Jeepneys, tricycles, motorcycles, a scooter and a four-wheel e-bike** you can drive or ride with your squad. There are two jeepney designs and ten liveries, each with its own name. Two people can hang on the back of a jeepney and still shoot
 - **Weather** that changes from match to match: golden hour, foggy, overcast or rain with thunder
 - **See where the shooting is**: gunfire near you shows as red marks on the map and the compass, before you get hit
-- **Ragdolls and wrecks**: bodies are thrown by blasts, bullets and cars, and vehicles dent where they are hit
+- **Big explosions**: a fireball that turns into thick smoke, flying dirt and embers, and a shockwave that bends the view, flattens the grass and reaches you a moment later when you are far away
+- **Things break**: trees snap when a jeepney hits them, huts collapse, and molotovs and blasts set huts on fire
+- **Ragdolls and wrecks**: bodies are thrown by blasts, bullets and cars, and vehicles dent where they are hit. A destroyed vehicle loses its wheels and burns, and a tank's turret is blown off
 - **Climb** over railings and fences and through windows, **crouch** or **go prone**
 - **Auto pickup** for ammo, healing items and better armor. It never swaps the gun you are holding
 - **Proximity voice chat**: players within 45 m hear you, louder the closer they are
@@ -63,7 +67,7 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Bots** that parachute, loot, heal, fight and run from the zone, so you can play alone
 - **Server-authoritative** movement, hits and loot, with client prediction and lag compensation
 - **Accounts, EXP and a server list** through a master server
-- **Golden hour light and nine effects you can switch on or off**, with four presets, a render scale and an FPS cap, from old PCs to powerful GPUs
+- **Golden hour light and ten effects you can switch on or off**, with four presets, a render scale and an FPS cap, from old PCs to powerful GPUs
 
 A match lasts about 7 to 8 minutes with 40 players.
 
@@ -131,9 +135,13 @@ Sometimes the plane drops a tank instead, at most one per match.
 
 Vehicles take damage from bullets, grenades and crashes. A burning one explodes after a few seconds, so get out. Hard hits leave dents, and an exploded vehicle stays on the road as a wreck.
 
+Vehicles can drive through trees, huts, wooden fences, crates and barrels. Each one costs speed: a jeepney needs about 9 km/h for a coconut tree and 18 km/h for a mango tree, tricycles can only take the thin ones, and motorcycles only banana plants. The tank, backhoe and bulldozer barely slow down.
+
 Motorcycles lean into turns, and the faster you go, the wider they turn.
 
-**The tank** has one driver, who also fires. WASD drives, the mouse turns the turret, and Mouse 1 fires. The circle on the screen shows where the shell will land; it is red while reloading. The driver is safe from bullets, but the squad mates riding on the back are not. Bullets do nothing to the tank. It takes about three direct RPG hits to destroy it; mortars, molotovs and grenades also hurt it.
+**The tank** has one driver, who also fires. WASD drives, the mouse turns the turret, and Mouse 1 fires. The turret is heavy: it takes about 7 seconds to turn halfway around, so face the tank toward trouble. The circle on the screen shows where the shell will land; it is red while reloading. Firing rocks the whole tank. The driver is safe from bullets, but the squad mates riding on the back are not. Bullets do nothing to the tank. It takes about three direct RPG hits to destroy it; mortars, molotovs and grenades also hurt it.
+
+**Huts** and sari-sari stores burn for about 17 seconds before they fall down, and anyone inside gets hurt. Loot inside drops to the ground. A rocket, mortar or tank shell flattens one right away. Everyone in the match sees the same damage, and everything is whole again in the next match.
 
 **The backhoe and bulldozer** are only at the road works in San Pedro, one of each per match, next to the project sign. In the backhoe, the mouse turns the cab and raises or lowers the arm, and Mouse 1 slams the bucket down on whatever is in front. In the bulldozer, Mouse 1 raises or lowers the blade, which also stops bullets from the front. Both beep while reversing.
 
@@ -195,6 +203,7 @@ Under **Settings > Mga epekto** (effects) you can switch each of these on or off
 | Motion blur | blur when you turn or things move fast | High |
 | Color grade | warm light, cool shadows, slight film grain | Medium |
 | Bloom | glow around bright light | Medium |
+| Shockwave | explosions bend the view and flatten nearby grass | Medium |
 
 The ones marked * are the heaviest. Turn those off first if the game is slow.
 

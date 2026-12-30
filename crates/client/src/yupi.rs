@@ -98,6 +98,11 @@ pub struct Piraso {
     spin: Vec3,
     r: f32,
     t: f32,
+    /// Segundo pang nagliliyab, at oras hanggang sa susunod na dila ng apoy.
+    fire: f32,
+    owe: f32,
+    /// Turret: pumapatag sa lupa pagbagsak.
+    flat: bool,
 }
 #[derive(Resource)]
 pub struct Scrap([Handle<Mesh>; 3]);
@@ -127,7 +132,7 @@ impl Flat for Mesh {
 
 #[allow(clippy::too_many_arguments)]
 pub fn damage(
-    mut commands: Commands, session: Option<Res<Session>>, time: Res<Time>, falls: Res<Falls>, lib: Res<Library>, scrap: Res<Scrap>, mut meshes: ResMut<Assets<Mesh>>, mut q: Query<(&mut CarBody, &GlobalTransform)>, mut putok: ResMut<Putok>, mut fx: Fx, mut sfx: Sfx,
+    mut commands: Commands, session: Option<Res<Session>>, time: Res<Time>, falls: Res<Falls>, (lib, snd): (Res<Library>, Res<crate::fx::Sounds>), scrap: Res<Scrap>, mut meshes: ResMut<Assets<Mesh>>, mut q: Query<(&mut CarBody, &GlobalTransform)>, mut putok: ResMut<Putok>, mut fx: Fx, mut sfx: Sfx,
     shape: Query<&Mesh3d>, (names, up, kids): (Query<&Name>, Query<&ChildOf>, Query<&Children>), places: Query<&GlobalTransform>, mut nodes: Query<&mut Transform, (Without<CarBody>, Without<Piraso>)>,
 ) {
     let shots = std::mem::take(&mut putok.0);
@@ -141,10 +146,12 @@ pub fn damage(
         let car = n.now;
         if kind.uod() {
             if shots.iter().any(|p| p.distance(car.muzzle().0) < 3.0) {
-                c.recoil = 1.0;
-                for k in 0..10 {
-                    let a = k as f32 * 0.63;
-                    fx.puff(car.pos + Vec3::new(a.cos() * 1.9, 0.15, a.sin() * 2.6), Vec3::new(a.cos() * 3.0, 0.7, a.sin() * 3.0), 0.5, 2.0, 1.4, Color::srgba(0.62, 0.54, 0.42, 0.34));
+                // umuurong ang kanyon at umuuga ang katawan palayo sa direksyon ng putok
+                c.recoil = 0.0;
+                c.rock_v += Vec2::new(car.turret.cos(), -car.turret.sin()) * 0.34;
+                for k in 0..14 {
+                    let a = k as f32 * 0.449;
+                    fx.puff(car.pos + car.rot() * Vec3::new(a.cos() * 1.7, 0.12, a.sin() * 3.0), Vec3::new(a.cos() * 2.6, 0.8, a.sin() * 2.6), 0.5, 1.9, 1.7, Color::srgba(0.62, 0.54, 0.42, 0.30));
                 }
             }
         }
@@ -209,22 +216,47 @@ pub fn damage(
             let burnt = MeshMaterial3d(lib.materials["sunog_baga"].clone());
             // tanggal ang ilang gulong
             let wheels: Vec<Entity> = if kind.uod() { vec![] } else { c.wheels().iter().map(|w| w.0).collect() };
-            for (k, e) in wheels.iter().enumerate().filter(|(k, _)| (seed as usize + k) % 2 == 0).take(2) {
+            for (k, e) in wheels.iter().enumerate().filter(|(k, _)| kind.bike() || (seed as usize + k) % 4 != 0).take(if kind.bike() { 1 } else { 4 }) {
                 let Ok(gt) = places.get(*e) else { continue };
                 for d in kids.iter_descendants(*e).chain([*e]) {
                     if let Ok(m) = shape.get(d) {
                         let out = (gt.translation() - car.pos).with_y(0.0).normalize_or(Vec3::X);
-                        commands.spawn((Mesh3d(m.0.clone()), burnt.clone(), gt.compute_transform(), Piraso { vel: out * 5.0 + Vec3::Y * (6.0 + k as f32) + car.vel() * 0.4, spin: Vec3::new(5.0, 1.0, 3.0), r: kind.stats().wheels[0].2 * 0.7, t: 0.0 }));
+                        commands.spawn((Mesh3d(m.0.clone()), burnt.clone(), gt.compute_transform(), Piraso { vel: out * (4.0 + 1.3 * ((k * 5 + seed as usize) % 4) as f32) + Vec3::Y * (6.5 + 1.7 * ((k * 3 + seed as usize) % 4) as f32) + car.vel() * 0.4, spin: Vec3::new(7.0, 1.5, 4.0), r: kind.stats().wheels[0].2 * 0.7, t: 0.0, fire: 7.0 + k as f32, owe: 0.0, flat: false }));
                     }
                 }
                 if let Ok(mut t) = nodes.get_mut(*e) {
                     t.scale = Vec3::splat(0.0001);
                 }
             }
-            for k in 0..if kind.bike() { 3 } else { 7 } {
+            // tumatalsik ang turret ng tanke: sumabog ang mga bala sa loob
+            if kind == Ride::Tank && let [Some(tore), Some(baril), ..] = c.tops() {
+                let root = Transform::from_translation(car.at(TORE.x, TORE.y, TORE.z)).with_rotation(car.rot() * Quat::from_rotation_y(car.turret));
+                let a = seed as f32 * 2.4;
+                let e = commands.spawn((root, Visibility::default(), Piraso { vel: Vec3::new(a.cos() * 2.6, 13.5, a.sin() * 2.6), spin: Vec3::new(2.3 * a.sin(), 1.4, 2.3 * a.cos()), r: 0.42, t: 0.0, fire: 12.0, owe: 0.0, flat: true })).id();
+                for (top, at) in [(tore, Transform::IDENTITY), (baril, Transform::from_xyz(0.0, 0.0, -KANYON.0).with_rotation(Quat::from_rotation_x(car.gun)))] {
+                    for d in kids.iter_descendants(top).chain([top]) {
+                        if let Ok(m) = shape.get(d) {
+                            let p = commands.spawn((Mesh3d(m.0.clone()), burnt.clone(), at)).id();
+                            commands.entity(e).add_child(p);
+                        }
+                    }
+                    if let Ok(mut t) = nodes.get_mut(top) {
+                        t.scale = Vec3::splat(0.0001);
+                    }
+                }
+                // haligi ng apoy mula sa butas ng turret
+                let mut s = crate::sira::Siga::new(Vec3::new(0.45, 0.2, 0.45), 7.0, 2.1, 46.0);
+                (s.up, s.grow) = (7.5, 0.1);
+                crate::sira::siga(&mut commands, &snd, car.at(TORE.x, TORE.y - 0.2, TORE.z), s);
+            }
+            // nagliliyab na katawan
+            let mut s = crate::sira::Siga::new(half * Vec3::new(0.75, 0.22, 0.70), 30.0, if kind.bike() { 0.8 } else { 1.45 }, if kind.bike() { 16.0 } else { 34.0 });
+            s.grow = 1.2;
+            crate::sira::siga(&mut commands, &snd, car.pos + Vec3::Y * half.y * 0.42, s);
+            for k in 0..if kind.bike() { 4 } else { 10 } {
                 let a = k as f32 * 0.93 + seed as f32;
                 let dir = Vec3::new(a.cos(), 0.0, a.sin());
-                commands.spawn((Mesh3d(scrap.0[k % 3].clone()), burnt.clone(), Transform::from_translation(at + dir * half.x).with_rotation(Quat::from_rotation_y(a)).with_scale(Vec3::splat(if kind.bike() { 0.5 } else { 0.7 + 0.4 * (a * 3.0).sin().abs() })), Piraso { vel: dir * (4.0 + (k % 3) as f32 * 2.2) + Vec3::Y * (6.5 + (a * 5.0).sin() * 2.5) + car.vel() * 0.3, spin: hash(dir) * 9.0, r: 0.05, t: 0.0 }));
+                commands.spawn((Mesh3d(scrap.0[k % 3].clone()), burnt.clone(), Transform::from_translation(at + dir * half.x).with_rotation(Quat::from_rotation_y(a)).with_scale(Vec3::splat(if kind.bike() { 0.5 } else { 0.7 + 0.4 * (a * 3.0).sin().abs() })), Piraso { vel: dir * (4.0 + (k % 3) as f32 * 2.2) + Vec3::Y * (6.5 + (a * 5.0).sin() * 2.5) + car.vel() * 0.3, spin: hash(dir) * 9.0, r: 0.05, t: 0.0, fire: if k % 2 == 0 { 3.5 } else { 0.0 }, owe: 0.0, flat: false }));
             }
         }
         if c.hurt.shown != c.hurt.dents.len() && budget > 0 && g.translation().distance_squared(car.pos) < 25.0 {
@@ -293,7 +325,7 @@ fn wreck(h: &mut Yupi, half: Vec3, kind: Ride) {
     ]);
 }
 /// Mga pirasong tumatalbog at nananatili sandali sa lupa.
-pub fn debris(mut commands: Commands, session: Option<Res<Session>>, time: Res<Time>, mut q: Query<(Entity, &mut Transform, &mut Piraso)>, lib: Res<Library>, mut mats: Query<&mut MeshMaterial3d<StandardMaterial>>) {
+pub fn debris(mut fx: Fx, mut commands: Commands, session: Option<Res<Session>>, time: Res<Time>, mut q: Query<(Entity, &mut Transform, &mut Piraso)>, lib: Res<Library>, mut mats: Query<&mut MeshMaterial3d<StandardMaterial>>) {
     let dt = time.delta_secs().min(0.05);
     for (e, mut t, mut p) in &mut q {
         p.t += dt;
@@ -304,7 +336,27 @@ pub fn debris(mut commands: Commands, session: Option<Res<Session>>, time: Res<T
         if p.t > 9.0 && p.t - dt <= 9.0 && let Ok(mut m) = mats.get_mut(e) {
             m.0 = lib.materials["sunog"].clone();
         }
+        // apoy at itim na usok sa likod ng lumilipad na piraso
+        if p.fire > 0.0 {
+            p.fire -= dt;
+            p.owe -= dt;
+            while p.owe <= 0.0 {
+                let fast = p.vel != Vec3::ZERO;
+                p.owe += if fast { 0.022 } else { 0.075 };
+                let big = if p.flat { 1.5 } else { 0.62 };
+                fx.flame(t.translation + Vec3::Y * 0.15 * big, p.vel * 0.12 + Vec3::Y * 0.8, big * (0.55 + 0.45 * (p.fire * 0.3).min(1.0)), 0.42);
+                if fast || (p.fire * 9.0) as i32 % 3 == 0 {
+                    fx.soot(t.translation, p.vel * 0.05 + Vec3::Y * 0.7, 0.5 * big, 1.1 * big, 1.9, Color::srgba(0.07, 0.066, 0.06, 0.42));
+                }
+            }
+        }
         if p.vel == Vec3::ZERO {
+            if p.flat {
+                // patag o nakataob, alinman ang mas malapit
+                let up = t.rotation * Vec3::Y;
+                let lie = Quat::from_rotation_arc(up, if up.y < 0.0 { Vec3::NEG_Y } else { Vec3::Y } + Vec3::new(0.08, 0.0, 0.05)) * t.rotation;
+                t.rotation = t.rotation.slerp(lie.normalize(), 1.0 - (-5.0 * dt).exp());
+            }
             continue;
         }
         p.vel.y -= 12.0 * dt;

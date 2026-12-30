@@ -12,7 +12,8 @@ struct Buga {
     at: vec4<f32>,
     // direksyon, at bilis
     dir: vec4<f32>,
-    // x uri (0 kislap, 1 tipak, 2 usok, 3 apoy, 4 singsing ng alikabok, 5 lumulutang na alikabok), y laki, z buhay, w bigat
+    // x uri (0 kislap, 1 tipak, 2 usok, 3 apoy, 4 singsing ng alikabok, 5 lumulutang na alikabok,
+    // 6 bola ng apoy at usok (64 na larawan mula sa simulation), 7 bakas ng lumilipad na lupa), y laki, z buhay, w bigat
     p: vec4<f32>,
     color: vec4<f32>,
     // x taas ng lupa, y kalat ng direksyon, z binhi, w lawak ng pinagmulan
@@ -63,6 +64,55 @@ fn vertex(raw: Vertex) -> Out {
         o.world = w;
         o.color = vec4(b.color.rgb * (0.25 + 3.0 * toward), b.color.a * smoothstep(0.6, 1.8, d) * (1.0 - smoothstep(6.0, 8.8, d)) * (0.45 + 0.55 * sin(t * (0.8 + s.y * 2.0) + s.z * 30.0)));
         o.k = vec3(0.0, size, 0.0);
+        return o;
+    }
+    if kind == 6u {
+        // isang nakatayong larawan na nakaharap sa camera; `w` ng p ang init, `y` ng q ang bilis ng oras
+        let t = globals.time - b.at.w;
+        let f = clamp((t / b.q.y - 0.012) / 2.7, 0.0, 1.0);
+        let old = max(t / b.q.y - 2.7, 0.0);
+        let side = select(-1.0, 1.0, fract(b.q.z * 7.31) > 0.5);
+        let fwd = view.world_from_view[2].xyz;
+        let ay = normalize(mix(vec3(0.0, 1.0, 0.0), up, smoothstep(0.45, 0.95, abs(fwd.y))));
+        let h = (e.y * 0.5 + 0.5);
+        let size = b.p.y * (1.0 + 0.07 * old);
+        var p = b.at.xyz + right * (e.x * 0.5 * size) + ay * (h * size - 0.02 * size) + fwd * size * b.q.w;
+        p += vec3(0.32, 0.0, 0.16) * t * h * 0.9 + vec3(0.0, 0.28 * old, 0.0);
+        o.world = p;
+        o.pos = position_world_to_clip(p);
+        o.uv = vec2(e.x * side, e.y);
+        o.color = vec4(b.color.rgb, b.color.a * (1.0 - smoothstep(0.30, 1.0, t / b.p.z)));
+        // gaano kasabay ng araw sa larawan (galing sa kanan) ang tunay na araw
+        o.k = vec3(63.0 * pow(f, 0.606), size, side);
+        if t < 0.0 || t > b.p.z { o.pos = vec4(2.0, 2.0, 2.0, 0.0); }
+        return o;
+    }
+    if kind == 7u {
+        // sampung tipak na lumilipad nang pakurba; ang bawat butil ay usok na naiwan sa dinaanan
+        let t = globals.time - b.at.w;
+        let g = floor(r.x * 10.0);
+        let j = h3(vec3(g * 1.37, b.q.z, 3.1));
+        let a = (g + j.x * 0.8) * 0.62832;
+        let el = mix(0.45, 1.30, j.y);
+        let d = vec3(cos(a) * cos(el), sin(el), sin(a) * cos(el));
+        let te = pow(r.y, 1.25) * 1.15;
+        var p = b.at.xyz + d * b.dir.w * (0.55 + 0.55 * j.z) * (1.0 - exp(-1.1 * te)) / 1.1;
+        p.y -= 0.5 * b.p.w * te * te;
+        let age = t - te;
+        let life = b.p.z * (0.5 + 0.5 * s.x);
+        let k = clamp(age / life, 0.0, 1.0);
+        p += (s - 0.5) * 0.22 * (1.0 + 2.0 * age) + vec3(0.32, 0.12, 0.16) * age;
+        let size = b.p.y * (0.45 + 0.6 * j.x) * (0.45 + 1.9 * (1.0 - exp(-1.7 * age))) * (1.0 - 0.45 * te);
+        let spin = r.z * 6.2832 + (s.x - 0.5) * age * 1.6;
+        let q = vec2(e.x * cos(spin) - e.y * sin(spin), e.x * sin(spin) + e.y * cos(spin));
+        let low = p.y < b.q.x;
+        p += (right * q.x + up * q.y) * size;
+        o.world = p;
+        o.pos = position_world_to_clip(p);
+        o.uv = e;
+        o.color = vec4(b.color.rgb, b.color.a * (1.0 - k) * sqrt(1.0 - k) * (1.0 - 0.55 * te));
+        o.k = vec3(k, size, spin);
+        if age < 0.0 || k >= 1.0 || low { o.pos = vec4(2.0, 2.0, 2.0, 0.0); }
         return o;
     }
     let life = b.p.z * (0.45 + 0.55 * s.x);
@@ -167,6 +217,35 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
         if r2 > edge * edge || distance(i.world, view.world_position) < 0.6 { discard; }
         let c = i.color.rgb * (sun * (0.10 + 0.13 * clamp(i.uv.y + i.uv.x * 0.5, -0.6, 1.0)) + 0.09);
         return vec4(c * i.color.a, i.color.a);
+    }
+    if kind == 6u {
+        let c0 = floor(i.k.x);
+        let uv = clamp(vec2(i.uv.x, -i.uv.y) * 0.5 + 0.5, vec2(0.008), vec2(0.992));
+        let c1 = min(c0 + 1.0, 63.0);
+        let t0 = textureSample(tex, smp, (uv + vec2(c0 % 8.0, floor(c0 / 8.0))) / 8.0);
+        let t1 = textureSample(tex, smp, (uv + vec2(c1 % 8.0, floor(c1 / 8.0))) / 8.0);
+        // tanggalin ang napakanipis na ingay ng compression sa labas ng usok
+        let t_ = mix(t0, t1, i.k.x - c0);
+        let clean = smoothstep(0.012, 0.055, max(t_.a, t_.b * 0.5));
+        let t = t_ * clean;
+        var a = i.color.a;
+@if(DEPTH_PREPASS) {
+        let there = depth_ndc_to_view_z(prepass_depth(i.pos, 0u));
+        let here = depth_ndc_to_view_z(i.pos.z);
+        a *= clamp((here - there) / (0.05 + i.k.y * 0.07), 0.0, 1.0);
+}
+        a *= smoothstep(0.3, 1.4, distance(i.world, view.world_position));
+        if t.a * a < 0.004 { discard; }
+        // liwanag ng araw: diretso kung tugma ang gilid, kung hindi ay ang malambot na liwanag ng langit
+        let day = mix(t.g * 0.85, t.r, clamp(0.55 + 0.75 * i.k.z * dot(view.world_from_view[0].xyz, L), 0.0, 1.0));
+        let V = normalize(view.world_position - i.world);
+        let through = pow(clamp(-dot(V, L), 0.0, 1.0), 5.0) * (1.0 - t.a) * t.a;
+        let sky = lights.ambient_color.rgb * view.exposure + vec3(0.34, 0.37, 0.43) * dot(sun, vec3(0.05)) + 0.10;
+        var c = i.color.rgb * (sun * (0.150 * day + 0.5 * through) + sky * t.g);
+        // init: pula, kahel, dilaw, puti
+        let h = t.b * t.b * 8.0 * b.p.w;
+        c += vec3((1.0 - exp(-h * 5.0)) * (0.25 + h * 2.2), (1.0 - exp(-h * 2.2)) * h * 2.4, (1.0 - exp(-h * 0.7)) * h * 1.2) * vec3(1.35, 0.52, 0.16);
+        return vec4(c * a, t.a * a);
     }
     var t = textureSample(tex, smp, i.uv * 0.5 + 0.5);
     var a = t.a * i.color.a;

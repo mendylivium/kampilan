@@ -144,6 +144,11 @@ pub struct Car {
     /// Bulldozer: gustong lagay ng talim (0 o 1), at ang angat nito ngayon.
     pub turret: f32,
     pub gun: f32,
+    /// Tanke: bilis ngayon ng ikot ng turret at ng angat ng kanyon (radians bawat segundo).
+    pub tv: f32,
+    pub gv: f32,
+    /// Mga huling puno at bagay na nabangga at nasira nito; hindi na sagabal.
+    pub lusot: [u16; 6],
 }
 /// Gitna ng turret ng tanke (kanan, taas, pasulong); layo ng bisagra ng kanyon mula rito, at haba ng kanyon.
 pub const TORE: Vec3 = Vec3::new(0.0, 1.88, 0.10);
@@ -166,8 +171,13 @@ pub struct Seat {
 }
 
 impl Car {
+    /// Mga nasira mula noong `was`.
+    pub fn nasira(&self, was: &Car) -> impl Iterator<Item = u16> + use<> {
+        let (a, b) = (self.lusot, was.lusot);
+        a.into_iter().filter(move |x| *x != crate::WALA && !b.contains(x))
+    }
     pub fn park(kind: Ride, x: f32, z: f32, yaw: f32, w: &World) -> Car {
-        let mut c = Car { kind, pos: Vec3::new(x, w.height(x, z), z), yaw, pitch: 0.0, roll: 0.0, speed: 0.0, steer: 0.0, vy: 0.0, brake: false, rev: 0.0, turret: 0.0, gun: 0.0 };
+        let mut c = Car { kind, pos: Vec3::new(x, w.height(x, z), z), yaw, pitch: 0.0, roll: 0.0, speed: 0.0, steer: 0.0, vy: 0.0, brake: false, rev: 0.0, turret: 0.0, gun: 0.0, tv: 0.0, gv: 0.0, lusot: [crate::WALA; 6] };
         c.settle(w);
         c
     }
@@ -230,7 +240,7 @@ impl Car {
     fn ground(&self, w: &World) -> (f32, f32, f32) {
         let s = self.kind.stats();
         let (r, f) = self.flat();
-        let h = |x: f32, z: f32| w.floor(self.pos + r * x + f * z, 0.08, self.pos.y + 0.55 + z.abs() * 0.35).max(-1.1);
+        let h = |x: f32, z: f32| w.floor_but(self.pos + r * x + f * z, 0.08, self.pos.y + 0.55 + z.abs() * 0.35, &self.lusot).max(-1.1);
         let (mut front, mut rear, mut left, mut right) = ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0));
         for (x, z, _) in s.wheels {
             let y = h(*x, *z);
@@ -313,7 +323,23 @@ impl Car {
             for (x, z) in s.hull {
                 let c = self.pos + r * *x + f * *z;
                 let y = self.pos.y + z * self.pitch.sin();
-                let p = w.push(c, s.radius, y + 0.56, y + s.tall);
+                let mut p;
+                loop {
+                    let mut who;
+                    (p, who) = w.push_but(c, s.radius, y + 0.56, y + s.tall, &self.lusot);
+                    if who == crate::WALA {
+                        // mababang sahig ng kubo: aakyatin sana ng gulong, pero nadudurog din
+                        who = w.push_but(c, s.radius, y + 0.12, y + 0.56, &self.lusot).1;
+                    }
+                    // puno, kubo o bakod: nababali kung sapat ang bilis, at doon napupunta ang bahagi nito
+                    let Some(m) = w.marupok.get(who as usize) else { break };
+                    let Some((_, less)) = m.tibay.banggain(self.kind).filter(|k| self.speed.abs() >= k.0 && (self.speed != 0.0 || self.steer != 0.0)) else { break };
+                    self.lusot.rotate_right(1);
+                    self.lusot[0] = who;
+                    let lost = self.speed * less;
+                    self.speed -= lost;
+                    hit = hit.max(lost.abs() * 0.8);
+                }
                 if p.length_squared() > push.length_squared() {
                     push = p;
                 }

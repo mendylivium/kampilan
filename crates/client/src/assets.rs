@@ -40,6 +40,11 @@ pub struct Library {
     pub smoke: Handle<Image>,
     /// Makapal at maitim: tambutso at sunog.
     pub usok: Handle<Image>,
+    /// Apoy at usok ng pagsabog, 8x8 na larawan (tools/fx/sabog.rs); ang huli ay may kulay na, para sa Low.
+    pub sabog: [Handle<Image>; 2],
+    pub sabog_low: Handle<Image>,
+    /// Sunog na lupa.
+    pub scorch: Handle<StandardMaterial>,
     pub flame: Handle<Image>,
     /// Apoy sa basahan ng molotov.
     pub wick: Handle<StandardMaterial>,
@@ -204,7 +209,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
         diffuse_transmission: 0.35,
         ..default()
     };
-    let leaves = windy.add(HanginMat { base: leaf(img("foliage.png".into(), true), 0.42), extension: HanginExt { wind: Vec4::new(0.045, 0.0, 1.0, 0.0) } });
+    let leaves = windy.add(HanginMat { base: leaf(img("foliage.png".into(), true), 0.42), extension: HanginExt { wind: Vec4::new(0.045, 0.0, 1.0, 0.0), blast: Vec4::ZERO, push: Vec4::ZERO } });
     materials.insert("billboard".into(), mats.add(StandardMaterial { base_color: Color::linear_rgb(0.50, 0.52, 0.44), reflectance: 0.03, perceptual_roughness: 1.0, diffuse_transmission: 0.1, ..leaf(img("billboard.png".into(), true), 0.45) }));
     let foliage = windy.get(&leaves).unwrap().base.clone();
     materials.insert("foliage".into(), mats.add(foliage));
@@ -225,6 +230,9 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     let hole = mats.add(StandardMaterial { depth_bias: 50.0, ..sprite(server.load("textures/hole.png"), AlphaMode::Blend, Color::WHITE) });
     let blob = mats.add(StandardMaterial { depth_bias: 40.0, ..sprite(server.load("textures/blob.png"), AlphaMode::Blend, Color::WHITE) });
     let flame = server.load("textures/apoy.png");
+    let scorch = mats.add(StandardMaterial { depth_bias: 45.0, ..sprite(server.load("textures/sunog_lupa.png"), AlphaMode::Blend, Color::linear_rgb(1.5, 1.4, 1.25)) });
+    let sabog = [img("sabog_a.png".into(), false), img("sabog_b.png".into(), false)];
+    let sabog_low = img("sabog_l.png".into(), true);
     let wick = mats.add(sprite(flame.clone(), AlphaMode::Add, Color::LinearRgba(LinearRgba::rgb(2.6, 1.7, 0.9))));
     let scene = |f: String| server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{f}.glb")));
     let (grass, wave, zone) = (img("damo.png".into(), true), img("alon.png".into(), false), img("zone.png".into(), true));
@@ -242,6 +250,9 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
         smoke: server.load("textures/smoke.png"),
         usok: server.load("textures/usok.png"),
         flame,
+        sabog,
+        sabog_low,
+        scorch,
         wick,
         hole,
         blob,
@@ -294,17 +305,18 @@ pub fn mipmaps(mut lib: ResMut<Library>, mut images: ResMut<Assets<Image>>, serv
                 if work.len() < cores
                     && let Some(im) = images.remove(h)
                 {
-                    work.push((p.target.clone(), p.kind, im));
+                    // buong laki ang apoy ng pagsabog: maliit na ang bawat isa sa 64 na larawan nito
+                    work.push((p.target.clone(), p.kind, im, half && !p.file.starts_with("sabog")));
                 }
             }
         }
     }
     std::thread::scope(|sc| {
-        for (_, kind, im) in &mut work {
-            sc.spawn(move || crate::bc::process(im, *kind, bc, half));
+        for (_, kind, im, half) in &mut work {
+            sc.spawn(move || crate::bc::process(im, *kind, bc, *half));
         }
     });
-    for (h, _, im) in work {
+    for (h, _, im, _) in work {
         images.insert(&h, im).ok();
         lib.need_mips.retain(|x| x.target != h);
     }

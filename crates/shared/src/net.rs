@@ -125,22 +125,22 @@ pub struct NetCar {
     pub brake: bool,
     /// Porsyento; 0 = sunog na.
     pub hp: u8,
-    /// Turret ng tanke, radians x 40, at angat ng kanyon x 100.
-    pub turret: i8,
-    pub gun: i8,
+    /// Turret ng tanke, radians x 10000, at angat ng kanyon x 10000. Mabagal ang ikot, kaya kailangan ng pinong hakbang.
+    pub turret: i16,
+    pub gun: i16,
 }
 impl NetCar {
     pub fn new(id: u8, paint: u8, hp: u8, c: &Car) -> NetCar {
         let t = std::f32::consts::TAU;
         NetCar {
             id, kind: c.kind, paint, pos: pack_pos(c.pos), yaw: ((c.yaw / t - (c.yaw / t).round()) * 65534.0) as i16, pitch: (c.pitch * 100.0) as i8, roll: (c.roll * 100.0) as i8,
-            speed: (c.speed * 4.0).clamp(-127.0, 127.0) as i8, steer: (c.steer * 100.0) as i8, brake: c.brake, hp, turret: (c.turret * 40.0) as i8, gun: (c.gun * 100.0) as i8,
+            speed: (c.speed * 4.0).clamp(-127.0, 127.0) as i8, steer: (c.steer * 100.0) as i8, brake: c.brake, hp, turret: (c.turret * 1e4) as i16, gun: (c.gun * 1e4) as i16,
         }
     }
     pub fn car(&self) -> Car {
         Car {
             kind: self.kind, pos: unpack_pos(self.pos), yaw: self.yaw as f32 / 65534.0 * std::f32::consts::TAU, pitch: self.pitch as f32 / 100.0, roll: self.roll as f32 / 100.0,
-            speed: self.speed as f32 / 4.0, steer: self.steer as f32 / 100.0, vy: 0.0, brake: self.brake, rev: 0.0, turret: self.turret as f32 / 40.0, gun: self.gun as f32 / 100.0,
+            speed: self.speed as f32 / 4.0, steer: self.steer as f32 / 100.0, vy: 0.0, brake: self.brake, rev: 0.0, turret: self.turret as f32 / 1e4, gun: self.gun as f32 / 1e4, tv: 0.0, gv: 0.0, lusot: [crate::WALA; 6],
         }
     }
 }
@@ -290,6 +290,12 @@ pub enum ServerMsg {
     Rev { car: u8 },
     /// Kumalat ang apoy ng molotov dito.
     Fire { pos: Vec3 },
+    /// Nasira ang puno o kubong ito: direksyon ng tulak (radians), at kung nasunog muna bago gumuho.
+    Sira { id: u16, yaw: f32, sunog: bool },
+    /// Nagliliyab na ang kubong ito mula sa tick na ito.
+    Liyab { id: u16, tick: u32 },
+    /// Lahat ng sira na sa labang ito; ang wala rito ay buo.
+    MgaSira(Vec<(u16, f32)>),
     Sky(Sky),
     /// Boses ng malapit na player.
     Voice { id: PlayerId, seq: u16, data: Vec<u8> },

@@ -17,6 +17,8 @@ mod nettest;
 mod panahon;
 mod rig;
 mod session;
+mod shockwave;
+mod sira;
 mod settings;
 mod soldiers;
 mod view;
@@ -70,7 +72,7 @@ fn main() {
     }
     let demo = opt("--demo");
     let photo = opt("--photo");
-    let still = photo.is_some() || demo.is_some() || opt("--demo-ride").is_some() || (opt("--demo-armas").or(opt("--demo-tanke"))).is_some() || opt("--demo-menu").is_some();
+    let still = photo.is_some() || demo.is_some() || opt("--demo-ride").is_some() || (opt("--demo-armas").or(opt("--demo-tanke")).or(opt("--demo-wasak"))).is_some() || opt("--demo-menu").is_some();
     let mut settings = if still { settings::Settings { quality: match opt("--quality").as_deref() { Some("low") => settings::Quality::Low, Some("high") => settings::Quality::High, Some("ultra") => settings::Quality::Ultra, _ => settings::Quality::Medium }, detected: true, render: knob("RENDER", 1.0), ..default() } } else { settings::Settings::load() };
 
     if still {
@@ -79,7 +81,7 @@ fn main() {
         if let Some(f) = opt("--fx") {
             // --fx soft,ao,grade : ito lang ang bukas; --fx wala: sarado lahat
             settings.fx = settings::Effects::of(settings::Quality::Low);
-            for (i, n) in ["soft", "ao", "sss", "reflect", "gpu", "volume", "blur", "grade", "bloom"].iter().enumerate() {
+            for (i, n) in ["soft", "ao", "sss", "reflect", "gpu", "volume", "blur", "grade", "bloom", "shock"].iter().enumerate() {
                 *settings.fx.at(i) = f.split(',').any(|x| x == *n || x == "lahat");
             }
         }
@@ -113,6 +115,7 @@ fn main() {
     .init_resource::<view::BigMap>()
     .init_resource::<rig::Grips>()
     .init_resource::<fx::Holes>()
+    .init_resource::<sira::Sirain>()
     .init_resource::<voice::Talk>()
     .init_resource::<session::Hall>()
     .init_resource::<lipad::Balas>()
@@ -130,7 +133,8 @@ fn main() {
             (view::controls, session::predict).chain(),
             (cars::sync, cars::index, cars::animate, yupi::damage, yupi::debris, yupi::show, cars::sounds, voice::update).chain(),
             (lambot::listen, soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::own, soldiers::dummies, soldiers::blobs, soldiers::loot).chain(),
-            (view::camera, view::index_nodes, view::viewmodel, view::own_effects, view::own_steps, soldiers::events, lipad::fly, lipad::aim, lipad::tubes, krate::sync, fx::frags, fx::fires, fx::wicks).chain(),
+            (view::camera, view::index_nodes, view::viewmodel, view::own_effects, view::own_steps, soldiers::events, lipad::fly, lipad::aim, lipad::tubes, krate::sync, fx::alon, fx::pelikula, fx::frags, fx::fires, fx::wicks).chain(),
+            (sira::update, sira::galaw, sira::sigaan).chain(),
             (hud::events, hud::whizzes, hud::expire, hud::texts, hud::marks, hud::mils, hud::maps, hud::tags, hud::kanyon, hud::board, hud_visible).chain(),
             menu::draw,
             menu::cover,
@@ -139,7 +143,7 @@ fn main() {
     )
     .add_systems(Update, (assets::mipmaps, assets::dress, assets::sun_quality, view::loops, view::detect, view::quality, view::cursor, fx::update, fx::volume, settings::autosave, hud::fit, view::resolution, view::adapt))
     .add_systems(Last, view::pace);
-    if photo.is_some() || demo.is_some() || (opt("--demo-ride").is_some() || (opt("--demo-armas").or(opt("--demo-tanke"))).is_some()) {
+    if photo.is_some() || demo.is_some() || (opt("--demo-ride").is_some() || (opt("--demo-armas").or(opt("--demo-tanke")).or(opt("--demo-wasak"))).is_some()) {
         // mabagal ang bawat frame sa test machine; maliliit na hakbang para natural ang usok
         app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(60));
     }
@@ -147,9 +151,10 @@ fn main() {
         app.add_systems(Update, ((cars::parade, cars::tikas), krate::samples));
         app.insert_resource(demo::Photo::new(dir, opt("--only"))).add_systems(PostUpdate, demo::photo.before(TransformSystems::Propagate));
     }
-    if let Some(dir) = opt("--demo-ride").or(opt("--demo-armas")).or(opt("--demo-tanke")) {
+    if let Some(dir) = opt("--demo-ride").or(opt("--demo-armas")).or(opt("--demo-tanke")).or(opt("--demo-wasak")) {
         let mut t = demo::Trip::default();
         t.armas = opt("--demo-armas").is_some();
+        t.wasak = opt("--demo-wasak").is_some();
         t.tanke = opt("--demo-tanke").is_some();
         t.third = args.iter().any(|a| a == "--third");
         app.insert_resource(demo::Demo::new(dir, None)).insert_resource(t).add_systems(Update, demo::trip.before(session::predict));

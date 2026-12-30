@@ -10,6 +10,8 @@ Mouse 1 putok | Mouse 2 tutok | R reload | F pulot, buksan ang crate, sakay o ba
 6 bandage | 7 first aid | H gamot | Q huling armas
 Jeep, tricycle, Rider 150, Touch 150, TROPA EV: WASD maneho | Space preno | Mouse 1 busina | Mouse 2 bomba (jeep) | E lipat ng upuan
 Tanke: nasa Kampo, o hulog ng eroplano. WASD takbo | mouse turret | Mouse 1 putok ng kanyon. RPG, mortar at granada lang ang nakakasira.
+  Mabigat ang turret: mga 7 segundo ang kalahating ikot. Iharap agad ang tanke sa kalaban.
+Puno, kubo, bakod, kahon at bariles: nasisira kapag binangga ng sasakyan o nasabugan. Ang kubo ay nasusunog din sa molotov at granada.
 Backhoe at bulldozer: nasa ginagawang kalsada sa San Pedro. WASD takbo | Mouse 2 busina.
   Backhoe: mouse ikot at braso, Mouse 1 hampas ng pala. Bulldozer: Mouse 1 angat o baba ng talim.
 Squad: kapag naubos ang buhay, NAKADOWN muna. HAWAKAN ang F sa tabi ng kakampi nang 6 segundo para buhayin.

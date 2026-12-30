@@ -95,6 +95,11 @@ impl MaterialExtension for DagatExt {
 pub struct HanginExt {
     #[uniform(100)]
     pub wind: Vec4,
+    /// Tulak ng shockwave ng pagsabog; tingnan ang ganda.rs.
+    #[uniform(100)]
+    pub blast: Vec4,
+    #[uniform(100)]
+    pub push: Vec4,
 }
 impl MaterialExtension for HanginExt {
     fn vertex_shader() -> ShaderRef {
@@ -217,7 +222,7 @@ fn begin(mut commands: Commands, server: Res<AssetServer>, isla: Res<Isla>, mut 
     });
     let grass = hangin.add(HanginMat {
         base: StandardMaterial { base_color: Color::linear_rgb(0.80, 0.80, 0.50), base_color_texture: Some(lib.grass.clone()), alpha_mode: AlphaMode::Mask(0.35), perceptual_roughness: 0.75, reflectance: 0.22, cull_mode: None, diffuse_transmission: 0.35, ..default() },
-        extension: HanginExt { wind: Vec4::new(0.10, 1.0, 1.0, 0.0) },
+        extension: HanginExt { wind: Vec4::new(0.10, 1.0, 1.0, 0.0), blast: Vec4::ZERO, push: Vec4::ZERO },
     });
     for (cx, cz) in (0..HM / CHUNK).flat_map(|z| (0..HM / CHUNK).map(move |x| (x, z))) {
         let deep = (0..=CHUNK).step_by(4).all(|j| (0..=CHUNK).step_by(4).all(|i| w.h[(cz * CHUNK + j).min(HM - 1) * HM + (cx * CHUNK + i).min(HM - 1)] < -14.0));
@@ -393,7 +398,7 @@ fn ranges(s: Res<Settings>, mut q: Query<(&Reach, &mut VisibilityRange)>, mut la
 }
 
 /// Hanggang saan kita ang bawat LOD ng halaman, kapareho ng pagkakasunod ng PLANTS.
-const PLANT_REACH: [&[f32]; 8] = [&[42.0, 130.0, 1800.0], &[38.0, 125.0, 1800.0], &[42.0, 135.0, 1800.0], &[28.0, 85.0, 520.0], &[36.0, 120.0, 900.0], &[26.0, 80.0, 320.0], &[20.0, 52.0, 170.0], &[34.0, 105.0, 1300.0]];
+pub const PLANT_REACH: [&[f32]; 8] = [&[42.0, 130.0, 1800.0], &[38.0, 125.0, 1800.0], &[42.0, 135.0, 1800.0], &[28.0, 85.0, 520.0], &[36.0, 120.0, 900.0], &[26.0, 80.0, 320.0], &[20.0, 52.0, 170.0], &[34.0, 105.0, 1300.0]];
 
 enum Skin {
     Plain(Handle<StandardMaterial>),
@@ -406,15 +411,20 @@ struct Piece {
     t: Transform,
     r: Reach,
     light: Option<Handle<Image>>,
+    /// Numero sa `World::marupok` kung nasisira.
+    frail: u16,
 }
 impl Piece {
-    fn spawn(&self, c: &mut Commands, q: Quality) -> Entity {
+    fn spawn(&self, c: &mut Commands, q: Quality, w: &World) -> Entity {
         let mut e = c.spawn((Mesh3d(self.mesh.clone()), self.t, self.r, self.r.range(q)));
         match &self.skin {
             Skin::Plain(m) => e.insert(MeshMaterial3d(m.clone())),
             Skin::Wind(m) => e.insert(MeshMaterial3d(m.clone())),
             Skin::Worn(m) => e.insert(MeshMaterial3d(m.clone())),
         };
+        if self.frail != WALA {
+            e.insert((crate::sira::Buo(self.frail), if w.is_gone(self.frail) { Visibility::Hidden } else { Visibility::Inherited }));
+        }
         if let Some(l) = &self.light {
             e.insert(Lightmap { image: l.clone(), uv_rect: Rect::new(0.0, 0.0, 1.0, 1.0), bicubic_sampling: false });
         }
@@ -445,7 +455,11 @@ fn build(mut commands: Commands, mut kits: ResMut<Kits>, lib: Res<Library>, isla
     }
     let mut all: Vec<Piece> = vec![];
     let mut aged: HashMap<AssetId<StandardMaterial>, Handle<DumiMat>> = HashMap::new();
-    for o in &isla.0.objects {
+    let (mut of_plant, mut of_object) = (HashMap::new(), HashMap::new());
+    for (i, m) in isla.0.marupok.iter().enumerate() {
+        if m.tibay.tree() { of_plant.insert(m.of, i as u16); } else { of_object.insert(m.of, i as u16); }
+    }
+    for (oi, o) in isla.0.objects.iter().enumerate() {
         let Some(k) = kits.all.get(&format!("i_{}", o.prefab)) else { continue };
         let t = Transform::from_translation(o.pos).with_rotation(Quat::from_rotation_y(o.rot as f32 * std::f32::consts::FRAC_PI_2));
         let big = isla.0.boxes_of(&o.prefab);
@@ -462,11 +476,11 @@ fn build(mut commands: Commands, mut kits: ResMut<Kits>, lib: Res<Library>, isla
                     Some(base) => Skin::Worn(aged.entry(m.id()).or_insert_with(|| dumi.add(DumiMat { base: base.clone(), extension: DumiExt { k: Vec4::ZERO } })).clone()),
                     None => Skin::Plain(m),
                 };
-                all.push(Piece { mesh: mesh.clone(), skin, t, r, light: if l == 0 { k.light.clone() } else { None } });
+                all.push(Piece { mesh: mesh.clone(), skin, t, r, light: if l == 0 { k.light.clone() } else { None }, frail: of_object.get(&(oi as u32)).copied().unwrap_or(WALA) });
             }
         }
     }
-    for p in &isla.0.plants {
+    for (pi, p) in isla.0.plants.iter().enumerate() {
         let Some(k) = kits.all.get(&format!("h_{}", PLANTS[p.kind as usize].0)) else { continue };
         let t = Transform { translation: p.pos - Vec3::Y * if (4..6).contains(&p.kind) { 0.12 } else { 0.05 }, rotation: Quat::from_rotation_y(p.yaw), scale: Vec3::splat(p.scale) };
         let reach = PLANT_REACH[p.kind as usize];
@@ -474,14 +488,14 @@ fn build(mut commands: Commands, mut kits: ResMut<Kits>, lib: Res<Library>, isla
             let r = Reach { from: if l == 0 { 0.0 } else { reach[l - 1] }, to: reach[l], fade: 0.12 };
             for (mesh, mat) in parts {
                 let skin = if mat == "foliage" && l < 2 { Skin::Wind(lib.leaves.clone()) } else { Skin::Plain(lib.tinted(mat, 0)) };
-                all.push(Piece { mesh: mesh.clone(), skin, t, r, light: None });
+                all.push(Piece { mesh: mesh.clone(), skin, t, r, light: None, frail: of_plant.get(&(pi as u32)).copied().unwrap_or(WALA) });
             }
         }
     }
     // mas makapal ang kable sa malayo para hindi maging putol-putol na tuldok
     for (k, from, to) in [(1.0, 0.0, 70.0), (2.4, 70.0, 230.0)] {
         for (m, at) in wires(&isla.0, k) {
-            all.push(Piece { mesh: meshes.add(m), skin: Skin::Plain(lib.tinted("dark", 0)), t: Transform::from_translation(at), r: Reach { from, to, fade: 0.12 }, light: None });
+            all.push(Piece { mesh: meshes.add(m), skin: Skin::Plain(lib.tinted("dark", 0)), t: Transform::from_translation(at), r: Reach { from, to, fade: 0.12 }, light: None, frail: WALA });
         }
     }
     let total = all.len();
@@ -496,7 +510,7 @@ fn build(mut commands: Commands, mut kits: ResMut<Kits>, lib: Res<Library>, isla
             }
             None => {
                 kept += 1;
-                p.spawn(&mut commands, set.quality);
+                p.spawn(&mut commands, set.quality, &isla.0);
             }
         }
     }
@@ -505,7 +519,7 @@ fn build(mut commands: Commands, mut kits: ResMut<Kits>, lib: Res<Library>, isla
 }
 
 /// Idagdag ang mga selda na papalapit sa camera at alisin ang mga naiwan.
-fn stream(mut commands: Commands, st: Option<ResMut<Stream>>, set: Res<Settings>, cam: Query<&GlobalTransform, With<MainCam>>, photo: Option<Res<crate::demo::Photo>>, mut fresh: Local<bool>) {
+fn stream(mut commands: Commands, isla: Res<Isla>, st: Option<ResMut<Stream>>, set: Res<Settings>, cam: Query<&GlobalTransform, With<MainCam>>, photo: Option<Res<crate::demo::Photo>>, mut fresh: Local<bool>) {
     let (Some(mut st), Ok(cam)) = (st, cam.single()) else { return };
     let eye = cam.translation();
     let k = scale(set.quality) * crate::knob("LOD", 1.0);
@@ -525,7 +539,7 @@ fn stream(mut commands: Commands, st: Option<ResMut<Stream>>, set: Res<Settings>
             } else if !c.on && d < r + 10.0 && budget > 0 {
                 c.on = true;
                 budget = budget.saturating_sub(c.pieces.len());
-                c.live = c.pieces.iter().map(|p| p.spawn(&mut commands, set.quality)).collect();
+                c.live = c.pieces.iter().map(|p| p.spawn(&mut commands, set.quality, &isla.0)).collect();
             }
         }
     }

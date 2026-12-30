@@ -175,6 +175,7 @@ pub struct Trip {
     pub armas: bool,
     /// `--demo-tanke`: tanke, sabog, ragdoll at wasak na jeep.
     pub tanke: bool,
+    pub wasak: bool,
     burst: u32,
     pub third: bool,
 }
@@ -184,6 +185,7 @@ enum Do {
     Board,
     Leave,
     Shift(u8),
+    Eksena(u8),
 }
 /// Pangalan ng larawan (o wala), tagal, pindot, tingin (kaugnay ng sasakyan), at gagawin sa simula.
 const TRIP: &[(&str, f32, u16, (f32, f32), Do)] = &[
@@ -208,6 +210,27 @@ const TANKE: &[(&str, f32, u16, (f32, f32), Do)] = &[
     ("t4_talsik", 0.35, 0, (0.0, -0.045), Do::Nothing),
     ("t5_wasak", 2.6, 0, (0.0, -0.045), Do::Nothing),
     ("t6_takbo", 2.2, btn::FWD, (0.35, -0.08), Do::Nothing),
+];
+/// `--demo-wasak`: jeep laban sa puno at kubo, nagliliyab na kubo, at tankeng sumasabog. Ang 8.0 ay tingin na pinili ng server.
+const WASAK: &[(&str, f32, u16, (f32, f32), Do)] = &[
+    ("", 1.0, 0, (8.0, -0.05), Do::Eksena(5)),
+    ("", 0.8, 0, (8.0, -0.05), Do::Board),
+    ("w1_puno", 2.55, btn::FWD, (0.35, -0.06), Do::Nothing),
+    ("w2_tumba", 0.5, btn::FWD, (0.35, -0.04), Do::Nothing),
+    ("w3_bagsak", 1.7, btn::JUMP, (2.6, -0.10), Do::Nothing),
+    ("", 1.0, 0, (8.0, -0.05), Do::Eksena(2)),
+    ("", 0.8, 0, (8.0, -0.05), Do::Board),
+    ("w4_kubo", 2.35, btn::FWD, (0.35, -0.08), Do::Nothing),
+    ("w5_guho", 0.5, btn::FWD, (0.35, -0.08), Do::Nothing),
+    ("w6_labi", 1.8, btn::JUMP, (2.7, -0.12), Do::Nothing),
+    ("w7_liyab", 5.0, 0, (8.0, 0.06), Do::Eksena(3)),
+    ("w8_uling", 6.0, 0, (8.0, 0.06), Do::Nothing),
+    ("w9_abo", 6.8, 0, (8.0, 0.02), Do::Nothing),
+    ("wa_tanke", 1.2, 0, (8.0, 0.05), Do::Eksena(4)),
+    ("wb_sabog", 0.18, 0, (8.0, 0.12), Do::Eksena(6)),
+    ("wc_tore", 0.35, 0, (8.0, 0.20), Do::Nothing),
+    ("wd_lipad", 0.5, 0, (8.0, 0.20), Do::Nothing),
+    ("we_bagsak", 2.2, 0, (8.0, 0.04), Do::Nothing),
 ];
 const ARMAS: &[(&str, f32, u16, (f32, f32), Do)] = &[
     ("", 1.6, 0, (1.9, -0.02), Do::Give(WeaponId::Lr7)),
@@ -261,7 +284,7 @@ pub fn trip(
     }
     let Some(mut s) = session else { return };
     let Some(me) = s.me.filter(|_| s.phase != net::Phase::Lobby) else { return };
-    let list = if p.tanke { TANKE } else if p.armas { ARMAS } else { TRIP };
+    let list = if p.wasak { WASAK } else if p.tanke { TANKE } else if p.armas { ARMAS } else { TRIP };
     let Some((name, long, press, look, what)) = list.get(p.i) else {
         p.t += time.delta_secs();
         if p.t > 2.0 {
@@ -279,6 +302,7 @@ pub fn trip(
             Do::Leave => s.send(net::ClientMsg::Board(255)),
             Do::Shift(k) => s.send(net::ClientMsg::Shift(*k)),
             Do::Give(w) => game_server::GIFT.store(WeaponId::ALL.iter().position(|x| x == w).unwrap_or(0) as u8, std::sync::atomic::Ordering::Relaxed),
+            Do::Eksena(n) => game_server::EKSENA.store(*n, std::sync::atomic::Ordering::Relaxed),
             Do::Nothing => {}
         }
     }
@@ -293,7 +317,7 @@ pub fn trip(
     wish.pitch = look.1;
     // 3rd person: sa hilera ng sasakyan ang tingin, para may lugar ang camera
     let turn = if p.armas && p.third { 1.35 } else { 0.0 };
-    wish.yaw = if look.0 > 5.0 { let t = car.pos - me.pos; (-t.x).atan2(-t.z) } else { car.yaw + look.0 + turn };
+    wish.yaw = if look.0 == 8.0 { f32::from_bits(game_server::TINGIN.load(std::sync::atomic::Ordering::Relaxed)) } else if look.0 > 5.0 { let t = car.pos - me.pos; (-t.x).atan2(-t.z) } else { car.yaw + look.0 + turn };
     // kunwaring putukan sa paligid, para makita ang mga marka sa mapa at compass
     if *name == "r3_arangkada" || *name == "r5_pasahero" {
         for (k, (x, z, w)) in [(60.0, -90.0, WeaponId::Ar4), (-150.0, 30.0, WeaponId::Lr7), (20.0, 120.0, WeaponId::Rk7), (260.0, 60.0, WeaponId::K30)].into_iter().enumerate() {
@@ -323,6 +347,16 @@ pub fn trip(
         return;
     }
     p.t += time.delta_secs().min(0.1);
+    if matches!(*name, "w1_puno" | "w4_kubo") {
+        // hintayin ang mismong bangga
+        let n = (0..isla.0.marupok.len() as u16).filter(|i| isla.0.is_gone(*i)).count() as u32;
+        if p.burst == 0 { p.burst = n + 1; }
+        if n < p.burst && p.t < 9.0 { p.t = p.t.min(8.0).max(0.1); return; }
+        if p.t < 20.0 { p.t = 20.0; return; }
+        if p.t < 20.0 + if *name == "w1_puno" { 0.45 } else { 0.16 } { return; }
+    } else {
+        p.burst = 0;
+    }
     if p.t < *long {
         return;
     }
@@ -401,6 +435,16 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
     ("rpg", Vec3::new(-3.6, 1.45, 45.6), Vec3::new(-0.4, 1.25, 42.8), 52.0),
     ("mortar", Vec3::new(3.6, 1.35, 52.4), Vec3::new(0.2, 0.75, 49.6), 52.0),
     ("putok", Vec3::new(-6.5, 1.9, 35.5), Vec3::new(4.5, 2.4, 19.5), 70.0),
+    // pagsabog sa iba't ibang edad: sb_<laki x 100>_<milisegundo>
+    ("sb_150_30", Vec3::new(14.0, 1.7, 40.0), Vec3::new(0.6, 3.8, 24.5), 75.0),
+    ("sb_150_110", Vec3::new(14.0, 1.7, 40.0), Vec3::new(0.6, 3.8, 24.5), 75.0),
+    ("sb_150_260", Vec3::new(14.0, 1.7, 40.0), Vec3::new(0.6, 3.8, 24.5), 75.0),
+    ("sb_150_700", Vec3::new(14.0, 1.7, 40.0), Vec3::new(0.6, 3.8, 24.5), 75.0),
+    ("sb_150_1300", Vec3::new(14.0, 1.7, 40.0), Vec3::new(0.6, 3.8, 24.5), 75.0),
+    ("sb_150_3200", Vec3::new(14.0, 1.7, 40.0), Vec3::new(0.6, 3.8, 24.5), 75.0),
+    ("sb_100_90", Vec3::new(9.0, 1.7, 36.0), Vec3::new(0.6, 2.4, 24.5), 75.0),
+    ("sb_100_350", Vec3::new(9.0, 1.7, 36.0), Vec3::new(0.6, 2.4, 24.5), 75.0),
+    ("sb_100_1200", Vec3::new(9.0, 1.7, 36.0), Vec3::new(0.6, 2.4, 24.5), 75.0),
     ("rocket", Vec3::new(-7.0, 1.7, 63.0), Vec3::new(4.0, 2.6, 56.0), 62.0),
     ("touch", Vec3::new(-3.7, 1.25, -57.6), Vec3::new(-0.8, 0.72, -60.7), 46.0),
     ("touch_likod", Vec3::new(2.5, 1.35, -63.8), Vec3::new(-0.5, 0.75, -60.7), 46.0),
@@ -429,6 +473,8 @@ const PREFABS: &[(&str, &str, Vec3, Vec3, f32)] = &[
     ("hagdan_likod", "gusali3", Vec3::new(4.7, 1.8, -1.9), Vec3::new(5.8, 1.2, -4.9), 84.0),
     ("gusali_silid", "gusali3", Vec3::new(-6.2, 1.8, 0.4), Vec3::new(-2.5, 1.2, 4.0), 84.0),
     ("eskwela", "eskwela", Vec3::new(-7.0, 2.1, 9.5), Vec3::new(-3.0, 1.7, 3.0), 70.0),
+    ("kubo_labi", "kubo", Vec3::new(1.6, 1.8, 7.6), Vec3::new(0.0, 0.8, 0.0), 66.0),
+    ("kubo_uling", "kubo", Vec3::new(1.6, 1.8, 7.6), Vec3::new(0.0, 1.7, 0.0), 66.0),
     ("kubo", "kubo", Vec3::new(1.6, 1.8, 6.6), Vec3::new(0.0, 1.7, 0.0), 62.0),
     ("sarisari", "sarisari1", Vec3::new(-3.4, 1.6, 6.4), Vec3::new(0.2, 1.4, 0.0), 66.0),
     ("sarisari_b", "sarisari2", Vec3::new(3.0, 1.6, 5.6), Vec3::new(-0.2, 1.4, 0.0), 66.0),
@@ -448,6 +494,13 @@ const PREFABS: &[(&str, &str, Vec3, Vec3, f32)] = &[
     ("beelijins_loob", "beelijins", Vec3::new(5.2, 1.75, 4.6), Vec3::new(-2.0, 1.3, -0.6), 82.0),
     ("tindahan", "tindahan", Vec3::new(-4.0, 1.7, 7.4), Vec3::new(0.0, 1.4, 0.0), 66.0),
 ];
+/// Mga punong binali: uri, at kung nakabagsak na.
+const PUNO: &[(&str, Tibay, bool)] = &[("puno_mangga", Tibay::Malaki, true), ("puno_niyog", Tibay::Niyog, true), ("puno_saging", Tibay::Saging, true), ("puno_kawayan", Tibay::Kawayan, true)];
+/// Puno ng uring ito sa patag at bukas na lugar.
+fn puno(w: &shared::World, t: Tibay) -> Option<(u16, Marupok)> {
+    let flat = |m: &Marupok| { let c = (m.min + m.max) * 0.5; let h = w.height(c.x, c.z); h > 2.0 && (0..12).all(|k| { let p = c + look_dir(k as f32 * 0.52, 0.0) * 9.0; (w.height(p.x, p.z) - h).abs() < 0.7 && !w.overlaps(p.with_y(h) - Vec3::new(2.2, 0.0, 2.2), p.with_y(h + 2.0) + Vec3::new(2.2, 0.0, 2.2)) }) };
+    w.marupok.iter().enumerate().find(|m| m.1.tibay == t && flat(m.1)).map(|m| (m.0 as u16, *m.1))
+}
 /// Mga larawang nakabase sa mapa mismo, hindi sa SPOT.
 const PLACES: &[(&str, Vec3, Vec3, f32)] = &[
     ("gawaan", Vec3::new(92.0, 2.6, 99.0), Vec3::new(112.0, 0.8, 89.0), 74.0),
@@ -611,7 +664,7 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
         return;
     }
     // mga hawak sa unang-taong view: fp_<baril>, fpa_ (nakatutok), fpr_ (reload), fps_ (takbo)
-    let guns = PHOTOS.len() + PLACES.len() + PREFABS.len();
+    let guns = PHOTOS.len() + PLACES.len() + PREFABS.len() + PUNO.len();
     let hands = p.i.checked_sub(guns).filter(|k| *k < WeaponId::ALL.len() * 5).map(|k| (WeaponId::ALL[k / 5], ["fp", "fpa", "fpr", "fpq", "fps"][k % 5]));
     let hand_name = hands.map(|(w, k)| format!("{k}_{}", w.stats().file));
     if let Some((w, k)) = hands {
@@ -632,6 +685,11 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
         let o = isla.0.objects.iter().filter(|o| o.prefab == x.1).min_by(|a, b| a.pos.distance(SPOT).total_cmp(&b.pos.distance(SPOT)));
         let at = |v: Vec3| o.map_or(v, |o| { let p = o.pos + Quat::from_rotation_y(o.rot as f32 * std::f32::consts::FRAC_PI_2) * v; p.with_y(p.y - isla.0.height(p.x, p.z).max(0.0)) });
         (x.0, at(x.2), at(x.3), x.4)
+    })).chain(PUNO.iter().map(|x| {
+        let p = puno(&isla.0, x.1).map_or(Vec3::ZERO, |m| (m.1.min + m.1.max) * 0.5);
+        let side = look_dir(0.6 + 1.35, 0.0);
+        let (a, b) = (p + side * 9.0 - look_dir(0.6, 0.0) * 1.0, p + look_dir(0.6, 0.0) * 2.6);
+        (x.0, a.with_y(1.8), b.with_y(1.7), 72.0)
     })).collect();
     let hand_shot = hand_name.as_deref().map(|n| (n, Vec3::new(-2.0, 260.0, 24.0), Vec3::new(9.0, 266.0, 10.0), 62.0));
     let Some((name, a, b, fov)) = all.get(p.i).copied().or(hand_shot) else {
@@ -658,8 +716,22 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
     }
     p.n += 1;
     eprintln!("frame {name} {} {:.1}s natitira {}", p.n, clock.elapsed_secs(), crate::ganda::compiling());
-    if name == "putok" && p.n == 2 {
-        commands.insert_resource(crate::krate::Putok(up(SPOT + Vec3::new(1.2, 0.0, 24.5)) + Vec3::Y * 0.12));
+    if name.starts_with("kubo_") && p.n == 1 && p.warm {
+        let o = isla.0.objects.iter().enumerate().filter(|o| o.1.prefab == "kubo").min_by(|a, b| a.1.pos.distance(SPOT).total_cmp(&b.1.pos.distance(SPOT))).map(|x| x.0 as u32);
+        if let Some(k) = isla.0.marupok.iter().position(|m| !m.tibay.tree() && Some(m.of) == o) {
+            commands.insert_resource(if name == "kubo_labi" { crate::sira::Subok(vec![(k as u16, 0.6, false, true)], vec![]) } else { crate::sira::Subok(vec![], vec![k as u16]) });
+        }
+    }
+    if let Some(x) = PUNO.iter().find(|x| x.0 == name).filter(|_| p.n == 1 && p.warm) {
+        if let Some(m) = puno(&isla.0, x.1) {
+            commands.insert_resource(crate::sira::Subok(vec![(m.0, 0.6, false, x.2)], vec![]));
+        }
+    }
+    let sb: Option<Vec<f32>> = name.strip_prefix("sb_").map(|x| x.split('_').filter_map(|x| x.parse().ok()).collect());
+    if (name == "putok" || sb.is_some()) && p.n == 2 && p.warm {
+        // dalawang frame pa bago ang larawan
+        let (z, age) = sb.as_ref().map_or((1.0, 0.0), |v| (v[0] / 100.0, (v[1] / 1000.0 - 0.06).max(0.001)));
+        commands.insert_resource(crate::krate::Putok(up(SPOT + Vec3::new(1.2, 0.0, 24.5)) + Vec3::Y * 0.12, z, age));
     }
     // ang unang larawan ay maghihintay na ma-compile ang mga shader
     if !p.warm {

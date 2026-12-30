@@ -100,14 +100,16 @@ pub struct Fx<'w, 's> {
     butil: Option<Res<'w, Butil>>,
     bmats: ResMut<'w, Assets<ButilMat>>,
     time: Res<'w, Time>,
+    /// Gaano na katanda ang susunod na buga (0 sa laro).
+    age: Local<'s, f32>,
 }
 impl Fx<'_, '_> {
     /// GPU particles, kung bukas sa Settings. False = gamitin ang dating paraan.
     fn gpu(&mut self, list: &[Buga]) -> bool {
         let Some(b) = self.butil.as_ref().filter(|_| self.set.fx.gpu) else { return false };
-        let now = self.time.elapsed_secs_wrapped();
+        let now = self.time.elapsed_secs_wrapped() - *self.age;
         for x in list {
-            self.commands.spawn((b.make(&mut self.bmats, &self.lib, *x, now), Life { t: 0.0, max: x.life + 0.1 }));
+            self.commands.spawn((b.make(&mut self.bmats, &self.lib, *x, now), Life { t: *self.age, max: x.life + 0.1 }));
         }
         true
     }
@@ -143,18 +145,37 @@ impl Fx<'_, '_> {
         self.commands.spawn((Mesh3d(self.m.beam.clone()), MeshMaterial3d(self.m.tracer.clone()), NotShadowCaster, crate::lipad::Flying, t)).id()
     }
     /// Putok ng kanyon ng tanke: malaking apoy sa dulo at usok sa magkabilang gilid.
-    pub fn cannon(&mut self, at: Vec3, dir: Vec3) {
-        self.commands.spawn((Glow(2_600_000.0), PointLight { color: Color::srgb(1.0, 0.74, 0.42), intensity: 2_600_000.0, range: 34.0, ..default() }, Life { t: 0.0, max: 0.14 }, Transform::from_translation(at + dir)));
-        let b = Buga { uri: Uri::Apoy, count: 32, at, dir, speed: 17.0, spread: 0.18, size: 0.75, life: 0.17, gravity: 0.0, color: Vec4::new(18.0, 8.5, 2.6, 1.0), floor: -99.0, wide: 0.15 };
+    pub fn cannon(&mut self, at: Vec3, dir: Vec3, ground: f32) {
+        self.commands.spawn(Sabog { at: at + dir * 0.6, z: 0.80, t: 0.0, heat: 0.25, tunog: false, heard: false });
+        self.commands.spawn((Glow(6_500_000.0), PointLight { color: Color::srgb(1.0, 0.80, 0.52), intensity: 6_500_000.0, range: 55.0, ..default() }, Life { t: 0.0, max: 0.13 }, Transform::from_translation(at + dir)));
+        let b = Buga { uri: Uri::Apoy, count: 32, at, dir, speed: 24.0, spread: 0.16, size: 0.95, life: 0.20, gravity: 0.0, color: Vec4::new(22.0, 10.5, 3.2, 1.0), floor: -99.0, wide: 0.15 };
         let side = dir.cross(Vec3::Y).normalize_or(Vec3::X);
-        if !self.gpu(&[b, Buga { uri: Uri::Usok, count: 80, speed: 10.0, spread: 0.45, size: 0.95, life: 2.6, gravity: -0.15, color: Vec4::new(0.66, 0.64, 0.60, 0.42), ..b }, Buga { uri: Uri::Kislap, count: 32, speed: 26.0, spread: 0.25, size: 0.008, life: 0.45, gravity: 5.0, color: Vec4::new(22.0, 11.0, 3.0, 1.0), ..b }]) {
-            for k in 0..6 {
-                self.puff(at + dir * 0.6 * k as f32, dir * (15.0 - 2.0 * k as f32), 0.55 + 0.2 * k as f32, 3.4, 0.11, Color::LinearRgba(LinearRgba::new(14.0, 6.5, 2.0, 0.95)));
-            }
+        let smoke = Buga { uri: Uri::Usok, count: 80, speed: 12.0, spread: 0.42, size: 1.05, life: 3.2, gravity: -0.15, color: Vec4::new(0.60, 0.57, 0.52, 0.40), ..b };
+        let dust = Buga { uri: Uri::Singsing, count: 80, at: at.with_y(ground + 0.25), dir: Vec3::Y, speed: 13.0, spread: 0.0, size: 0.70, life: 2.6, gravity: -0.1, color: Vec4::new(0.50, 0.43, 0.33, 0.34), floor: ground, wide: 0.5 };
+        if self.gpu(&[
+            b,
+            // dalawang dila sa gilid mula sa muzzle brake
+            Buga { count: 12, dir: (side - dir * 0.25).normalize(), speed: 13.0, size: 0.55, life: 0.15, ..b },
+            Buga { count: 12, dir: (-side - dir * 0.25).normalize(), speed: 13.0, size: 0.55, life: 0.15, ..b },
+            smoke,
+            Buga { count: 32, dir: side, speed: 8.0, spread: 0.3, size: 0.75, life: 2.2, ..smoke },
+            Buga { count: 32, dir: -side, speed: 8.0, spread: 0.3, size: 0.75, life: 2.2, ..smoke },
+            Buga { uri: Uri::Kislap, count: 80, speed: 34.0, spread: 0.25, size: 0.008, life: 0.5, gravity: 9.8, color: Vec4::new(26.0, 12.0, 3.2, 1.0), ..b },
+            dust,
+            Buga { speed: 24.0, size: 0.5, life: 1.2, color: dust.color.with_w(0.20), ..dust },
+        ]) {
+            return;
+        }
+        for k in 0..6 {
+            self.puff(at + dir * 0.6 * k as f32, dir * (15.0 - 2.0 * k as f32), 0.55 + 0.2 * k as f32, 3.4, 0.11, Color::LinearRgba(LinearRgba::new(14.0, 6.5, 2.0, 0.95)));
         }
         for k in 0..8 {
             let s = if k % 2 == 0 { side } else { -side };
             self.puff(at - dir * 0.2, s * (5.0 + k as f32 * 0.7) + dir * 2.0, 0.40, 2.6, 0.9 + 0.1 * k as f32, Color::srgba(0.70, 0.68, 0.64, 0.42));
+        }
+        for k in 0..12 {
+            let a = k as f32 * 0.5236;
+            self.puff(dust.at, Vec3::new(a.cos() * 7.0, 0.5, a.sin() * 7.0), 0.6, 2.2, 1.4, Color::srgba(0.60, 0.52, 0.40, 0.30));
         }
     }
     /// Buga sa likod ng rocket launcher.
@@ -273,45 +294,180 @@ impl Fx<'_, '_> {
         // sunog na marka
         self.commands.spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.blob.clone()), NotShadowCaster, Life { t: 0.0, max: 40.0 }, Transform { translation: at + Vec3::Y * 0.03, rotation: Self::facing(Vec3::Y), scale: Vec3::splat(FIRE_RADIUS * 2.1) }));
     }
+    /// Tilamsik ng kahoy o tangkay sa pinagbalian.
+    pub fn splinters(&mut self, at: Vec3, dir: Vec3, c: Vec3) {
+        let b = Buga { uri: Uri::Tipak, count: 80, at, dir: (dir + Vec3::Y * 0.8).normalize(), speed: 6.5, spread: 0.8, size: 0.030, life: 1.8, gravity: 9.8, color: c.extend(1.0), floor: at.y - 0.45, wide: 0.25 };
+        if !self.gpu(&[b, Buga { uri: Uri::Usok, count: 12, speed: 2.0, spread: 0.8, size: 0.35, life: 1.3, gravity: 0.1, color: Vec4::new(0.45, 0.38, 0.28, 0.34), ..b }]) {
+            self.bits(at, Vec3::Y, 12, false, 5.0);
+            self.puff(at, dir, 0.4, 1.6, 0.9, Color::srgba(0.55, 0.48, 0.38, 0.4));
+        }
+    }
+    /// Mga dahong nalalagas.
+    pub fn leaves(&mut self, at: Vec3, wide: f32) {
+        let b = Buga { uri: Uri::Tipak, count: 80, at, dir: Vec3::Y, speed: 2.4, spread: 1.6, size: 0.055, life: 3.8, gravity: 1.3, color: Vec4::new(0.085, 0.15, 0.035, 1.0), floor: at.y - 30.0, wide };
+        self.gpu(&[b, Buga { count: 32, size: 0.08, color: Vec4::new(0.20, 0.20, 0.05, 1.0), ..b }]);
+    }
+    /// Alikabok ng mabigat na bagsak.
+    pub fn thud(&mut self, at: Vec3, wide: f32) {
+        let b = Buga { uri: Uri::Singsing, count: 32, at, dir: Vec3::Y, speed: 4.0 + wide, spread: 0.0, size: 0.7, life: 2.2, gravity: -0.05, color: Vec4::new(0.47, 0.40, 0.31, 0.28), floor: at.y - 0.3, wide };
+        if !self.gpu(&[b]) {
+            for k in 0..6 {
+                let a = k as f32 * 1.05;
+                self.puff(at, Vec3::new(a.cos() * 3.0, 0.5, a.sin() * 3.0), 0.6, 2.0, 1.2, Color::srgba(0.58, 0.51, 0.40, 0.3));
+            }
+        }
+    }
+    /// Alikabok ng gumuhong kubo.
+    pub fn collapse(&mut self, at: Vec3, wide: f32, burnt: bool) {
+        let c = if burnt { Vec4::new(0.16, 0.15, 0.14, 0.50) } else { Vec4::new(0.50, 0.44, 0.34, 0.42) };
+        let b = Buga { uri: Uri::Singsing, count: 80, at, dir: Vec3::Y, speed: 5.0 + wide, spread: 0.0, size: 1.1, life: 3.6, gravity: -0.1, color: c, floor: at.y - 0.4, wide };
+        let up = Buga { uri: Uri::Usok, count: 80, speed: 3.0, spread: 1.0, size: 1.2, life: 4.2, gravity: -0.25, wide: wide * 0.8, ..b };
+        if self.gpu(&[b, up]) {
+            if burnt {
+                self.gpu(&[Buga { uri: Uri::Kislap, count: 200, at: at + Vec3::Y, speed: 6.5, spread: 1.0, size: 0.012, life: 2.6, gravity: -0.8, color: Vec4::new(22.0, 8.5, 2.0, 1.0), wide: wide * 0.8, ..b }]);
+            }
+            return;
+        }
+        for k in 0..14 {
+            let a = k as f32 * 0.449;
+            self.puff(at + Vec3::Y * 0.4, Vec3::new(a.cos() * 4.0, 1.2, a.sin() * 4.0), 1.2, 2.4, 2.2, Color::srgba(c.x * 1.2, c.y * 1.2, c.z * 1.2, 0.4));
+        }
+    }
     /// `z`: 1 = granada, mas malaki ang rocket at mortar.
-    pub fn boom(&mut self, at: Vec3, z: f32) {
+    pub fn boom(&mut self, at: Vec3, z: f32, ground: f32) {
+        self.boom_old(at, z, ground, 0.0);
+    }
+    /// Pagsabog na `age` segundo na ang nakalipas (sa mga larawan lang hindi 0).
+    pub fn boom_old(&mut self, at: Vec3, z: f32, ground: f32, age: f32) {
         let mut r = rand::rng();
-        self.commands.spawn((Glow(2_600_000.0 * z * z), PointLight { color: Color::srgb(1.0, 0.7, 0.4), intensity: 2_600_000.0 * z * z, range: 22.0 * z, ..default() }, Life { t: 0.0, max: 0.22 * z }, Transform::from_translation(at + Vec3::Y * 0.6)));
-        let b = Buga { uri: Uri::Kislap, count: 200, at: at + Vec3::Y * 0.15, dir: Vec3::Y, speed: 17.0 * z, spread: 1.1, size: 0.010 * z, life: 1.3 * z.sqrt(), gravity: 9.8, color: Vec4::new(26.0, 12.0, 3.2, 1.0), floor: at.y - 0.12, wide: 0.15 };
+        let q = z.sqrt();
+        // sasakyang sumabog: langis at gasolina, kaya maitim ang usok at mas matagal ang apoy
+        let oil = (z - 1.5).abs() < 0.01;
+        self.commands.spawn(Sabog { at, z, t: age, heat: 1.0, tunog: true, heard: age > 0.0 });
+        // puting kidlat, tapos ang liwanag ng bolang apoy
+        let light = |i: f32, range: f32, c: Color| (Glow(i), PointLight { color: c, intensity: i, range, ..default() });
+        self.commands.spawn((light(8_000_000.0 * z * z, 48.0 * z, Color::srgb(1.0, 0.90, 0.74)), Life { t: age, max: 0.09 * q }, Transform::from_translation(at + Vec3::Y * 0.9)));
+        self.commands.spawn((light(620_000.0 * z * z, 26.0 * z, Color::srgb(1.0, 0.60, 0.26)), Life { t: age, max: 1.15 * q }, Transform::from_translation(at + Vec3::Y * 1.8 * z)));
+        // sunog na lupa, kung malapit dito ang sabog
+        let low = at.y - ground < 1.7;
+        let roll = r.random_range(0.0..6.28);
+        if low { self.commands.spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.scorch.clone()), NotShadowCaster, Life { t: age, max: 60.0 }, Transform { translation: at.with_y(ground + 0.025), rotation: Self::facing(Vec3::Y) * Quat::from_rotation_z(roll), scale: Vec3::splat(5.2 * z) })); }
+        let floor = if low { ground } else { at.y - 0.6 * z };
+        let b = Buga { uri: Uri::Kislap, count: 200, at: at + Vec3::Y * 0.15, dir: Vec3::Y, speed: 21.0 * q, spread: 1.1, size: 0.010 * q, life: 1.5 * q, gravity: 9.8, color: Vec4::new(26.0, 12.0, 3.2, 1.0), floor, wide: 0.15 };
+        let soot = if oil { Vec4::new(0.115, 0.108, 0.10, 1.0) } else { Vec4::new(0.27, 0.235, 0.19, 1.0) };
+        let heat = if oil { 1.35 } else { 0.85 };
+        let ball = Buga { uri: Uri::Bola, count: 1, at: at.with_y(floor), dir: Vec3::Y, speed: 0.0, spread: q * if oil { 1.12 } else { 0.86 }, size: 8.6 * z, life: 6.2 * q, gravity: heat, color: soot, floor, wide: 0.05 };
+        let a = r.random_range(0.0..6.28f32);
+        let beside = Vec3::new(a.cos(), 0.0, a.sin()) * 0.75 * z;
+        let dust = Vec4::new(0.47, 0.40, 0.31, 1.0);
+        *self.age = age;
         let done = self.gpu(&[
+            ball,
+            Buga { count: 2, at: ball.at + beside, size: 6.4 * z, spread: ball.spread * 0.85, wide: 0.0, life: 5.0 * q, ..ball },
             b,
-            Buga { uri: Uri::Tipak, count: 80, speed: 12.0 * z, spread: 0.9, size: 0.035 * z, life: 2.4, color: Vec4::new(0.16, 0.125, 0.085, 1.0), ..b },
-            Buga { uri: Uri::Apoy, count: 32, speed: 6.5 * z, spread: 1.4, size: 0.85 * z, life: 0.36 * z, gravity: -2.0, color: Vec4::new(16.0, 7.5, 2.2, 1.0), wide: 0.5 * z, ..b },
-            Buga { uri: Uri::Usok, count: 80, speed: 5.2 * z, spread: 0.75, size: 0.95 * z, life: 3.0 * z, gravity: -0.45, color: Vec4::new(0.20, 0.185, 0.165, 0.50), wide: 0.6 * z, ..b },
-            Buga { uri: Uri::Singsing, count: 80, speed: 9.5 * z, spread: 0.0, size: 0.62 * z, life: 1.9 * z, gravity: -0.1, color: Vec4::new(0.50, 0.43, 0.33, 0.30), wide: 0.4, ..b },
+            // lupa at bato na tumatalsik
+            Buga { uri: Uri::Tipak, count: 200, speed: 15.0 * q, spread: 0.80, size: 0.030 * q, life: 3.0, color: Vec4::new(0.16, 0.125, 0.085, 1.0), wide: 0.4 * z, ..b },
+            Buga { uri: Uri::Tipak, count: 32, speed: 11.0 * q, spread: 0.55, size: 0.085 * q, life: 3.2, color: Vec4::new(0.13, 0.10, 0.07, 1.0), wide: 0.4 * z, ..b },
+            // mga bakas na usok ng malalaking tipak
+            Buga { uri: Uri::Bakas, count: 200, speed: 15.5 * q, size: 0.42 * q, life: 2.6, gravity: 8.0, color: (soot.lerp(dust, 0.45)).with_w(0.55), ..b },
+            // alikabok na itinutulak ng hangin sa lupa: mabilis at manipis, tapos mabagal at makapal
+            Buga { uri: Uri::Singsing, count: 80, speed: 25.0 * q, size: 0.55 * q, life: 1.3 * q, gravity: -0.1, color: dust.with_w(if low { 0.13 } else { 0.0 }), wide: 0.4, at: at.with_y(floor + 0.25), ..b },
+            Buga { uri: Uri::Singsing, count: 80, speed: 9.5 * z, size: 0.75 * z, life: 3.4 * q, gravity: -0.1, color: dust.with_w(if low { 0.26 } else { 0.0 }), wide: 0.4, at: at.with_y(floor + 0.25), ..b },
+            // naiiwang usok
+            Buga { uri: Uri::Usok, count: 32, speed: 3.6 * z, spread: 0.9, size: 1.15 * z, life: 6.5 * q, gravity: -0.30, color: soot.lerp(dust, 0.4).with_w(0.30), wide: 0.8 * z, ..b },
         ]);
-        self.commands.spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.blob.clone()), NotShadowCaster, Life { t: 0.0, max: 45.0 }, Transform { translation: at.with_y(at.y - 0.06), rotation: Self::facing(Vec3::Y), scale: Vec3::splat(2.6 * z) }));
+        *self.age = 0.0;
         if done {
             return;
         }
-        for k in 0..(6.0 * z) as i32 {
-            let v = Vec3::new(r.random_range(-2.0..2.0), r.random_range(0.4..2.6), r.random_range(-2.0..2.0)) * z;
-            self.puff(at + Vec3::Y * 0.4 + v * 0.12, v * 1.4, 0.8 * z, 4.0 * z, 0.22 * z, Color::LinearRgba(LinearRgba::new(12.0, 5.0 + 0.5 * k as f32, 1.3, 0.9)));
+        // Low: iisang larawan na may kulay na, at ilang butil
+        let ts = ball.spread;
+        for (s, off, wide) in [(8.6, Vec3::ZERO, 1.0), (6.2, beside, -1.0)] {
+            let mat = self.mats.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: Some(self.lib.sabog_low.clone()), alpha_mode: AlphaMode::Blend, unlit: true, fog_enabled: false, cull_mode: None, uv_transform: larawan(0.0), ..default() });
+            self.commands.spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(mat), NotShadowCaster, NoFrustumCulling, Life { t: age, max: 5.0 * q }, Pelikula { at: at.with_y(floor) + off, size: s * z, wide, ts, dim: if oil { 0.55 } else { 1.0 } }, Transform::from_translation(at)));
         }
-        for _ in 0..(12.0 * z) as i32 {
-            let v = Vec3::new(r.random_range(-1.6..1.6), r.random_range(0.3..1.9), r.random_range(-1.6..1.6)) * z;
-            let g = r.random_range(0.2..0.42);
-            self.puff(at + Vec3::Y * 0.3 + v * 0.3, v, 1.0 * z, 1.5 * z, r.random_range(1.1..2.3) * z, Color::srgba(g, g * 0.95, g * 0.88, 0.62));
+        for k in 0..12 {
+            let a = k as f32 * 0.5236;
+            self.puff(at + Vec3::Y * 0.2, Vec3::new(a.cos() * 11.0, 0.5, a.sin() * 11.0) * z, 0.7 * z, 2.2, 1.2, Color::srgba(0.58, 0.51, 0.40, 0.30));
         }
-        if z > 1.2 {
-            // haligi ng lupa at makapal na usok na pumapaitaas
-            for k in 0..9 {
-                let up = 3.0 + k as f32 * 0.95;
-                let g = r.random_range(0.15..0.28);
-                self.soot(at + Vec3::Y * (0.3 + 0.22 * k as f32), Vec3::new(r.random_range(-0.7..0.7), up, r.random_range(-0.7..0.7)), 0.9, 1.7, r.random_range(1.8..3.2), Color::srgba(g * 1.1, g, g * 0.86, 0.60));
+        self.bits(at + Vec3::Y * 0.1, Vec3::Y, (20.0 * z) as usize, true, 13.0 * z);
+        self.bits(at + Vec3::Y * 0.1, Vec3::Y, (22.0 * z) as usize, false, 9.0 * z);
+    }
+}
+
+/// Isang pagsabog na may alon pa ng hangin: ginagamit ng shockwave, yanig at tunog.
+#[derive(Component)]
+pub struct Sabog {
+    pub at: Vec3,
+    pub z: f32,
+    pub t: f32,
+    pub heat: f32,
+    /// May tunog ba ng pagsabog (ang kanyon ay may sarili), at narinig na ba.
+    tunog: bool,
+    heard: bool,
+}
+/// Larawan ng apoy at usok para sa Low.
+#[derive(Component)]
+pub struct Pelikula {
+    at: Vec3,
+    size: f32,
+    wide: f32,
+    ts: f32,
+    dim: f32,
+}
+/// Puwesto ng ika-`f` na larawan sa 8x8.
+fn larawan(f: f32) -> bevy::math::Affine2 {
+    let k = f.floor().clamp(0.0, 63.0) as u32;
+    bevy::math::Affine2::from_scale_angle_translation(Vec2::splat(0.984 / 8.0), 0.0, (Vec2::new((k % 8) as f32, (k / 8) as f32) + 0.008) / 8.0)
+}
+pub fn pelikula(cam: Query<&GlobalTransform, With<MainCam>>, mut mats: ResMut<Assets<StandardMaterial>>, mut q: Query<(&Pelikula, &Life, &mut Transform, &MeshMaterial3d<StandardMaterial>)>) {
+    let Ok(c) = cam.single() else { return };
+    for (p, l, mut t, m) in &mut q {
+        let f = ((l.t / p.ts - 0.012) / 2.7).clamp(0.0, 1.0);
+        let old = (l.t / p.ts - 2.7).max(0.0);
+        let to = (c.translation() - p.at).with_y(0.0).normalize_or(Vec3::Z);
+        let size = p.size * (1.0 + 0.07 * old);
+        t.translation = p.at + Vec3::Y * (size * 0.48 + 0.28 * old) + Vec3::new(0.16, 0.0, 0.08) * l.t;
+        t.rotation = Quat::from_rotation_y(to.x.atan2(to.z));
+        t.scale = Vec3::new(size * p.wide, size, 1.0);
+        if let Some(mut m) = mats.get_mut(&m.0) {
+            m.uv_transform = larawan(63.0 * f.powf(0.606));
+            // mas maliwanag kaysa sa puti habang bago pa
+            let hot = (1.0 - l.t / (0.75 * p.ts)).max(0.0);
+            let d = 1.0 + (p.dim - 1.0) * (l.t * 2.0).min(1.0) + 5.0 * hot * hot;
+            m.base_color = Color::LinearRgba(LinearRgba::new(d, d * (1.0 - 0.18 * hot), d * (1.0 - 0.35 * hot), 1.0 - ((l.t / l.max - 0.35) / 0.65).clamp(0.0, 1.0)));
+        }
+    }
+}
+/// Dumarating ang tunog at yanig ayon sa layo: 340 metro bawat segundo.
+pub fn alon(mut commands: Commands, time: Res<Time>, cam: Query<&GlobalTransform, With<MainCam>>, mut feel: ResMut<crate::view::Feel>, mut sfx: Sfx, mut q: Query<(Entity, &mut Sabog)>) {
+    let ear = cam.single().map_or(Vec3::ZERO, |c| c.translation());
+    for (e, mut b) in &mut q {
+        let d = b.at.distance(ear);
+        if !b.heard && b.t * 340.0 >= d - 4.0 {
+            b.heard = true;
+            let near = (1.0 - d / (13.0 * b.z)).clamp(0.0, 1.0);
+            if b.tunog {
+                // malapit: matalas na putok at ulan ng lupa; malayo: mahabang ugong
+                let far = ((d - 60.0) / 120.0).clamp(0.0, 1.0);
+                sfx.far("boom", 1.5 * b.z.sqrt() * (1.0 - 0.7 * far), b.at, 60.0 * b.z);
+                sfx.far("boom_far", 1.3 * b.z.sqrt() * (0.25 + 0.75 * far), b.at, 210.0 * b.z);
+                if d < 45.0 {
+                    sfx.far("tilamsik", 0.55, b.at, 14.0);
+                }
+                if near > 0.35 {
+                    sfx.play("tinig", 0.34 * near, None);
+                }
             }
-            for k in 0..14 {
-                let a = k as f32 * 0.449;
-                self.puff(at + Vec3::Y * 0.2, Vec3::new(a.cos() * 6.5, 0.6, a.sin() * 6.5) * z, 0.8, 2.2, 1.0, Color::srgba(0.58, 0.51, 0.40, 0.36));
-            }
+            feel.shake = feel.shake.max((1.7 - d / (15.0 * b.z)).clamp(0.0, 1.45));
+            // tulak ng hangin sa ulo
+            let side = cam.single().map_or(0.0, |c| c.right().dot((b.at - ear).normalize_or_zero()));
+            feel.jolt_v += Vec3::new(5.0, 4.0 * side, -7.0 * side) * near;
         }
-        self.bits(at + Vec3::Y * 0.1, Vec3::Y, (26.0 * z) as usize, true, 11.0 * z);
-        self.bits(at + Vec3::Y * 0.1, Vec3::Y, (14.0 * z * z) as usize, false, 7.0 * z);
+        b.t += time.delta_secs();
+        if b.t > 3.0 {
+            commands.entity(e).try_despawn();
+        }
     }
 }
 
@@ -471,7 +627,9 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
 
 #[derive(Resource)]
 pub struct Sounds(HashMap<String, Handle<AudioSource>>);
-const NAMES: [&str; 96] = [
+const NAMES: [&str; 104] = [
+    "bali", "kaluskos", "bagsak", "guho",
+    "boom_far", "tilamsik", "tinig", "ikot_tore",
     "sagitsit0", "sagitsit1", "sagitsit2", "rpg", "rocket", "mortar", "mortar_karga", "sipol", "crate_lapag", "crate_bukas",
     "ar4", "rk7", "sm9", "lr7", "p12", "au5", "mg5", "dm14", "k30", "vk12", "s38", "mag_out", "mag_in", "bolt", "draw", "dry", "swing", "throw", "step_c0", "step_c1", "step_c2", "step_c3", "step_m0", "step_m1", "step_m2", "step_m3", "step_d0", "step_d1",
     "step_d2", "step_d3", "step_w0", "step_w1", "step_w2", "step_w3", "land", "hit", "headshot", "kill", "hurt", "impact0", "impact1", "impact2", "impact_m", "bounce", "boom", "ui", "start", "win", "lose", "ambient", "wind", "hum", "chute", "heal", "pick",

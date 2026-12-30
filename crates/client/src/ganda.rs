@@ -90,6 +90,56 @@ impl FullscreenMaterial for Linis {
     }
 }
 
+// ---------------------------------------------------------------- shockwave
+
+use crate::shockwave::Alon;
+/// Layo ng alon makalipas ang `t` segundo. Mas mabagal kaysa sa tunay na tunog para makita ng mata.
+fn layo(t: f32, z: f32) -> f32 {
+    0.8 * z + 62.0 * t - 24.0 * t * t.min(1.0)
+}
+/// Ibigay sa shader ng screen at ng mga damo ang mga kasalukuyang alon.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn alon(
+    mut commands: Commands, s: Res<Settings>, time: Res<Time>, q: Query<&crate::fx::Sabog>, cam: Query<(Entity, &GlobalTransform, &Projection, Has<Alon>), With<MainCam>>, mut plants: ResMut<Assets<crate::isla::HanginMat>>,
+    (mut warm, mut pushed): (Local<f32>, Local<bool>),
+) {
+    let Ok((e, c, p, has)) = cam.single() else { return };
+    let mut list: Vec<_> = if s.fx.shock { q.iter().filter(|b| b.t < 2.4 && b.at.distance(c.translation()) < 260.0).collect() } else { vec![] };
+    list.sort_by(|a, b| (a.at.distance(c.translation()) + a.t * 60.0).total_cmp(&(b.at.distance(c.translation()) + b.t * 60.0)));
+    // mga damo at dahon: ang pinakamalapit lang
+    let near = list.iter().find(|b| b.t < 1.9);
+    if near.is_some() || *pushed {
+        *pushed = near.is_some();
+        let (blast, push) = near.map_or((Vec4::ZERO, Vec4::ZERO), |b| (b.at.extend(layo(b.t, b.z) + b.t * 12.0), Vec4::new(0.95 * b.z.min(1.6) * (1.0 - b.t / 1.9), 3.5, b.t, 0.0)));
+        for m in plants.iter_mut() {
+            (m.1.extension.blast, m.1.extension.push) = (blast, push);
+        }
+    }
+    if !s.fx.shock {
+        *warm = 0.0;
+        if has { commands.entity(e).remove::<Alon>(); }
+        return;
+    }
+    // sa simula ay nakakabit muna, para ma-compile ang shader bago ang unang pagsabog
+    if *warm < 3.0 && compiling() == 0 {
+        *warm += time.delta_secs().min(0.1);
+    }
+    list.truncate(4);
+    if list.is_empty() && *warm >= 3.0 {
+        if has { commands.entity(e).remove::<Alon>(); }
+        return;
+    }
+    let (eye, tan, wide) = (c.translation(), match p { Projection::Perspective(p) => (p.fov * 0.5).tan(), _ => 0.6 }, match p { Projection::Perspective(p) => p.aspect_ratio, _ => 1.78 });
+    let mut a = Alon { eye: eye.extend(list.len() as f32), right: (c.right() * tan * wide).extend(0.0), up: (c.up() * tan).extend(match p { Projection::Perspective(p) => p.near, _ => 0.03 }), fwd: c.forward().extend(time.elapsed_secs_wrapped() % 600.0), ..default() };
+    for (i, b) in list.iter().enumerate() {
+        let r = layo(b.t, b.z);
+        let fade = (1.0 - b.t / 0.75).clamp(0.0, 1.0);
+        a.at[i] = b.at.extend(r);
+        a.k[i] = Vec4::new(0.62 * b.z * fade * (-r / (16.0 * b.z)).exp() * crate::knob("ALON", 1.0), 0.45 + 0.045 * r, b.heat * (b.t * 3.0 - 0.3).clamp(0.0, 1.0) * (1.0 - b.t / 2.4).max(0.0), b.z);
+    }
+    commands.entity(e).insert(a);
+}
+
 // ---------------------------------------------------------------- GPU particles
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
@@ -107,6 +157,8 @@ pub struct ButilMat {
     #[texture(1)]
     #[sampler(2)]
     tex: Handle<Image>,
+    /// Alin ang iguguhit sa ibabaw kapag magkakasama sa iisang pagsabog.
+    una: f32,
 }
 impl Material for ButilMat {
     fn vertex_shader() -> ShaderRef {
@@ -117,6 +169,9 @@ impl Material for ButilMat {
     }
     fn alpha_mode(&self) -> AlphaMode {
         AlphaMode::Premultiplied
+    }
+    fn depth_bias(&self) -> f32 {
+        self.una
     }
     fn enable_prepass() -> bool {
         false
@@ -134,6 +189,10 @@ pub enum Uri {
     Apoy,
     Singsing,
     Lutang,
+    /// Bola ng apoy at usok: `size` = lapad ng larawan, `spread` = bilis ng oras, `gravity` = init, `wide` = lapit sa camera.
+    Bola,
+    /// Usok na bakas ng mga lumilipad na tipak.
+    Bakas,
 }
 /// Isang buga ng particles.
 #[derive(Clone, Copy)]
@@ -161,11 +220,14 @@ pub struct Butil {
 impl Butil {
     /// Mga piraso para sa isang bagong entity.
     pub fn make(&self, mats: &mut Assets<ButilMat>, lib: &crate::assets::Library, b: Buga, now: f32) -> impl Bundle + use<> {
-        let mesh = self.meshes.iter().find(|m| m.0 >= b.count).unwrap_or(self.meshes.last().unwrap()).1.clone();
-        let tex = match b.uri { Uri::Apoy => lib.flame.clone(), _ => lib.smoke.clone() };
+        let want = if b.uri == Uri::Bola { 1 } else { b.count };
+        let mesh = self.meshes.iter().find(|m| m.0 >= want).unwrap_or(self.meshes.last().unwrap()).1.clone();
+        let seed = rand::rng().random_range(0.0..90.0f32);
+        let tex = match b.uri { Uri::Apoy => lib.flame.clone(), Uri::Bola => lib.sabog[(b.count - 1).min(1)].clone(), _ => lib.smoke.clone() };
+        let una = match b.uri { Uri::Singsing => -0.6, Uri::Bakas => -0.3, Uri::Usok => -0.1, Uri::Bola => 0.1, Uri::Apoy => 0.3, Uri::Tipak => 0.5, _ => 0.7 };
         let m = mats.add(ButilMat {
             at: b.at.extend(now), dir: b.dir.normalize_or(Vec3::Y).extend(b.speed), p: Vec4::new(b.uri as u8 as f32, b.size, b.life, b.gravity), color: b.color,
-            q: Vec4::new(b.floor, b.spread, rand::rng().random_range(0.0..90.0), b.wide), tex,
+            q: Vec4::new(b.floor, b.spread, seed, b.wide), tex, una,
         });
         (Mesh3d(mesh), MeshMaterial3d(m), NotShadowCaster, NotShadowReceiver, NoFrustumCulling, Transform::from_translation(b.at))
     }
@@ -222,9 +284,10 @@ pub struct GandaPlugin;
 impl Plugin for GandaPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(bevy::render::error_handler::RenderErrorHandler(refused));
-        app.add_plugins((MaterialPlugin::<BalatMat>::default(), MaterialPlugin::<ButilMat>::default(), FullscreenMaterialPlugin::<Kulay>::default(), FullscreenMaterialPlugin::<Linis>::default()))
+        app.add_plugins((MaterialPlugin::<BalatMat>::default(), MaterialPlugin::<ButilMat>::default(), FullscreenMaterialPlugin::<Kulay>::default(), FullscreenMaterialPlugin::<Linis>::default(), crate::shockwave::ShockwavePlugin))
             .add_systems(Startup, begin.after(crate::assets::load))
             .add_systems(Update, (apply, grade, dust))
+            .add_systems(PostUpdate, alon.after(TransformSystems::Propagate))
             .add_systems(PostUpdate, mirror.after(crate::demo::photo).before(TransformSystems::Propagate));
         if let Some(r) = app.get_sub_app_mut(bevy::render::RenderApp) {
             r.add_systems(bevy::render::Render, count);
@@ -234,7 +297,7 @@ impl Plugin for GandaPlugin {
 
 fn begin(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>, mut mats: ResMut<Assets<ButilMat>>, lib: Res<crate::assets::Library>) {
     let mut r = rand::rngs::StdRng::seed_from_u64(41);
-    let meshes: Vec<_> = [12usize, 32, 80, 200, 520].into_iter().map(|n| {
+    let meshes: Vec<_> = [1usize, 12, 32, 80, 200, 520].into_iter().map(|n| {
         let (mut p, mut uv, mut ix) = (vec![], vec![], vec![]);
         for i in 0..n as u32 {
             let c = [r.random::<f32>(), r.random(), r.random()];

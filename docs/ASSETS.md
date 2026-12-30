@@ -70,6 +70,22 @@ python3 tools/audio/muffler.py           # jeepney engine and brake alarm, from 
 - `muffler.py` cuts, cleans and loops two recordings. They are not in the repo. Put your own at `tools/audio/tala/muffler.mp3` and `tools/audio/tala/preno.mp3`, then adjust the times in the script.
 - Seats, wheels, speed and collision are in `crates/shared/src/ride.rs`. Keep them in step with `hugis.py`.
 
+## Explosions
+
+```sh
+mkdir -p /tmp/sabog
+rustc -O -C target-cpu=native tools/fx/sabog.rs -o /tmp/sabog/sim
+/tmp/sabog/sim 116 21 /tmp/sabog/a.raw   # grid size, seed, output (about 5 minutes)
+/tmp/sabog/sim 116 33 /tmp/sabog/b.raw
+python3 tools/fx/sabog.py /tmp/sabog/a.raw /tmp/sabog/b.raw
+python3 tools/audio/sabog.py             # explosion, turret and breaking sounds
+```
+
+- `sabog.rs` is a small 3D fluid simulation of burning fuel and soot. `sabog.py` packs its 64 frames into `sabog_a.png` and `sabog_b.png`: red is sunlight, green is sky light, blue is heat and alpha is thickness. `assets/shaders/butil.wesl` colors them.
+- `sabog_l.png` is the same explosion with its colors baked in, for the Low preset.
+- The shockwave is `assets/shaders/shockwave.wesl`. It runs only while a blast is active.
+- What can break, and how fast each vehicle has to go, is in `Tibay` in `crates/shared/src/world.rs`.
+
 ## Sky
 
 ```sh

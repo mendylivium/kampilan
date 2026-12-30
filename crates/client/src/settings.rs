@@ -43,6 +43,7 @@ pub struct Effects {
     pub blur: bool,
     pub grade: bool,
     pub bloom: bool,
+    pub shock: bool,
 }
 impl Default for Effects {
     fn default() -> Self {
@@ -53,11 +54,11 @@ impl Effects {
     /// Karaniwang ayos ng bawat antas. Sa Low ay sarado lahat para sa mahihinang PC.
     pub fn of(q: Quality) -> Effects {
         let (medium, high, ultra) = (q >= Quality::Medium, q >= Quality::High, q >= Quality::Ultra);
-        Effects { soft: high, ao: high, sss: medium, reflect: ultra, gpu: medium, volume: high, blur: high, grade: medium, bloom: medium }
+        Effects { soft: high, ao: high, sss: medium, reflect: ultra, gpu: medium, volume: high, blur: high, grade: medium, bloom: medium, shock: medium }
     }
-    pub const NAMES: [&'static str; 9] = ["Soft shadows", "Ambient occlusion", "Subsurface (balat)", "Planar reflection", "GPU particles", "Volumetric light", "Motion blur", "Color grade", "Bloom"];
+    pub const NAMES: [&'static str; 10] = ["Soft shadows", "Ambient occlusion", "Subsurface (balat)", "Planar reflection", "GPU particles", "Volumetric light", "Motion blur", "Color grade", "Bloom", "Shockwave ng sabog"];
     pub fn at(&mut self, i: usize) -> &mut bool {
-        [&mut self.soft, &mut self.ao, &mut self.sss, &mut self.reflect, &mut self.gpu, &mut self.volume, &mut self.blur, &mut self.grade, &mut self.bloom].into_iter().nth(i).unwrap()
+        [&mut self.soft, &mut self.ao, &mut self.sss, &mut self.reflect, &mut self.gpu, &mut self.volume, &mut self.blur, &mut self.grade, &mut self.bloom, &mut self.shock].into_iter().nth(i).unwrap()
     }
 }
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]

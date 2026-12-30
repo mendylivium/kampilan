@@ -45,8 +45,17 @@ pub const PRONE_H: f32 = 0.55;
 /// Kailangang espasyo habang lumulusot sa bintana.
 /// Segundo ng bwelo bago mabitawan ang granada.
 pub const WINDUP: f32 = 0.30;
-/// Bilis ng ikot ng turret (radians bawat segundo).
-pub const TURRET_V: f32 = 0.95;
+/// Turret ng tanke: pinakamabilis na ikot (radians bawat segundo) at gaano kabilis itong bumibilis o humihinto.
+pub const TURRET_V: f32 = 0.52;
+const TURRET_A: f32 = 0.80;
+/// Ganoon din sa taas-baba ng kanyon.
+const ANGAT: (f32, f32) = (0.20, 0.55);
+/// Mabigat na bagay na humahabol sa `gap`: dahan-dahan ang simula, at nagpepreno bago dumating.
+fn bigat(v: f32, gap: f32, top: f32, acc: f32) -> f32 {
+    let want = (gap.signum() * (2.0 * acc * 0.8 * gap.abs()).sqrt()).clamp(-top, top);
+    let want = if gap.abs() < 0.03 { want.clamp(-6.0 * gap.abs(), 6.0 * gap.abs()) } else { want };
+    v + (want - v).clamp(-acc * DT, acc * DT)
+}
 const TUCK_H: f32 = 0.78;
 /// Pinakamababa at pinakamataas na naaakyat ng Space mula sa tinatapakan.
 const VAULT: (f32, f32) = (0.46, 1.75);
@@ -172,6 +181,8 @@ pub enum SimEvent {
     Rev,
     /// Bumagsak ang pala ng backhoe dito.
     Dig(Vec3),
+    /// Nabali o nagiba ng minamaneho ang puno o kubong ito.
+    Sira(u16),
     /// Bumangga ang minamaneho (m/s).
     Crash(f32),
     /// Nakontra ang sipa: itaas nang ganito ang tingin ng player.
@@ -423,7 +434,9 @@ impl PlayerSim {
             return self.weapons(i, w, ev);
         };
         let ax = |a, b| i.has(a) as i32 as f32 - i.has(b) as i32 as f32;
+        let was = c;
         let hit = c.step(ax(btn::FWD, btn::BACK), ax(btn::LEFT, btn::RIGHT), i.has(btn::JUMP), w);
+        ev.extend(c.nasira(&was).map(SimEvent::Sira));
         if hit > 3.0 {
             ev.push(SimEvent::Crash(hit));
         }
@@ -432,17 +445,19 @@ impl PlayerSim {
             let t = std::f32::consts::TAU;
             let d = self.yaw - c.yaw - c.turret;
             let d = d - (d / t).round() * t;
-            c.turret += d.clamp(-TURRET_V * DT, TURRET_V * DT);
+            c.tv = bigat(c.tv, d, TURRET_V, TURRET_A);
+            c.turret += c.tv * DT;
             c.turret -= (c.turret / t).round() * t;
             let (sy, cy) = c.turret.sin_cos();
             // hilig ng lupa: ang nais na angat ay sa mundo, hindi sa katawan
             let want = (self.pitch - c.pitch * cy - c.roll * sy).clamp(-0.14, 0.36);
-            c.gun += (want - c.gun).clamp(-0.55 * DT, 0.55 * DT);
+            c.gv = bigat(c.gv, want - c.gun, ANGAT.0, ANGAT.1);
+            c.gun += c.gv * DT;
             if i.has(btn::FIRE) && !self.trigger && c.rev <= 0.0 {
                 c.rev = WeaponId::Kanyon.stats().reload;
                 let (origin, dir) = c.muzzle();
                 // tulak pabalik ng putok
-                c.speed -= 0.9 * c.turret.cos();
+                c.speed -= 1.5 * c.turret.cos();
                 self.shots = self.shots.wrapping_add(1);
                 ev.push(SimEvent::Fire { weapon: WeaponId::Kanyon, origin, dir, pellet: 0 });
             }

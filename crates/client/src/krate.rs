@@ -125,10 +125,14 @@ pub fn beside(s: &Session, wish: &Wish) -> Option<(u8, bool)> {
 pub struct Sample(pub u8);
 /// Isang pagsabog para sa larawan.
 #[derive(Resource)]
-pub struct Putok(pub Vec3);
-pub fn samples(q: Query<(&Sample, &Transform)>, mut fx: Fx, time: Res<Time>, mut n: Local<f32>, boom: Option<Res<Putok>>, mut commands: Commands) {
+pub struct Putok(pub Vec3, pub f32, pub f32);
+pub fn samples(q: Query<(&Sample, &Transform)>, mut fx: Fx, time: Res<Time>, mut n: Local<f32>, boom: Option<Res<Putok>>, mut commands: Commands, old: Query<Entity, Or<(With<crate::fx::Life>, With<crate::fx::Sabog>)>>) {
     if let Some(b) = boom {
-        fx.boom(b.0, 1.0);
+        // isang pagsabog lang bawat larawan
+        for e in &old {
+            commands.entity(e).despawn();
+        }
+        fx.boom_old(b.0, b.1, b.0.y - 0.12, b.2);
         commands.remove_resource::<Putok>();
     }
     *n += time.delta_secs();

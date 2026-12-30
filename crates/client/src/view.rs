@@ -56,7 +56,7 @@ pub struct Feel {
     pub yaw_rate: Vec2,
     /// Talbog ng baril sa kamay: pataas, patagilid, pihit; at ang bilis nito.
     jolt: Vec3,
-    jolt_v: Vec3,
+    pub jolt_v: Vec3,
     /// Sipang nakikita ng camera, mas makinis kaysa sa bawat tick.
     punch: [f32; 2],
     /// Camera sa likod ng balikat: 0-1 (dumudulas kapag nagpapalit).
@@ -65,6 +65,9 @@ pub struct Feel {
     pub tight: bool,
     /// Hilig ng tanaw habang nagmomotor.
     roll: f32,
+    /// Tulak ng putok ng kanyon sa camera sa likod ng tanke, at ang bilis nito.
+    tulak: f32,
+    tulak_v: f32,
     /// Lipat mula 3rd person papuntang spanutok: natitirang ikot para manatili sa tinututukan.
     owe: Vec2,
     /// Huling ibinato, habang tinatapos ang hagis.
@@ -94,7 +97,7 @@ pub fn setup(mut commands: Commands, server: Res<AssetServer>, lib: Res<Library>
         .spawn((
             // Huwag alisin ang NoIndirectDrawing: sa GPU culling ng Bevy 0.20, pasulpot-sulpot na nawawala ang anino ng araw
             // (tumatagos ang liwanag sa mga gusali at parang kumukurap ang screen).
-            (MainCam, Camera3d::default(), bevy::render::view::NoIndirectDrawing, Hdr, Msaa::Off, Smaa { preset: SmaaPreset::High }),
+            (MainCam, Camera3d { depth_texture_usages: (bevy::render::render_resource::TextureUsages::RENDER_ATTACHMENT | bevy::render::render_resource::TextureUsages::TEXTURE_BINDING).into(), ..default() }, bevy::render::view::NoIndirectDrawing, Hdr, Msaa::Off, Smaa { preset: SmaaPreset::High }),
             Projection::from(PerspectiveProjection { near: 0.03, far: 60000.0, ..default() }),
             Tonemapping::AgX,
             Exposure { ev100: 9.7 },
@@ -485,9 +488,17 @@ pub fn camera(
                         // sumasabay nang kaunti ang tanaw sa hilig ng motor
                         let roll = m.car.filter(|c| c.kind.bike()).map_or(0.0, |c| c.roll);
                         feel.roll += (roll - feel.roll) * (1.0 - (-8.0 * dt).exp());
-                        t.rotation = look * Quat::from_rotation_z(feel.roll * 0.22);
-                        t.translation = behind(c + Vec3::Y * up, look, off + Vec3::Z * pull);
-                        zoom = 1.0 + pull * 0.12;
+                        let mut left = dt.min(0.1);
+                        while left > 0.0 {
+                            let h = left.min(0.008);
+                            left -= h;
+                            let acc = -110.0 * feel.tulak - 11.0 * feel.tulak_v;
+                            feel.tulak_v += acc * h;
+                            feel.tulak += feel.tulak_v * h;
+                        }
+                        t.rotation = look * Quat::from_rotation_z(feel.roll * 0.22) * Quat::from_rotation_x(0.026 * feel.tulak);
+                        t.translation = behind(c + Vec3::Y * up, look, off + Vec3::Z * (pull + 0.75 * feel.tulak));
+                        zoom = 1.0 + pull * 0.12 + 0.05 * feel.tulak.max(0.0);
                     }
                     Mode::Plane => {
                         t.rotation = look;
@@ -890,9 +901,10 @@ pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session
                 if pellet == 0 {
                     sfx.play(st.file, 0.75, None);
                     if weapon == WeaponId::Kanyon {
-                        fx.cannon(origin, dir);
+                        fx.cannon(origin, dir, s.world.height(origin.x, origin.z));
                         recoil.0.push(origin);
-                        feel.shake = feel.shake.max(0.75);
+                        feel.shake = feel.shake.max(1.25);
+                        feel.tulak_v += 13.0;
                         balas.fire(s.id.unwrap_or(255), weapon, origin, dir, origin, s.me.and_then(|m| m.seat).map(|x| x.car), false);
                         continue;
                     }
@@ -973,6 +985,10 @@ pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session
             SimEvent::Vault => sfx.play("throw", 0.5, None),
             // pinapatunog ng server para sa lahat
             SimEvent::Horn | SimEvent::Rev | SimEvent::Give(_) => {}
+            SimEvent::Sira(_) => {
+                feel.shake = feel.shake.max(0.45);
+                feel.tulak_v += 4.0;
+            }
             SimEvent::Dig(_) => feel.jolt.y -= 0.35,
             SimEvent::Crash(v) => {
                 sfx.play("impact_m", (v / 10.0).min(1.0), None);

@@ -505,7 +505,7 @@ fn mix_car(a: &Car, b: &Car, f: f32) -> Car {
     Car {
         kind: b.kind, pos: a.pos.lerp(b.pos, f), yaw: a.yaw + (d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU) * f, pitch: l(a.pitch, b.pitch), roll: l(a.roll, b.roll), speed: l(a.speed, b.speed), steer: l(a.steer, b.steer), vy: l(a.vy, b.vy),
         brake: b.brake, rev: b.rev,
-        turret: a.turret + { let d = b.turret - a.turret; d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU } * f, gun: l(a.gun, b.gun),
+        turret: a.turret + { let d = b.turret - a.turret; d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU } * f, gun: l(a.gun, b.gun), tv: 0.0, gv: 0.0, lusot: b.lusot,
     }
 }
 
