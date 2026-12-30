@@ -48,6 +48,13 @@ pub struct CarSeen {
     pub hp: u8,
 }
 
+/// Drone ng iba (o sariling nabitawan na) ayon sa huling balita ng server.
+pub struct DroneSeen {
+    buf: VecDeque<(f32, NetDrone)>,
+    pub by: u8,
+    pub now: crate::fpv::Kita,
+}
+
 /// Koneksyon sa server; nananatili kahit lumipat ng room.
 pub struct Net {
     client: RenetClient,
@@ -86,6 +93,7 @@ pub struct Session {
     pub frags: HashMap<u16, (WeaponId, VecDeque<(f32, Vec3)>)>,
     pub cars: HashMap<u8, CarSeen>,
     pub crates: HashMap<u8, Krate>,
+    pub drones: HashMap<u8, DroneSeen>,
     pub loot: HashMap<u16, Loot>,
     /// Nagbago ba ang mga gamit sa lupa mula noong huling tingin.
     pub loot_rev: u32,
@@ -190,7 +198,7 @@ impl Session {
         Session {
         net, room: None, hello: false, auto: true, world, id: None, server: String::new(), roster: HashMap::new(), me: None,
         prev: None, pending: VecDeque::new(), seq: 0, acc: 0.0, error: Vec3::ZERO, corrections: 0, hp: 0, tick: None, last_snap: 0,
-        remotes: HashMap::new(), frags: HashMap::new(), cars: HashMap::new(), crates: HashMap::new(), loot: HashMap::new(), loot_rev: 0, zone: Zone { from: (Vec2::ZERO, 9999.0), to: (Vec2::ZERO, 9999.0), start: 0, end: 1, stage: 0, dps: 0.0 }, plane: None, alive: 0, squads: 0, left: 0, phase: Phase::Lobby, result: None, watch: None, dead_for: 0.0, bleed: HashMap::new(), helps: HashMap::new(),
+        remotes: HashMap::new(), frags: HashMap::new(), cars: HashMap::new(), crates: HashMap::new(), drones: HashMap::new(), loot: HashMap::new(), loot_rev: 0, zone: Zone { from: (Vec2::ZERO, 9999.0), to: (Vec2::ZERO, 9999.0), start: 0, end: 1, stage: 0, dps: 0.0 }, plane: None, alive: 0, squads: 0, left: 0, phase: Phase::Lobby, result: None, watch: None, dead_for: 0.0, bleed: HashMap::new(), helps: HashMap::new(),
         }
     }
 }
@@ -218,6 +226,14 @@ impl Session {
     }
     pub fn mate(&self, id: u8) -> bool {
         Some(id) != self.id && self.roster.get(&id).is_some_and(|p| p.squad == self.squad())
+    }
+    /// Sariling drone sa pagitan ng dalawang tick, para makinis ang lipad.
+    pub fn my_drone(&self) -> Option<Drone> {
+        let b = self.me?.drone?;
+        let Some(a) = self.prev.and_then(|p| p.drone).filter(|a| a.id == b.id) else { return Some(b) };
+        let f = (self.acc / DT).clamp(0.0, 1.0);
+        let l = |x: f32, y: f32| x + (y - x) * f;
+        Some(Drone { pos: a.pos.lerp(b.pos, f), yaw: l(a.yaw, b.yaw), pitch: l(a.pitch, b.pitch), roll: l(a.roll, b.roll), t: l(a.t, b.t), ..b })
     }
     /// Binubuhay ko: sino, at gaano na (0-1).
     pub fn helping(&self) -> Option<(u8, f32)> {
@@ -298,6 +314,16 @@ impl Session {
                 e.buf.pop_front();
             }
         }
+        for d in s.drones {
+            let pos = unpack_pos(d.pos);
+            let kita = crate::fpv::Kita { pos, rot: turn_of(&d), gas: d.gas as f32 / 200.0, dead: d.dead };
+            let e = self.drones.entry(d.id).or_insert_with(|| DroneSeen { buf: VecDeque::new(), by: d.by, now: kita });
+            e.by = d.by;
+            e.buf.push_back((t, d));
+            while e.buf.len() > 40 {
+                e.buf.pop_front();
+            }
+        }
         // reconciliation: ibalik sa estado ng server tapos ulitin ang mga input na hindi pa nito nakikita
         while self.pending.front().is_some_and(|i| i.seq <= s.acked) {
             self.pending.pop_front();
@@ -324,6 +350,10 @@ impl Session {
                 self.error = if d.length() < 2.0 { self.error + d } else { Vec3::ZERO };
                 if let Some(p) = &mut self.prev {
                     p.pos -= d;
+                    match (&mut p.drone, a.drone, b.drone) {
+                        (Some(k), Some(x), Some(y)) => k.pos -= x.pos - y.pos,
+                        _ => p.drone = b.drone,
+                    }
                     if let (Some(c), Some(n)) = (&mut p.car, b.car) {
                         c.pos -= a.car.map_or(d, |a| a.pos - n.pos);
                     }
@@ -392,6 +422,7 @@ pub fn receive(
                         s.loot.clear();
                         s.cars.clear();
                         s.crates.clear();
+                        s.drones.clear();
                         s.loot_rev += 1;
                         s.plane = None;
                     }
@@ -484,6 +515,20 @@ pub fn receive(
             gear: b.gear,
         });
     }
+    s.drones.retain(|_, d| {
+        while d.buf.len() > 2 && d.buf[1].0 <= at {
+            d.buf.pop_front();
+        }
+        let Some((t0, a)) = d.buf.front().copied() else { return false };
+        let (t1, b) = d.buf.get(1).copied().unwrap_or((t0, a));
+        // wala nang balita: sumabog o malayo na
+        if at - t1 > 5.0 {
+            return false;
+        }
+        let f = if t1 > t0 { ((at - t0) / (t1 - t0)).clamp(0.0, 1.0) } else { 0.0 };
+        d.now = crate::fpv::Kita { pos: unpack_pos(a.pos).lerp(unpack_pos(b.pos), f), rot: turn_of(&a).slerp(turn_of(&b), f), gas: (a.gas as f32 + (b.gas as f32 - a.gas as f32) * f) / 200.0, dead: b.dead };
+        true
+    });
     let mine = s.me.filter(|m| m.car.is_some()).and_then(|m| m.seat).map(|s| s.car);
     for (id, c) in &mut s.cars {
         while c.buf.len() > 2 && c.buf[1].0 <= at {
@@ -497,6 +542,11 @@ pub fn receive(
         let f = if t1 > t0 { ((at - t0) / (t1 - t0)).clamp(0.0, 1.0) } else { 0.0 };
         c.now = mix_car(&a.car(), &b.car(), f);
     }
+}
+
+fn turn_of(d: &NetDrone) -> Quat {
+    let [y, p, r] = d.turn.map(unpack_angle);
+    Quat::from_euler(EulerRot::YXZ, y, p, r)
 }
 
 fn mix_car(a: &Car, b: &Car, f: f32) -> Car {
@@ -600,14 +650,14 @@ pub fn predict(session: Option<ResMut<Session>>, time: Res<Time<Real>>, mut wish
                 let gear = b.vest.0 | b.helmet.0 << 2;
                 let r = s.remotes.entry(id).or_default();
                 r.now = Some(View { pos: b.pos, yaw: b.yaw, pitch: 0.0, crouch: 1.0, prone: 0.0, seat: b.seat, weapon: b.weapon(), flags: F_ALIVE, gear, blood: 0.0 });
-            } else if set.third && matches!(b.mode, Mode::Walk | Mode::Ride) {
+            } else if (set.third || b.drone.is_some_and(|d| d.t > SUOT)) && matches!(b.mode, Mode::Walk | Mode::Ride) {
                 // 3rd person: iguhit ang sariling katawan ayon sa hula ng client
                 let f_ = |c: bool, bit: u16| if c { bit } else { 0 };
                 let (help, blood) = (s.helping().is_some(), if b.down { s.hp as f32 / 100.0 } else { 0.0 });
                 let r = s.remotes.entry(id).or_default();
                 r.now = Some(View {
-                    pos: a.pos.lerp(b.pos, f) + s.error, yaw: wish.yaw + wish.shift.x, pitch: wish.pitch + wish.shift.y + b.punch[0], crouch: a.crouch + (b.crouch - a.crouch) * f, prone: a.prone + (b.prone - a.prone) * f, seat: b.seat, weapon: b.weapon(), gear: b.vest.0 | b.helmet.0 << 2,
-                    flags: F_ALIVE | f_(!b.grounded, F_AIR) | f_(b.reload > 0.0, F_RELOAD) | f_(b.aim > 0.5 || b.streak > 0.3 || wish.buttons & btn::FIRE != 0, F_AIM) | f_(b.heal > 0.0, F_HEAL) | f_(b.sprint > 0.6, F_SPRINT) | f_(b.swimming(), F_SWIM) | f_(b.vault.is_some(), F_VAULT) | f_(b.wind > 0.0, F_COOK) | f_(b.down, F_DOWN) | f_(help, F_HELP),
+                    pos: a.pos.lerp(b.pos, f) + s.error, yaw: if b.drone.is_some() { b.yaw } else { wish.yaw + wish.shift.x }, pitch: if b.drone.is_some() { -0.15 } else { wish.pitch + wish.shift.y + b.punch[0] }, crouch: a.crouch + (b.crouch - a.crouch) * f, prone: a.prone + (b.prone - a.prone) * f, seat: b.seat, weapon: b.weapon(), gear: b.vest.0 | b.helmet.0 << 2,
+                    flags: F_ALIVE | f_(!b.grounded, F_AIR) | f_(b.reload > 0.0, F_RELOAD) | f_(b.aim > 0.5 || b.streak > 0.3 || wish.buttons & btn::FIRE != 0, F_AIM) | f_(b.heal > 0.0, F_HEAL) | f_(b.sprint > 0.6, F_SPRINT) | f_(b.swimming(), F_SWIM) | f_(b.vault.is_some(), F_VAULT) | f_(b.wind > 0.0, F_COOK) | f_(b.down, F_DOWN) | f_(help, F_HELP) | f_(b.drone.is_some(), F_FPV),
                     blood,
                 });
             } else if s.remotes.get(&id).is_some_and(|r| r.buf.is_empty()) {

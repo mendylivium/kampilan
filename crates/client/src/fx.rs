@@ -627,7 +627,8 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
 
 #[derive(Resource)]
 pub struct Sounds(HashMap<String, Handle<AudioSource>>);
-const NAMES: [&str; 104] = [
+const NAMES: [&str; 108] = [
+    "kal50", "elisi", "static", "goggles",
     "bali", "kaluskos", "bagsak", "guho",
     "boom_far", "tilamsik", "tinig", "ikot_tore",
     "sagitsit0", "sagitsit1", "sagitsit2", "rpg", "rocket", "mortar", "mortar_karga", "sipol", "crate_lapag", "crate_bukas",
@@ -647,7 +648,7 @@ pub struct Ambient;
 pub fn load_sounds(mut commands: Commands, server: Res<AssetServer>) {
     let map: HashMap<_, _> = NAMES.iter().map(|n| (n.to_string(), server.load(format!("sounds/{n}.wav")))).collect();
     commands.spawn((Ambient, AudioPlayer::new(map["ambient"].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.35))));
-    for n in ["wind", "hum", "ulan", "ulan_loob", "pintig"] {
+    for n in ["wind", "hum", "ulan", "ulan_loob", "pintig", "static"] {
         commands.spawn((crate::view::Loop(n), AudioPlayer::new(map[n].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0))));
     }
     commands.insert_resource(Sounds(map));
@@ -675,6 +676,7 @@ impl Sfx<'_, '_> {
             _ if w == WeaponId::Rpg => (1.25, 60.0),
             _ if w == WeaponId::Mortar => (1.2, 70.0),
             _ if w == WeaponId::Kanyon => (1.5, 95.0),
+            _ if w == WeaponId::Kal50 => (1.2, 65.0),
             _ if w.stats().bolt || w == WeaponId::Dm14 => (1.15, 55.0),
             _ if w == WeaponId::Sm9 => (0.85, 26.0),
             _ => (1.0, 40.0),

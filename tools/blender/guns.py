@@ -282,7 +282,61 @@ def bala81():
     b = [ikot(lathe([(.001, -.105), (.0110, -.105), (.0125, -.070), (.0190, -.052), (.0330, -.020), (.0398, .012), (.0402, .052), (.0370, .088), (.0290, .120), (.0190, .142), (.0165, .146)], "olive", 40)), ikot(lathe([(.0165, .145), (.0165, .158), (.0120, .172), (.0060, .182), (.001, .184)], BR, 28)), ikot(lathe([(.0408, .020), (.0408, .026)], "brass", 40)), ikot(lathe([(.0403, .046), (.0403, .054)], "red", 40)), cyl((0, -.200, 0), (0, -.100, 0), .0105, GM, seg=22), text("81 MM", (.0409, .036, 0), .0058, 1), text("81 MM", (-.0409, .036, 0), .0058, -1)]
     for k in range(8): f = plate([(-.198, .008), (-.150, .008), (-.158, .0385), (-.198, .0385)], .0022, BR, bevel=.0005); f.data.transform(Matrix.Rotation(k * math.pi / 4, 4, "Y")); b.append(f)
     return b + [cyl((0, -.206, 0), (0, -.198, 0), .0140, GM, seg=22, bevel=.001)], [], dict(muzzle=(0, .18, 0))
-ALL = dict(rpg=rpg, rocket=rocket, mortar=mortar, mortar_t=mortar_t, bala81=bala81, balisong=balisong, molotov=molotov, ar4=ar4, rk7=rk7, sm9=sm9, lr7=lr7, p12=p12, frag=frag, vk12=vk12, mg5=mg5, dm14=dm14, au5=au5, smoke=smoke); SCAN = dict(k30=k30, s38=s38); SKINS = dict(ar4=L(136, 118, 88), lr7=L(92, 94, 70), p12=L(52, 52, 51), dm14=L(104, 96, 76), au5=L(84, 90, 66))
+def kal50():
+    """Mabigat na machine gun ng tanke; nakapatong sa pihitan (pivot) sa harap ng hatch"""
+    rc = plate([(-.230, -.048), (.215, -.048), (.222, -.040), (.222, .046), (.214, .054), (-.222, .054), (-.232, .044)], .0780, GM, bevel=.0045, seg=3); rc = cut(rc, *[pill((s_ * .0390, y, .004), .110, .0140, .010) for s_ in (1, -1) for y in (-.120, .100)]); cv = plate([(-.150, .054), (.205, .054), (.208, .066), (.196, .082), (-.132, .082), (-.150, .070)], .0720, GM, bevel=.0060, seg=3)
+    b = [rc, cv, box((-.0420, -.244, -.044), (.0420, -.226, .056), GM, .004, 2)] + pins([(-.200, -.026), (.190, -.026), (-.200, .036), (.190, .036), (-.040, .040)], .0780, .0046) + rail(-.090, .060, .0815)
+    # tubo: may butas na pambalat, saka mahabang bariles
+    jk = cut(cyl((0, .218, .010), (0, .520, .010), .0330, GM, seg=40, bevel=.003), *[cyl((x, .258 + k * .052, .010 + z), (-x, .258 + k * .052, .010 - z), .0105, DK, seg=16, bevel=0) for k in range(5) for x, z in ((.06, 0), (.03, .052), (-.03, .052))]); b += [jk, cyl((0, .16, .010), (0, 1.000, .010), .0165, GM, seg=30, bevel=.002), cyl((0, .505, .010), (0, .560, .010), .0385, GM, r2=.0260, seg=36, bevel=.003)] + brake(.985, .010, .100, .0270)
+    b += [cyl((0, .215, .010), (0, .240, .010), .0400, GM, seg=40, bevel=.003), plate([(.900, .026), (.930, .026), (.922, .092), (.908, .092)], .0060, GM, bevel=.0015)] + [cyl((s_ * .0100, .915, .070), (s_ * .0135, .915, .070), .0170, GM, seg=20, bevel=.001) for s_ in (1, -1)]
+    # bala at kahon sa kaliwa
+    for k in range(9): b.append(cyl((-.0480 - k * .0165, -.012, .050 - max(0, k - 2) ** 1.6 * .0045), (-.0480 - k * .0165, .100, .050 - max(0, k - 2) ** 1.6 * .0045), .0066, "brass", seg=12, bevel=.0008))
+    b.append(plate([(-.030, .030), (.110, .030), (.110, .040), (-.030, .040)], .1300, GM, x=-.095, bevel=.0015)); bx = [plate([(-.050, -.170), (.130, -.170), (.136, -.160), (.136, -.010), (-.056, -.010), (-.056, -.160)], .1250, "olive", x=-.1600, bevel=.0060, seg=3)] + [plate([(-.030 + k * .056, -.160), (-.018 + k * .056, -.160), (-.018 + k * .056, -.022), (-.030 + k * .056, -.022)], .1280, "olive", x=-.1600, bevel=.0014, seg=1) for k in range(3)] + [text("100 RDS KAL .50", (-.2255, .040, -.070), .0150, -1), text("KAMPILAN", (-.2255, .040, -.100), .0110, -1)]
+    # mga hawakan: gatilyo sa kanan, tayong hawakan sa kaliwa
+    b += guard(-.012, .047, -.046, .031) + grip(-.010, -.044, .092, .043, .024, .0300, PO) + [plate([(.009, -.046), (.0185, -.046), (.0205, -.061), (.0180, -.072), (.0130, -.076), (.0110, -.073), (.0135, -.062)], .0080, BR, bevel=.0014, seg=2)]
+    b += [plate([(.112, -.150), (.146, -.150), (.150, -.110), (.147, -.046), (.112, -.046), (.109, -.110)], .0300, PO, bevel=.0085, seg=4)] + [box((-.0158, .1115, -.138 + k * .014), (.0158, .1480, -.1330 + k * .014), PO, .0011, 1) for k in range(6)]
+    b += [cyl((.0390, -.080, .020), (.0700, -.080, .020), .0080, BR, seg=16), cyl((.0660, -.080, .020), (.0980, -.080, .020), .0125, DK, seg=20, bevel=.003), text("KAL .50  KMP 1950", (.0396, .020, .030), .0110, 1), text("LAGUNA ARMS", (.0396, .020, .014), .0070, 1)]
+    # pihitan at poste
+    for s_ in (1, -1): b.append(plate([(.150, .020), (.196, .020), (.200, -.040), (.190, -.110), (.156, -.110), (.146, -.040)], .0100, "olive", x=s_ * .0500, bevel=.0025))
+    b += [cyl((-.062, .173, -.004), (.062, .173, -.004), .0110, BR, seg=20, bevel=.002), box((-.0550, .150, -.122), (.0550, .196, -.100), "olive", .004), cyl((0, .173, -.260), (0, .173, -.110), .0210, GM, seg=24, bevel=.002), cyl((0, .173, -.180), (0, .173, -.150), .0290, "olive", seg=24, bevel=.003)]
+    # tutukan
+    b += [plate([(-.140, .081), (-.128, .081), (-.129, .118), (-.139, .118)], .0040, GM, x=s_ * .0120, bevel=.0010) for s_ in (1, -1)] + [box((-.0140, -.1385, .1165), (.0140, -.1295, .1215), GM, .0010), box((-.0150, -.143, .081), (.0150, -.125, .089), GM, .0018)]
+    return b, bx, dict(muzzle=(0, 1.085, .010), sight=(0, -.134, .1040), eject=(.045, .02, .0), grip_r=(0, -.045, -.085), grip_l=(0, .129, -.100))
+def drone():
+    """FPV drone na may dalang ulo ng rocket. Harap = +Y; ang mga elisi ay iginuguhit ng client sa dulo ng bawat braso"""
+    b = [plate([(-.090, -.004), (.090, -.004), (.090, .002), (-.090, .002)], .0480, DK, bevel=.001), plate([(-.078, .030), (.074, .030), (.074, .034), (-.078, .034)], .0420, DK, bevel=.001)]
+    for x in (1, -1):
+        for y in (1, -1):
+            e = V((x * .108, y * .108, 0)); o = plate([(0, -.004), (.150, -.004), (.150, .002), (0, .002)], .0170, DK, bevel=.001); o.data.transform(Matrix.Rotation(math.atan2(-x, y), 4, "Z")); b.append(o)
+            b += [cyl(e + V((0, 0, .001)), e + V((0, 0, .022)), .0155, BR if y > 0 else GM, seg=26, bevel=.002), cyl(e + V((0, 0, .021)), e + V((0, 0, .032)), .0045, BR, seg=12), cyl(e + V((0, 0, .030)), e + V((0, 0, .036)), .0070, "red" if y > 0 else DK, seg=6, bevel=.001), cyl(e + V((0, 0, -.016)), e + V((0, 0, -.004)), .0080, "rubber", r2=.0100, seg=14), cyl((x * .020, y * .046, .002), (x * .020, y * .046, .030), .0028, "red", seg=6)]
+    # electronics, baterya at strap
+    b += [box((-.0180, -.030, .004), (.0180, .030, .011), "olive", .001), box((-.0150, -.024, .014), (.0150, .020, .021), DK, .001), box((-.0200, -.066, .035), (.0200, .044, .070), "red", .005, 3), box((-.0215, -.012, .0345), (.0215, .008, .0715), DK, .003), text("6S 1500", (.0202, -.040, .052), .0100, 1, "white"), text("KAMPILAN", (-.0202, -.036, .052), .0085, -1, "white")]
+    b += [cyl((.006, -.066, .050), (.012, -.092, .036), .0030, "red", seg=8), cyl((-.004, -.066, .050), (.002, -.092, .036), .0030, DK, seg=8), box((-.004, -.104, .026), (.018, -.088, .040), "brass", .002)]
+    # camera na nakatingala, antenna
+    c = box((-.0135, .080, .006), (.0135, .102, .032), DK, .003, 2); l = [cyl((0, .100, .019), (0, .112, .019), .0095, GM, seg=22), cyl((0, .1115, .019), (0, .1135, .019), .0072, "lens", seg=20, bevel=0)]; b += [c] + l + [plate([(.066, -.002), (.100, .000), (.096, .036), (.070, .038)], .0030, DK, x=s_ * .0165, bevel=.0008) for s_ in (1, -1)]
+    b += [cyl((0, -.082, .034), (0, -.128, .094), .0024, DK, seg=8), cyl((0, -.124, .088), (0, -.134, .101), .0110, "rubber", seg=20, bevel=.003)] + [cyl((s_ * .018, -.086, .004), (s_ * .070, -.150, .010), .0014, DK, seg=6) for s_ in (1, -1)]
+    # pampasabog sa ilalim, may tape at zip tie
+    pr = [(.001, -.112), (.0200, -.112), (.0220, -.106), (.0220, -.046), (.0320, -.018), (.0360, .008), (.0360, .046), (.0320, .072), (.0200, .110), (.0110, .134), (.0085, .150), (.001, .152)]; h = ikot(lathe(pr, "olive", 36)); bn = [ikot(lathe([(.0364, .014), (.0364, .022)], "white", 36)), ikot(lathe([(.0362, .030), (.0362, .036)], "red", 36)), ikot(lathe([(.0088, .148), (.0070, .166), (.001, .168)], BR, 20))]
+    for q in [h] + bn: q.data.transform(Matrix.Translation((0, 0, -.044)))
+    b += [h] + bn + [plate([(y, -.084), (y + .012, -.084), (y + .012, .006), (y, .006)], .0540 if y < 0 else .0745, DK, bevel=.004) for y in (-.082, .030)] + [text("KMP 85", (.0366, .054, -.044), .0070, 1), text("KMP 85", (-.0366, .054, -.044), .0070, -1)]
+    return b, [], dict(muzzle=(0, .10, .02))
+def salamin():
+    """FPV goggles: nakaharap sa +Y, gitna sa pagitan ng mga mata"""
+    b = [plate([(.010, -.050), (.062, -.044), (.070, -.036), (.070, .034), (.062, .042), (.010, .050), (-.006, .046), (-.006, -.046)], .1720, PO, bevel=.0120, seg=4), plate([(.066, -.034), (.0735, -.034), (.0735, .032), (.066, .032)], .1300, DK, bevel=.004, seg=2)]
+    b += [box((-.0600, .0725, -.008), (.0600, .0750, .010), "lens", .002), text("KAMPILAN  FPV", V((0, 0, 0)), .0120, 1, "white")]; b[-1].data.transform(Matrix.Translation((0, .0755, .019)) @ Matrix.Rotation(math.pi / 2, 4, "Z")); f = plate([(-.030, -.040), (-.004, -.048), (-.004, .048), (-.030, .042)], .1500, "rubber", bevel=.010, seg=3); f = cut(f, box((-.060, -.05, -.030), (.060, .02, .034), DK, .010, 2), plate([(-.05, -.06), (-.002, -.06), (-.012, -.018), (-.05, -.018)], .0420, DK, bevel=.004)); b.append(f)
+    for s_ in (1, -1): b += [cyl((s_ * .0640, .040, .044), (s_ * .0820, .036, .110), .0036, DK, seg=10), cyl((s_ * .0790, .037, .098), (s_ * .0850, .035, .126), .0120, DK, seg=22, bevel=.004), box((s_ * .0850 - .004, .010, -.012), (s_ * .0850 + .004, .034, .014), "red", .002)]
+    # tali sa ulo
+    bm = bmesh.new(); R = []; n = 40
+    for i in range(n + 1):
+        a = math.radians(-12 + 204 * i / n); x, y = math.cos(a) * .0890, -.016 - max(0, math.sin(a)) * .178 if math.sin(a) > 0 else -.016 - math.sin(a) * .06; u = V((math.cos(a), -math.sin(a), 0)); R.append([bm.verts.new(V((x, y, z + .006 * math.sin(a))) + u * t) for t, z in ((0, -.017), (.0034, -.017), (.0034, .017), (0, .017))])
+    for p, q in zip(R, R[1:]): [bm.faces.new((p[k], q[k], q[(k + 1) % 4], p[(k + 1) % 4])) for k in range(4)]
+    bm.faces.new(R[0]); bm.faces.new(R[-1][::-1]); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); b.append(obj_from_bm(bm, "tali", "red", 50)); b.append(box((-.030, -.214, -.020), (.030, -.190, .026), DK, .006, 2)); return b, [], dict(muzzle=(0, .08, 0))
+def kontrol():
+    """Controller ng drone: hawak ng dalawang kamay, ang mga stick ay nakatayo sa +Z"""
+    b = [plate([(-.056, -.014), (.050, -.014), (.056, -.006), (.056, .008), (.050, .014), (-.056, .016), (-.064, .008), (-.064, -.006)], .1650, PO, bevel=.0075, seg=4)] + [plate([(-.060, -.016), (.012, -.018), (.020, .000), (.012, .014), (-.060, .016), (-.076, .000)], .0360, "rubber", x=s_ * .0790, bevel=.0110, seg=4) for s_ in (1, -1)]
+    for s_ in (1, -1): b += [cyl((s_ * .0480, .010, .014), (s_ * .0480, .010, .020), .0230, DK, seg=32, bevel=.002), cyl((s_ * .0480, .010, .018), (s_ * .0480, .010, .042), .0032, BR, seg=12), cyl((s_ * .0480, .010, .040), (s_ * .0480, .010, .047), .0066, BR, seg=20, bevel=.0015), cyl((s_ * .0660, .050, .012), (s_ * .0660, .058, .030), .0030, BR, seg=10), cyl((s_ * .0480, .050, .012), (s_ * .0480, .058, .030), .0030, BR, seg=10)]
+    return b + [box((-.0260, -.050, .0145), (.0260, -.016, .0170), "lens", .001), box((-.0100, .006, .0145), (.0100, .014, .0175), "red", .001), cyl((0, .050, .010), (0, .068, .050), .0040, DK, seg=10), cyl((0, .064, .042), (0, .086, .100), .0066, DK, seg=16, bevel=.003), text("KMP", V((0, 0, 0)), .010, 1, "white")], [], dict(muzzle=(0, .05, 0), grip_r=(.079, -.02, 0), grip_l=(-.079, -.02, 0))
+ALL = dict(kal50=kal50, drone=drone, salamin=salamin, kontrol=kontrol, rpg=rpg, rocket=rocket, mortar=mortar, mortar_t=mortar_t, bala81=bala81, balisong=balisong, molotov=molotov, ar4=ar4, rk7=rk7, sm9=sm9, lr7=lr7, p12=p12, frag=frag, vk12=vk12, mg5=mg5, dm14=dm14, au5=au5, smoke=smoke); SCAN = dict(k30=k30, s38=s38); SKINS = dict(ar4=L(136, 118, 88), lr7=L(92, 94, 70), p12=L(52, 52, 51), dm14=L(104, 96, 76), au5=L(84, 90, 66))
 def define(name, gun):
     n = Nodes(mat(name)); bev = n("Bevel", samples=6); bev.inputs["Radius"].default_value = .0011; e = n("Bevel", samples=6); e.inputs["Radius"].default_value = .0016; dt = n("VectorMath", operation="DOT_PRODUCT"); n.t.links.new(e.outputs[0], dt.inputs[0]); n.t.links.new(n.g.outputs["Normal"], dt.inputs[1]); edge = n.ramp(dt.outputs["Value"], .995, .90)
     cav = n.ramp(n.ao(.012), .3, .95); big, mid, fine = n.noise(18, 5), n.noise(75, 5, .65), n.noise(1400, 2); scr = n("TexNoise"); mp = n("Mapping"); mp.inputs["Scale"].default_value = (900, 28, 900); n.t.links.new(n.pos, mp.inputs[0]); n.t.links.new(mp.outputs[0], scr.inputs["Vector"]); scr.inputs["Scale"].default_value = 1; sc = n.math("MULTIPLY", n.ramp(scr.outputs[0], .72, .80), n.ramp(n.noise(22, 3), .5, .62)); wear = n.math("MULTIPLY", edge, n.ramp(mid, .36, .60)); dust = L(120, 104, 80)
@@ -302,6 +356,7 @@ def define(name, gun):
     if name == "bote": return fin(n.mix(n.math("MULTIPLY", n.ramp(big, .3, .7), .6), (.060, .022, .006), (.130, .050, .012)), n.ramp(mid, .3, .7, .10, .22), 0., d=.12)
     if name == "tela": return fin(n.mix(n.ramp(mid, .35, .7), L(188, 178, 158), L(120, 92, 62)), .92, 0., n.math("ADD", fine, n.math("MULTIPLY", mid, .5)), .0005)
     if name == "white": return fin(L(196, 194, 186), .6, 0.)
+    if name == "lens": return L(20, 26, 40), .08, .2, None, 0, None
     if name == "red": return L(200, 40, 24), .5, 0., None, 0, None
     raise SystemExit(name)
 def bake(obs, gun, res):

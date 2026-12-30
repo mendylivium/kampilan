@@ -95,6 +95,12 @@ pub fn fly(
                     best = Some((t, Tama::Steel));
                 }
             }
+            for d in s.drones.values().filter(|d| squad(d.by) != squad(l.by)) {
+                let k = (d.now.pos - from).dot(dir).clamp(0.0, limit(&best));
+                if (from + dir * k).distance(d.now.pos) < DRONE_HIT {
+                    best = Some((k, Tama::Steel));
+                }
+            }
             for c in s.crates.values().filter(|c| c.landed(s.now())) {
                 if let Some(t) = c.ray(from, dir, limit(&best)) {
                     best = Some((t, Tama::Wall(-dir, Surface::Wood)));

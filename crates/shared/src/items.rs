@@ -37,6 +37,7 @@ pub enum Item {
     Frag,
     Smoke,
     Molotov,
+    Drone,
 }
 impl Item {
     pub fn name(self) -> String {
@@ -50,6 +51,7 @@ impl Item {
             Item::Frag => "Granada".into(),
             Item::Smoke => "Smoke".into(),
             Item::Molotov => "Molotov".into(),
+            Item::Drone => "FPV Drone".into(),
         }
     }
 }

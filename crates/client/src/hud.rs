@@ -77,7 +77,7 @@ fn loud(w: WeaponId) -> f32 {
     match w {
         WeaponId::P12 | WeaponId::S38 => 170.0,
         WeaponId::Sm9 => 190.0,
-        WeaponId::Lr7 | WeaponId::K30 | WeaponId::Dm14 | WeaponId::Rpg | WeaponId::Mortar => 480.0,
+        WeaponId::Lr7 | WeaponId::K30 | WeaponId::Dm14 | WeaponId::Rpg | WeaponId::Mortar | WeaponId::Kal50 => 480.0,
         _ => 330.0,
     }
 }
@@ -648,7 +648,8 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                 }
                 None => me.map_or("-".into(), |m| match m.weapon() { WeaponId::Frag => m.frags.to_string(), WeaponId::Smoke => m.smokes.to_string(), _ => "-".into() }),
             },
-            T::Reserve => me.and_then(|m| m.rounds()).map_or(String::new(), |r| r.1.to_string()),
+            T::Reserve => me.and_then(|m| m.rounds()).map_or(String::new(), |r| if r.1 == u16::MAX { "SINTURON".into() } else { r.1.to_string() }),
+            T::Weapon if me.is_some_and(|m| m.mount.is_some()) => "Kal .50".into(),
             T::Weapon => me.and_then(|m| m.weapon().stats().ammo).map_or(String::new(), |a| a.name().into()),
             T::Slot(k) => {
                 color = Some(if me.is_some_and(|m| m.slot == *k) { PAPER } else { DIM });
@@ -664,7 +665,12 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                 color = Some(LEVEL[m.helmet.0 as usize]);
                 gear(m.helmet, "Helmet", &HELMET)
             }),
-            T::Heals => me.map_or(String::new(), |m| if m.heals == [0, 0] { String::new() } else { format!("[6] Bandage {}   [7] First Aid {}", m.heals[0], m.heals[1]) }),
+            T::Heals => me.map_or(String::new(), |m| {
+                let mut l = vec![];
+                if m.heals != [0, 0] { l.push(format!("[6] Bandage {}   [7] First Aid {}", m.heals[0], m.heals[1])) }
+                if m.drones > 0 { l.push(format!("[K] FPV Drone {}", m.drones)) }
+                l.join("   ")
+            }),
             T::Zone => match s.phase {
                 Phase::Lobby => {
                     let when = if s.left == WAIT_HOST { if s.room.as_ref().is_some_and(|r| r.host) { "P  Simulan ang laban".into() } else { "Hinihintay ang host".to_string() } } else { format!("Aalis ang eroplano sa {}", clock(s.left as f32)) };
@@ -731,6 +737,7 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                         Item::Vest(v) => format!("Bawas-tama {:.0}%", VEST[v as usize].0 * 100.0),
                         Item::Helmet(v) => format!("Bawas-tama sa ulo {:.0}%", HELMET[v as usize].0 * 100.0),
                         Item::Medkit => "Punong buhay sa 6 segundo".into(),
+                        Item::Drone => "K para isuot ang goggles at paliparin".into(),
                         Item::Bandage => format!("x{}   +15 HP bawat isa", l.n),
                         _ => format!("x{}", l.n),
                     }
@@ -770,6 +777,8 @@ let base = format!("{:.0} km/h      Kondisyon {hp}%", c.map_or(0.0, |c| c.now.sp
                         // mga pindutan: sa unang ilang segundo lang
                         if h.ride > 10.0 {
                             base
+                        } else if m.mount.is_some() {
+                            format!("{base}      Click  Machine gun      Kanan  Tutok      R  Palit sinturon      E  Upuan      F  Baba")
                         } else if m.car.is_none() {
                             format!("{base}      E  Lipat upuan      F  Baba")
                         } else if c.is_some_and(|c| c.now.kind.armor()) {
@@ -1053,6 +1062,12 @@ pub fn maps(
     }
 }
 
+impl HudState {
+    /// Gaano kasakit ngayon (0-1).
+    pub fn pain(&self) -> f32 {
+        self.pain
+    }
+}
 /// Nakaayos ang UI para sa 1280x720; paliitin kapag mas maliit ang window.
 pub fn fit(win: Query<&Window>, mut scale: ResMut<UiScale>) {
     let Ok(w) = win.single() else { return };

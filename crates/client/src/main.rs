@@ -4,6 +4,7 @@ mod assets;
 mod bc;
 mod cars;
 mod demo;
+mod fpv;
 mod fx;
 mod gait;
 mod ganda;
@@ -72,7 +73,7 @@ fn main() {
     }
     let demo = opt("--demo");
     let photo = opt("--photo");
-    let still = photo.is_some() || demo.is_some() || opt("--demo-ride").is_some() || (opt("--demo-armas").or(opt("--demo-tanke")).or(opt("--demo-wasak"))).is_some() || opt("--demo-menu").is_some();
+    let still = photo.is_some() || demo.is_some() || opt("--demo-ride").is_some() || (opt("--demo-armas").or(opt("--demo-tanke")).or(opt("--demo-wasak")).or(opt("--demo-drone"))).is_some() || opt("--demo-menu").is_some();
     let mut settings = if still { settings::Settings { quality: match opt("--quality").as_deref() { Some("low") => settings::Quality::Low, Some("high") => settings::Quality::High, Some("ultra") => settings::Quality::Ultra, _ => settings::Quality::Medium }, detected: true, render: knob("RENDER", 1.0), ..default() } } else { settings::Settings::load() };
 
     if still {
@@ -101,7 +102,7 @@ fn main() {
         ..default()
     }))
     .init_state::<Screen>()
-    .add_plugins((isla::IslaPlugin, panahon::PanahonPlugin, ganda::GandaPlugin))
+    .add_plugins((isla::IslaPlugin, panahon::PanahonPlugin, ganda::GandaPlugin, fpv::FpvPlugin))
     .insert_resource(ClearColor(Color::srgb(0.10, 0.11, 0.12)))
     .insert_resource(settings)
     .init_resource::<Typing>()
@@ -133,7 +134,7 @@ fn main() {
             (view::controls, session::predict).chain(),
             (cars::sync, cars::index, cars::animate, yupi::damage, yupi::debris, yupi::show, cars::sounds, voice::update).chain(),
             (lambot::listen, soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::own, soldiers::dummies, soldiers::blobs, soldiers::loot).chain(),
-            (view::camera, view::index_nodes, view::viewmodel, view::own_effects, view::own_steps, soldiers::events, lipad::fly, lipad::aim, lipad::tubes, krate::sync, fx::alon, fx::pelikula, fx::frags, fx::fires, fx::wicks).chain(),
+            ((fpv::look, view::camera, fpv::drones).chain(), view::index_nodes, view::viewmodel, view::own_effects, view::own_steps, soldiers::events, lipad::fly, lipad::aim, lipad::tubes, krate::sync, fx::alon, fx::pelikula, fx::frags, fx::fires, fx::wicks).chain(),
             (sira::update, sira::galaw, sira::sigaan).chain(),
             (hud::events, hud::whizzes, hud::expire, hud::texts, hud::marks, hud::mils, hud::maps, hud::tags, hud::kanyon, hud::board, hud_visible).chain(),
             menu::draw,
@@ -143,7 +144,7 @@ fn main() {
     )
     .add_systems(Update, (assets::mipmaps, assets::dress, assets::sun_quality, view::loops, view::detect, view::quality, view::cursor, fx::update, fx::volume, settings::autosave, hud::fit, view::resolution, view::adapt))
     .add_systems(Last, view::pace);
-    if photo.is_some() || demo.is_some() || (opt("--demo-ride").is_some() || (opt("--demo-armas").or(opt("--demo-tanke")).or(opt("--demo-wasak"))).is_some()) {
+    if photo.is_some() || demo.is_some() || (opt("--demo-ride").is_some() || (opt("--demo-armas").or(opt("--demo-tanke")).or(opt("--demo-wasak")).or(opt("--demo-drone"))).is_some()) {
         // mabagal ang bawat frame sa test machine; maliliit na hakbang para natural ang usok
         app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(60));
     }
@@ -151,9 +152,10 @@ fn main() {
         app.add_systems(Update, ((cars::parade, cars::tikas), krate::samples));
         app.insert_resource(demo::Photo::new(dir, opt("--only"))).add_systems(PostUpdate, demo::photo.before(TransformSystems::Propagate));
     }
-    if let Some(dir) = opt("--demo-ride").or(opt("--demo-armas")).or(opt("--demo-tanke")).or(opt("--demo-wasak")) {
+    if let Some(dir) = opt("--demo-ride").or(opt("--demo-armas")).or(opt("--demo-tanke")).or(opt("--demo-wasak")).or(opt("--demo-drone")) {
         let mut t = demo::Trip::default();
         t.armas = opt("--demo-armas").is_some();
+        t.lipad = opt("--demo-drone").is_some();
         t.wasak = opt("--demo-wasak").is_some();
         t.tanke = opt("--demo-tanke").is_some();
         t.third = args.iter().any(|a| a == "--third");
@@ -221,8 +223,8 @@ fn menu_open(t: Res<Typing>, s: Res<State<Screen>>) -> bool {
     t.paused || *s.get() == Screen::Menu
 }
 
-fn hud_visible(s: Res<State<Screen>>, session: Option<Res<session::Session>>, mut q: Query<&mut Visibility, With<hud::HudRoot>>, demo: Option<Res<demo::Demo>>) {
-    let show = *s.get() == Screen::Playing && session.is_some() && demo.is_none_or(|d| d.camera.is_none());
+fn hud_visible(fpv: Res<fpv::Goggles>, s: Res<State<Screen>>, session: Option<Res<session::Session>>, mut q: Query<&mut Visibility, With<hud::HudRoot>>, demo: Option<Res<demo::Demo>>) {
+    let show = *s.get() == Screen::Playing && session.is_some() && demo.is_none_or(|d| d.camera.is_none()) && !fpv.on();
     for mut v in &mut q {
         v.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
     }

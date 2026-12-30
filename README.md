@@ -13,6 +13,8 @@
 
 | | |
 |---|---|
+| ![The view through the goggles of an FPV drone, closing in on a tank](docs/screenshots/fpv.jpg) | ![A drone pilot with goggles and a controller](docs/screenshots/piloto.jpg) |
+| ![The gunner on top of the tank](docs/screenshots/gunner.jpg) | ![The FPV drone with its warhead](docs/screenshots/drone.jpg) |
 | ![Aiming the RPG in third person](docs/screenshots/rpg.jpg) | ![An explosion next to supply crates](docs/screenshots/putok.jpg) |
 | ![A supply crate coming down on a parachute](docs/screenshots/crate.jpg) | ![Setting up a mortar](docs/screenshots/mortar.jpg) |
 | ![Third person view, with sparks from a jeepney's side](docs/screenshots/third.jpg) | ![Faces and clothes in golden hour light](docs/screenshots/mukha.jpg) |
@@ -45,7 +47,8 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Down and revive**: in a squad, running out of health knocks you down instead of killing you. A teammate can bring you back
 - **Stores and fast food**: Madali, Betamart, Puregreen, MangRonalds and Beelijins, 16 branches in seven places. All can be entered, with stocked shelves, kitchens, storerooms and loot. The names and signs are made up for the game
 - **A backhoe and a bulldozer** you can drive, parked at the road works in San Pedro
-- **A tank**, found only at the military camp or dropped by plane
+- **FPV drones**: put on the goggles, fly the drone through its own camera with static and all, and blow it up on a target. If the pilot dies, the drone loses its motors and falls, still carrying its speed
+- **A tank** for four, with a gunner on top. It is found only at the military camp or dropped by plane
 - **Jeepneys, tricycles, motorcycles, a scooter and a four-wheel e-bike** you can drive or ride with your squad. There are two jeepney designs and ten liveries, each with its own name. Two people can hang on the back of a jeepney and still shoot
 - **Weather** that changes from match to match: golden hour, foggy, overcast or rain with thunder
 - **See where the shooting is**: gunfire near you shows as red marks on the map and the compass, before you get hit
@@ -108,6 +111,27 @@ Sights are set for 100 m (50 m for the SM-9, 25 m for the pistols). At 300 m, an
 
 **Mortar**: stand in the open with no roof above you, then hold right click to set it up. A map opens: move the mouse to turn and to set the distance, then fire. The shell takes several seconds to land.
 
+### FPV drone
+
+![The feed breaking up as the signal weakens](docs/screenshots/fpv-hina.jpg)
+
+You find drones as loot, most often in supply crates, and can carry two. Press K to kneel down and put on the goggles. After a moment you see what the drone sees.
+
+| Key | Action |
+|---|---|
+| Mouse | look and steer |
+| W S A D | forward, back, left, right. The drone flies where you look |
+| Space / Ctrl | up / down |
+| Shift | boost |
+| Mouse 1 | blow it up |
+| F or K | let go of the drone and take off the goggles |
+
+- It also explodes when it hits something hard, and next to an enemy or their vehicle. The blast does up to 155 damage within 6.4 m.
+- It flies at about 110 km/h, or 160 km/h with boost. The battery lasts 80 seconds.
+- The signal fades with distance and is gone at about 430 m. Buildings and hills between you and the drone cut it in half. The weaker the signal, the more static you see.
+- Your body stays where you left it and can be shot. The feed warns you when that happens. If you die, get knocked down, or lose the signal or battery, the motors stop. The drone keeps its speed as it falls, and explodes if it lands hard.
+- You can shoot a drone down. Listen for the motors.
+
 ### Down and revive
 
 In a squad, a player who runs out of health goes down. They can crawl but not shoot, and bleed out in 60 seconds. Each time they go down again, that time gets shorter: 40, 25, then 12 seconds.
@@ -129,7 +153,7 @@ Sometimes the plane drops a tank instead, at most one per match.
 | Rider 150 | 2 | about 108 km/h | yes | the fastest, but a hard crash throws the riders off; eight colors |
 | Touch 150 | 2 | about 99 km/h | yes | scooter that gets up to speed quickly; five colors |
 | TROPA EV | 4 | about 48 km/h | yes | four-wheel e-bike, almost silent |
-| Tanke Kalabaw | 1 + 3 on the back | about 45 km/h | – | cannon with a 4-second reload |
+| Tanke Kalabaw | driver, gunner and 2 on the back | about 45 km/h | – | cannon with a 4-second reload; .50 caliber machine gun on top |
 | Backhoe | 1 | about 23 km/h | Mouse 2 | swings its bucket |
 | Bulldozer | 1 + 2 on the sides | about 29 km/h | Mouse 2 | blade that pushes and crushes vehicles |
 
@@ -139,7 +163,9 @@ Vehicles can drive through trees, huts, wooden fences, crates and barrels. Each 
 
 Motorcycles lean into turns, and the faster you go, the wider they turn.
 
-**The tank** has one driver, who also fires. WASD drives, the mouse turns the turret, and Mouse 1 fires. The turret is heavy: it takes about 7 seconds to turn halfway around, so face the tank toward trouble. The circle on the screen shows where the shell will land; it is red while reloading. Firing rocks the whole tank. The driver is safe from bullets, but the squad mates riding on the back are not. Bullets do nothing to the tank. It takes about three direct RPG hits to destroy it; mortars, molotovs and grenades also hurt it.
+**The tank** has one driver, who also fires the cannon. WASD drives, the mouse turns the turret, and Mouse 1 fires. The turret is heavy: it takes about 7 seconds to turn halfway around, so face the tank toward trouble. The circle on the screen shows where the shell will land; it is red while reloading. Firing rocks the whole tank. The driver is safe from bullets, but the squad mates riding on the back are not. Bullets do nothing to the tank. It takes about three direct RPG hits to destroy it; mortars, molotovs and grenades also hurt it.
+
+**The gunner** stands in the hatch on top of the tank and fires the KAL .50 in any direction. It turns with the turret, never runs out of ammo, and needs 5 seconds for a new belt after 100 rounds. Mouse 1 fires, Mouse 2 aims and R changes the belt. Only the lower body is covered by the tank, so the gunner can be shot. The other two seats are for passengers, who use their own guns. Press E to change seats.
 
 **Huts** and sari-sari stores burn for about 17 seconds before they fall down, and anyone inside gets hurt. Loot inside drops to the ground. A rocket, mortar or tank shell flattens one right away. Everyone in the match sees the same damage, and everything is whole again in the next match.
 
@@ -168,6 +194,7 @@ The in-game text is in Taglish (Tagalog and English).
 | M | map | T | chat |
 | Tab | player list | Esc | menu |
 | B | first person or third person | P | start the match now (the room's host) |
+| K | put on the FPV drone's goggles, or take them off | | |
 
 Driving: WASD to steer, Space to brake, Mouse 1 for the horn (the cannon in the tank, the bucket in the backhoe, the blade in the bulldozer), Mouse 2 to rev the jeepney.
 
@@ -338,7 +365,7 @@ cargo run --release -p client -- --nettest-ride    # a driver and a passenger in
 
 ## Not done yet
 
-- Bots do not drive
+- Bots do not drive, and do not use or shoot at drones
 - macOS and Android
 - FPS measurements on different GPUs. The effects have only been checked with a software renderer
 - Voice chat tested with a real microphone

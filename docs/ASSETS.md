@@ -43,6 +43,7 @@ A 4096 bake needs about 5 GB of free memory. Run one bake at a time.
 
 ```sh
 python3 tools/blender/guns.py            # or only some: guns.py ar4 rk7
+# also: guns.py kal50 drone salamin kontrol (tank machine gun, FPV drone, goggles, controller)
 python3 tools/blender/lowguns.py         # light versions for other players and loot
 python3 tools/blender/gamit.py           # plane, parachute, vests, helmets, pickups, supply crates
 python3 tools/audio/bala.py              # bullets passing by, rocket, mortar, crates
@@ -60,6 +61,7 @@ python3 tools/isla/tatak.py              # signs, menus, posters and shelves of 
 python3 tools/audio/gawaan.py            # reversing beep and bucket slam
 python3 tools/isla/korte.py              # emblem in the middle of the basketball court
 python3 tools/audio/sasakyan.py          # tricycle engine and horns
+python3 tools/audio/drone.py             # drone motors, static, goggles and the tank's machine gun
 python3 tools/audio/panahon.py           # rain, thunder, fire, breaking bottle, balisong, motorcycle
 python3 tools/audio/muffler.py           # jeepney engine and brake alarm, from recordings
 ```

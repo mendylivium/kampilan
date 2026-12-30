@@ -151,6 +151,8 @@ struct Parked {
     burn: Option<u32>,
     /// Tick ng huling bangga; isang bangga lang ang bilang bawat kalahating segundo.
     crash: u32,
+    /// Natitirang bala sa sinturon ng machine gun sa bubong.
+    belt: u16,
 }
 
 /// Bala o rocket sa hangin.
@@ -191,6 +193,9 @@ struct Game {
     /// Mga puno at kubong nasira na (at direksyon), at mga kubong nagliliyab (mula anong tick, at kanino).
     sira: Vec<(u16, f32)>,
     liyab: Vec<(u16, u32, u8)>,
+    /// Mga drone na wala nang piloto at bumabagsak: may-ari, squad, at ang drone.
+    hulog: Vec<(u8, u8, Drone)>,
+    next_drone: u8,
     sky: Sky,
     smokes: Vec<(Vec3, u32)>,
     shells: Vec<Lipad>,
@@ -287,7 +292,7 @@ impl Game {
         let cfg_sky = pick_sky(cfg.sky);
         let idle = Zone { from: (Vec2::ZERO, 1400.0), to: (Vec2::ZERO, 1400.0), start: 0, end: 1, stage: 0, dps: 0.0 };
         Game {
-            left: cfg.lobby, go: false, cfg, world, nav, players: std::array::from_fn(|_| None), frags: vec![], fires: vec![], sira: vec![], liyab: vec![], sky: cfg_sky, smokes: vec![], shells: vec![], crates: vec![], supply: u32::MAX, cargo: None, next_frag: 0, loot: vec![], cars: vec![], tick: 0, phase: Phase::Lobby, zone: idle, plane: None, out: vec![], results: vec![],
+            left: cfg.lobby, go: false, cfg, world, nav, players: std::array::from_fn(|_| None), frags: vec![], fires: vec![], sira: vec![], liyab: vec![], hulog: vec![], next_drone: 0, sky: cfg_sky, smokes: vec![], shells: vec![], crates: vec![], supply: u32::MAX, cargo: None, next_frag: 0, loot: vec![], cars: vec![], tick: 0, phase: Phase::Lobby, zone: idle, plane: None, out: vec![], results: vec![],
         }
     }
 
@@ -370,6 +375,7 @@ impl Game {
 
     fn remove(&mut self, id: usize) {
         self.shells.retain(|l| l.by as usize != id);
+        self.hulog.retain(|h| h.0 as usize != id);
         self.alight(id, true);
         if self.players[id].as_ref().is_some_and(|p| p.alive) && matches!(self.phase, Phase::Drop | Phase::Playing) {
             self.spill(id);
@@ -501,6 +507,8 @@ impl Game {
             }
             ClientMsg::Room(_) => {}
             ClientMsg::Open(k) => self.open(id, k as usize),
+            ClientMsg::Fly(true) => self.lipad(id),
+            ClientMsg::Fly(false) => self.bitaw(id),
             ClientMsg::Board(car) => self.board(id, car as usize),
             ClientMsg::Auto(on) => p.auto = on,
             ClientMsg::Shift(seat) => self.shift(id, seat),
@@ -619,7 +627,7 @@ impl Game {
         self.cars.clear();
         for (kind, at, yaw) in self.world.cars.clone() {
             if self.cars.len() < 90 && (kind.uod() || rng.random_bool(0.8)) {
-                self.cars.push(Parked { car: Car::park(kind, at.x, at.z, yaw, &self.world), paint: rng.random_range(0..kind.stats().paints), hp: kind.stats().hp, seats: [None; SEATS], awake: 0, by: None, burn: None, crash: 0 });
+                self.cars.push(Parked { car: Car::park(kind, at.x, at.z, yaw, &self.world), paint: rng.random_range(0..kind.stats().paints), hp: kind.stats().hp, seats: [None; SEATS], awake: 0, by: None, burn: None, crash: 0, belt: WeaponId::Kal50.stats().mag });
             }
         }
     }
@@ -661,8 +669,10 @@ impl Game {
     }
     fn sit(&mut self, id: usize, car: usize, seat: u8) {
         let c = self.cars[car].car;
-        let p = self.players[id].as_mut().unwrap();
-        let s = &mut p.sim;
+        self.bitaw(id);
+        let s = &mut self.players[id].as_mut().unwrap().sim;
+        s.mount = c.gunner(seat).then_some(self.cars[car].belt);
+        s.cooldown = 0.5;
         (s.mode, s.seat, s.car, s.vault, s.aim, s.reload, s.heal, s.sprint) = (Mode::Ride, Some(Seat { car: car as u8, seat }), (seat == 0).then_some(c), None, 0.0, 0.0, 0.0, 0.0);
         s.pos = c.seat(seat);
         s.vel = Vec3::ZERO;
@@ -672,6 +682,7 @@ impl Game {
         let Some(p) = self.players[id].as_mut() else { return };
         let Some(Seat { car, seat }) = p.sim.seat.take() else { return };
         let c = &mut self.cars[car as usize];
+        c.belt = p.sim.mount.unwrap_or(c.belt);
         if let Some(mine) = p.sim.car.take() {
             c.car = mine;
         }
@@ -684,6 +695,7 @@ impl Game {
             return;
         }
         c.seats[seat as usize] = None;
+        p.sim.mount = None;
         c.car.brake = false;
         c.awake = self.tick;
         p.sim.mode = Mode::Walk;
@@ -700,6 +712,7 @@ impl Game {
         if seat as usize >= c.car.kind.stats().seats.len() || c.seats[seat as usize].is_some() {
             return;
         }
+        c.belt = self.players[id].as_ref().and_then(|p| p.sim.mount).unwrap_or(c.belt);
         if let Some(mine) = self.players[id].as_mut().unwrap().sim.car.take() {
             c.car = mine;
         }
@@ -709,7 +722,7 @@ impl Game {
     }
     fn add_car(&mut self, car: Car, paint: u8) {
         let hp = car.kind.stats().hp;
-        self.cars.push(Parked { car, paint, hp, seats: [None; SEATS], awake: self.tick, by: None, burn: None, crash: 0 });
+        self.cars.push(Parked { car, paint, hp, seats: [None; SEATS], awake: self.tick, by: None, burn: None, crash: 0, belt: WeaponId::Kal50.stats().mag });
     }
     /// Nasa loob ng nakabaluting sasakyan: hindi abot ng bala, sabog o apoy.
     fn sealed(&self, id: usize) -> bool {
@@ -895,7 +908,8 @@ impl Game {
                     60..=70 => (Item::Medkit, 1),
                     71..=80 => (Item::Frag, 1),
                     81..=86 => (Item::Smoke, 1),
-                    87..=92 => (Item::Molotov, rng.random_range(1..=2)),
+                    87..=91 => (Item::Molotov, rng.random_range(1..=2)),
+                    92 => (Item::Drone, 1),
                     93..=95 => (Item::Gun(WeaponId::Balisong), 0),
                     _ => { let a = Ammo::ALL[rng.random_range(0..4)]; (Item::Ammo(a), a.pack() * 2) }
                 };
@@ -983,12 +997,14 @@ impl Game {
             }
             gun(&mut out, [Lr7, Lr7, Mg5, Dm14][rng.random_range(0..4)], 2);
             out.extend([(Item::Vest(3), VEST[3].1), (Item::Helmet(3), HELMET[3].1), (Item::Medkit, 2), (Item::Bandage, 5), (Item::Frag, 2), (Item::Molotov, 2)]);
+            if rng.random_bool(0.6) { out.push((Item::Drone, 1)); }
         } else {
             let w = match rng.random_range(0..100) { 0..=19 => Ar4, 20..=37 => Au5, 38..=55 => Rk7, 56..=68 => Dm14, 69..=79 => Mg5, 80..=89 => K30, 90..=95 => Rpg, _ => Mortar };
             gun(&mut out, w, 2);
             let l = if rng.random_bool(0.3) { 3 } else { 2 };
             out.push(if rng.random_bool(0.5) { (Item::Vest(l), VEST[l as usize].1) } else { (Item::Helmet(l), HELMET[l as usize].1) });
             out.push(if rng.random_bool(0.4) { (Item::Medkit, 1) } else { (Item::Bandage, 4) });
+            if rng.random_bool(0.22) { out.push((Item::Drone, 1)); }
             out.push([(Item::Frag, 1), (Item::Smoke, 1), (Item::Molotov, 1), (Item::Ammo(Ammo::A762), 60)][rng.random_range(0..4)]);
         }
         // nakahanay sa paligid ng crate
@@ -1061,6 +1077,7 @@ impl Game {
         self.smokes.clear();
         self.fires.clear();
         self.liyab.clear();
+        self.hulog.clear();
         self.sira.clear();
         self.world.buo();
         self.out.push((To::All, true, ServerMsg::MgaSira(vec![])));
@@ -1081,7 +1098,7 @@ impl Game {
                     let main = match std::env::var("KMP_GAMIT").as_deref() { Ok("hukay") => Ride::Hukay, Ok("dozer") => Ride::Dozer, _ => Ride::Tank };
                     for (k, z, yaw) in [(main, 232.0, 0.0), (Ride::Jeep, 206.0, 1.1), (Ride::Motor, 210.5, 0.4)] {
                         let car = Car::park(k, if k == Ride::Motor { 85.0 } else { 82.0 }, z, yaw, &self.world);
-                        self.cars.push(Parked { car, paint: 1, hp: k.stats().hp * if k == main { 1.0 } else { 0.5 }, seats: [None; SEATS], awake: 7, by: None, burn: None, crash: 0 });
+                        self.cars.push(Parked { car, paint: 1, hp: k.stats().hp * if k == main { 1.0 } else { 0.5 }, seats: [None; SEATS], awake: 7, by: None, burn: None, crash: 0, belt: WeaponId::Kal50.stats().mag });
                     }
                 }
                 let n = id as f32;
@@ -1233,7 +1250,7 @@ impl Game {
         if live && gift != 255 {
             GIFT.store(255, Ordering::Relaxed);
             for p in self.players.iter_mut().flatten().filter(|p| p.client.is_some() && p.alive) {
-                let w = WeaponId::ALL[gift as usize];
+                let Some(w) = WeaponId::ALL.get(gift as usize).copied() else { p.sim.drones = MAX_DRONE; continue };
                 (p.sim.slots[0], p.sim.slot, p.sim.cooldown) = (None, 0, 0.0);
                 p.sim.take(Item::Gun(w), w.stats().mag);
                 if let Some(a) = w.stats().ammo { p.sim.take(Item::Ammo(a), a.max()); }
@@ -1296,7 +1313,8 @@ impl Game {
                 let view = if p.bot.is_some() || !i.view_tick.is_finite() { now } else { i.view_tick.clamp(now - MAX_REWIND, now) };
                 events.extend(ev.into_iter().map(|e| (id, view, e)));
             }
-            p.view = if p.alive { p.sim.pos } else { p.view };
+            // piloto: ang nakikita ng drone ang ipinapadala
+            p.view = if p.alive { p.sim.drone.filter(|d| d.t > SUOT).map_or(p.sim.pos, |d| d.pos) } else { p.view };
         }
         for (id, l) in picks {
             self.pick(id, l);
@@ -1326,6 +1344,12 @@ impl Game {
                 }
                 SimEvent::Crash(v) => self.crashed(id, v),
                 SimEvent::Dig(at) => self.dig(id, at),
+                SimEvent::Sabog(at) => {
+                    if self.players[id].as_mut().is_some_and(|p| p.sim.drone.take().is_some()) {
+                        self.explode(id, at, WeaponId::Drone);
+                    }
+                }
+                SimEvent::Bitaw => self.bitaw(id),
                 SimEvent::Sira(k) => {
                     let c = self.players[id].as_ref().and_then(|p| p.sim.car);
                     self.wasakin(k, c.map_or(0.0, |c| c.yaw + if c.speed < 0.0 { std::f32::consts::PI } else { 0.0 }), false);
@@ -1352,6 +1376,7 @@ impl Game {
         }
         self.step_cars();
         self.step_shells();
+        self.step_hulog();
         self.auto_loot();
         let mut booms = vec![];
         for (_, owner, kind, f) in &mut self.frags {
@@ -1535,6 +1560,20 @@ impl Game {
             // kasalukuyang tick - 1 ang pinakabagong nasa history habang tumatakbo ang step
             let view = (self.tick as f32 - l.lag).min(self.tick as f32 - 1.0).max(0.0);
             let hit = self.strike(id, l.squad, view, w, from, dir, len, l.mine);
+            // drone sa daan ng bala
+            let near = hit.as_ref().map_or(len, |h| h.0);
+            if let Some((t, k)) = self.shoot_drone(l.squad, from, dir, near, l.lag) {
+                if w.stats().blast.is_some() {
+                    self.explode(id, from + dir * t, w);
+                }
+                match k {
+                    // may piloto: patay ang motor, at dala pa ang bilis
+                    Ok(p) => self.bitaw(p),
+                    Err(k) => { let (by, _, d) = self.hulog.remove(k); self.explode(by as usize, d.pos, WeaponId::Drone); }
+                }
+                self.out.push((To::One(l.by), true, ServerMsg::Hit { part: Part::Body, killed: true, damage: 0 }));
+                continue;
+            }
             let Some((t, what)) = hit else {
                 if !l.b.spent() {
                     left.push(l);
@@ -1590,6 +1629,72 @@ impl Game {
                 }
             }
         }
+    }
+
+    /// Unang drone ng kalaban na tatamaan sa daang ito: Ok = ang piloto, Err = puwesto sa mga bumabagsak.
+    fn shoot_drone(&self, squad: u8, from: Vec3, dir: Vec3, len: f32, lag: f32) -> Option<(f32, Result<usize, usize>)> {
+        // kung nasaan ito noong nakita ng bumaril
+        let past = |d: &Drone| Drone { pos: d.pos - d.vel * lag * DT, ..*d };
+        let live = self.players.iter().enumerate().filter_map(|(i, p)| p.as_ref().filter(|p| p.squad != squad).and_then(|p| p.sim.drone.as_ref()).map(|d| (Ok(i), past(d))));
+        let down = self.hulog.iter().enumerate().filter(|(_, h)| h.1 != squad).map(|(i, h)| (Err(i), past(&h.2)));
+        live.chain(down).filter_map(|(k, d)| Some((d.ray(from, dir, len)?, k))).min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+    /// Isuot ang goggles at ilabas ang drone.
+    fn lipad(&mut self, id: usize) {
+        let live = matches!(self.phase, Phase::Playing | Phase::Drop);
+        let Some(p) = self.players[id].as_mut().filter(|p| p.alive && live) else { return };
+        let s = &p.sim;
+        if s.drones == 0 || s.drone.is_some() || s.down || s.mode != Mode::Walk || !s.grounded || s.vault.is_some() || s.swimming() {
+            return;
+        }
+        self.next_drone = self.next_drone.wrapping_add(1);
+        if let Some(d) = Drone::ilabas(self.next_drone, s, &self.world) {
+            p.sim.drones -= 1;
+            p.sim.drone = Some(d);
+            (p.sim.reload, p.sim.heal, p.sim.aim, p.sim.wind, p.sim.sprint, p.sim.trigger) = (0.0, 0.0, 0.0, 0.0, 0.0, true);
+        }
+    }
+    /// Wala nang piloto ang drone: bumabagsak na ito nang dala ang bilis. Kung hindi pa nakakalipad, ibabalik sa bag.
+    fn bitaw(&mut self, id: usize) {
+        let Some(p) = self.players[id].as_mut() else { return };
+        let Some(d) = p.sim.drone.take() else { return };
+        if d.t < SUOT {
+            p.sim.drones += 1;
+        } else {
+            self.hulog.push((id as u8, p.squad, d));
+        }
+    }
+    /// Tumama ba ang drone sa kalaban o sa sasakyan? Dikit na lang ang kailangan sa tao.
+    fn dikit(&self, by: usize, squad: u8, d: &Drone) -> bool {
+        let v = d.vel.length();
+        if v < 3.0 {
+            return false;
+        }
+        let (from, dir) = (d.pos - d.vel * DT, d.vel / v);
+        self.players.iter().enumerate().any(|(i, p)| i != by && p.as_ref().is_some_and(|p| {
+            let (a, h) = (p.sim.pos, p.sim.height());
+            p.alive && p.squad != squad && !self.sealed(i) && d.pos.distance(d.pos.clamp(a, a + Vec3::Y * h).with_x(a.x).with_z(a.z)) < 0.80
+        })) || self.cars.iter().any(|c| c.car.pos.distance_squared(d.pos) < 60.0 && c.car.ray(from, dir, v * DT + 0.25).is_some())
+    }
+    fn step_hulog(&mut self) {
+        for id in 0..MAX_PLAYERS {
+            if let Some((sq, d)) = self.players[id].as_ref().and_then(|p| Some((p.squad, p.sim.drone?))) && d.t > SUOT && self.dikit(id, sq, &d) {
+                self.players[id].as_mut().unwrap().sim.drone = None;
+                self.explode(id, d.pos, WeaponId::Drone);
+            }
+        }
+        let mut left = vec![];
+        for (by, squad, mut d) in std::mem::take(&mut self.hulog) {
+            let hit = if self.dikit(by as usize, squad, &d) { Tama::Bangga(9.0) } else { d.fall(&self.world) };
+            match hit {
+                Tama::Wala if d.pos.y > -2.0 => left.push((by, squad, d)),
+                Tama::Bangga(_) => self.explode(by as usize, d.pos, WeaponId::Drone),
+                // mahina ang bagsak: buo pa, puwedeng pulutin
+                _ => { self.lay(d.pos, Item::Drone, 1); }
+            }
+        }
+        // may nadagdag ba habang sumasabog?
+        self.hulog.splice(0..0, left);
     }
 
     /// Bumagsak ang pala ng backhoe: tinatamaan ang tao at sasakyan sa ilalim nito.
@@ -1707,10 +1812,10 @@ impl Game {
             4 => {
                 let car = Car::park(Ride::Tank, at.x + look_dir(yaw, 0.0).x * 11.0, at.z + look_dir(yaw, 0.0).z * 11.0, yaw + 0.9, &self.world);
                 self.world.sira(k);
-                self.cars.push(Parked { car, paint: 0, hp: 50.0, seats: [None; SEATS], awake: self.tick, by: None, burn: None, crash: 0 });
+                self.cars.push(Parked { car, paint: 0, hp: 50.0, seats: [None; SEATS], awake: self.tick, by: None, burn: None, crash: 0, belt: WeaponId::Kal50.stats().mag });
             }
             _ => {
-                self.cars.push(Parked { car: Car::park(Ride::Jeep, at.x, at.z, yaw, &self.world), paint: 1, hp: Ride::Jeep.stats().hp, seats: [None; SEATS], awake: self.tick, by: None, burn: None, crash: 0 });
+                self.cars.push(Parked { car: Car::park(Ride::Jeep, at.x, at.z, yaw, &self.world), paint: 1, hp: Ride::Jeep.stats().hp, seats: [None; SEATS], awake: self.tick, by: None, burn: None, crash: 0, belt: WeaponId::Kal50.stats().mag });
             }
         }
     }
@@ -1800,7 +1905,7 @@ impl Game {
                 self.hurt_car(k, steel * k_ * (1.0 - d / radius), Some(owner as u8));
             }
         }
-        let size = match w { WeaponId::Rpg => 1.35, WeaponId::Mortar => 1.6, WeaponId::Kanyon => 1.45, _ => 1.0 };
+        let size = match w { WeaponId::Rpg | WeaponId::Drone => 1.35, WeaponId::Mortar => 1.6, WeaponId::Kanyon => 1.45, _ => 1.0 };
         self.out.push((To::Near(pos, 1100.0, 255), true, ServerMsg::Boom { pos, size }));
         self.sabugin(pos, size, owner as u8);
         if !matches!(self.phase, Phase::Playing | Phase::Drop) {
@@ -1884,6 +1989,7 @@ impl Game {
         v.watch = by.filter(|k| *k != to).map(|k| k as u8);
         let at = v.sim.pos;
         let kills = v.kills;
+        self.bitaw(to);
         self.alight(to, true);
         self.spill(to);
         if let Some(k) = by.filter(|k| *k != to)
@@ -1914,6 +2020,7 @@ impl Game {
 
     /// Pabagsakin nang hindi pa patay: gagapang hanggang buhayin o maubusan ng dugo.
     fn knock(&mut self, id: usize, by: Option<usize>, cause: Cause, head: bool) {
+        self.bitaw(id);
         self.alight(id, true);
         let v = self.players[id].as_mut().unwrap();
         v.sim.fall_down();
@@ -1996,7 +2103,7 @@ impl Game {
             Some((NetPlayer {
                 id: i as u8, pos: pack_pos(s.pos), yaw: pack_angle(s.yaw), pitch: pack_angle(s.pitch), crouch: if s.down { p.hp.ceil().clamp(0.0, 100.0) as u8 } else { pack_stance(s.crouch, s.prone) }, seat: s.seat, weapon: s.weapon(), gear: s.vest.0 | s.helmet.0 << 2,
                 flags: f(p.alive, F_ALIVE) | f(!s.grounded, F_AIR) | f(s.reload > 0.0, F_RELOAD) | f(s.aim > 0.5 || self.tick as f32 - p.fired < 50.0, F_AIM) | f(matches!(s.mode, Mode::Fall), F_FALL) | f(s.mode == Mode::Chute, F_CHUTE)
-                    | f(s.heal > 0.0, F_HEAL) | f(s.sprint > 0.6, F_SPRINT) | f(s.swimming(), F_SWIM) | f(s.vault.is_some(), F_VAULT) | f(s.down, F_DOWN) | f(p.helping.is_some(), F_HELP) | f(s.wind > 0.0, F_COOK),
+                    | f(s.heal > 0.0, F_HEAL) | f(s.sprint > 0.6, F_SPRINT) | f(s.swimming(), F_SWIM) | f(s.vault.is_some(), F_VAULT) | f(s.down, F_DOWN) | f(p.helping.is_some(), F_HELP) | f(s.wind > 0.0, F_COOK) | f(s.drone.is_some(), F_FPV),
             }, s.pos, p.squad))
         }).collect();
         let mut out = vec![];
@@ -2017,6 +2124,8 @@ impl Game {
                 // mga gumagalaw: palagi; mga nakaparada: paminsan-minsan
                 cars: self.cars.iter().enumerate().filter(|(k, c)| c.car.pos.distance(p.view) < SEE_R + 100.0 && (self.tick < c.awake + 90 || (self.tick / 2 + *k as u32) % 24 == 0))
                     .map(|(k, c)| NetCar::new(k as u8, c.paint, (c.hp / c.car.kind.stats().hp * 100.0).ceil() as u8, &c.car)).collect(),
+                drones: self.players.iter().enumerate().filter(|(j, _)| *j != i || !p.alive).filter_map(|(j, q)| Some((j as u8, q.as_ref()?.sim.drone?))).chain(self.hulog.iter().map(|h| (h.0, h.2)))
+                    .filter(|(_, d)| d.pos.distance(p.view) < 420.0).map(|(by, d)| NetDrone::new(by, &d)).collect(),
             }));
         }
         out
@@ -2407,6 +2516,117 @@ mod tests {
         assert!(!g.players[a].as_ref().unwrap().alive || g.players[a].as_ref().unwrap().sim.down);
     }
     #[test]
+    fn tank_seats_a_gunner_and_two_passengers() {
+        let (mut g, a, b) = two_people();
+        let at = Vec3::new(82.0, 0.0, 232.0);
+        g.add_car(Car::park(Ride::Tank, at.x, at.z, 0.0, &g.world), 0);
+        let k = g.cars.len() - 1;
+        assert_eq!(Ride::Tank.stats().seats.len(), 4);
+        for i in [a, b] {
+            let door = g.cars[k].car.exit(i as u8 % 2, &g.world).unwrap();
+            stand(&mut g, i, door);
+            g.board(i, k);
+        }
+        let seat = |g: &Game, i: usize| g.players[i].as_ref().unwrap().sim.seat.unwrap().seat;
+        assert_eq!((seat(&g, a), seat(&g, b)), (0, GUNNER));
+        assert_eq!(g.players[b].as_ref().unwrap().sim.weapon(), WeaponId::Kal50);
+        // sumasabay sa ikot ng turret ang kinatatayuan ng gunner
+        let spot = |g: &Game| g.cars[k].car.rot().inverse() * (g.players[b].as_ref().unwrap().sim.pos - g.cars[k].car.pos);
+        let before = spot(&g);
+        g.players[a].as_mut().unwrap().sim.yaw = 3.0;
+        hold(&mut g, a, 0, 480);
+        let after = spot(&g);
+        println!("gunner {before:.2} -> {after:.2}");
+        assert!(before.x > 0.3 && after.x < -0.2 && (before.y - after.y).abs() < 0.02);
+        // putok: humahagip sa jeep, at napapalitan ang sinturon
+        let shells = g.shells.len();
+        hold(&mut g, b, btn::FIRE, 40);
+        assert!(g.shells.len() > shells || g.players[b].as_ref().unwrap().sim.shots > 3);
+        let belt = g.players[b].as_ref().unwrap().sim.mount.unwrap();
+        assert!((90..100).contains(&belt), "sinturon {belt}");
+        // lumipat sa likod: hindi na sa kaniya ang machine gun, at tanda ng tanke ang bala
+        g.shift(b, 2);
+        assert_ne!(g.players[b].as_ref().unwrap().sim.weapon(), WeaponId::Kal50);
+        g.shift(b, GUNNER);
+        assert_eq!(g.players[b].as_ref().unwrap().sim.mount, Some(belt));
+        hold(&mut g, b, btn::RELOAD, 40);
+        hold(&mut g, b, 0, 60 * 6);
+        assert_eq!(g.players[b].as_ref().unwrap().sim.mount, Some(100));
+        g.board(b, 255);
+        assert!(g.players[b].as_ref().unwrap().sim.mount.is_none());
+    }
+    #[test]
+    fn drone_flies_explodes_and_falls_when_the_pilot_dies() {
+        let (mut g, a, b) = two_people();
+        g.zone = Zone { from: (Vec2::ZERO, 2000.0), to: (Vec2::ZERO, 2000.0), start: u32::MAX - 9, end: u32::MAX, stage: 1, dps: 0.0 };
+        g.players[b].as_mut().unwrap().squad = 9;
+        let h = |g: &Game, x: f32, z: f32| Vec3::new(x, g.world.height(x, z), z);
+        let (pa, pb) = (h(&g, 82.0, 232.0), h(&g, 82.0, 185.0));
+        g.cars.clear();
+        stand(&mut g, a, pa);
+        stand(&mut g, b, pb);
+        g.message(1, ClientMsg::Fly(true));
+        assert!(g.players[a].as_ref().unwrap().sim.drone.is_none(), "wala pang dalang drone");
+        g.players[a].as_mut().unwrap().sim.take(Item::Drone, 2);
+        g.players[a].as_mut().unwrap().sim.yaw = 0.0;
+        g.message(1, ClientMsg::Fly(true));
+        let me = |g: &Game| g.players[a].as_ref().unwrap().sim;
+        assert!(me(&g).drone.is_some() && me(&g).drones == 1);
+        let fly = |g: &mut Game, b: u16, pitch: f32, n: usize| { g.players[a].as_mut().unwrap().sim.pitch = pitch; for _ in 0..n { let seq = g.players[a].as_ref().unwrap().last_seq + 1; g.players[a].as_mut().unwrap().queue.push_back(Input { seq, buttons: b, slot: 255, yaw: 0.0, pitch, view_tick: g.tick as f32 }); g.step(); } };
+        fly(&mut g, 0, 0.0, 100);
+        fly(&mut g, btn::JUMP, 0.0, 60);
+        let d = me(&g).drone.unwrap();
+        println!("drone {:.1} view {:.1} piloto {:.1} {pa:.1}", d.pos, g.players[a].as_ref().unwrap().view, me(&g).pos);
+        assert!(d.pos.y > pa.y + 3.0 && me(&g).pos.distance(pa) < 0.5 && g.players[a].as_ref().unwrap().view.distance(d.pos) < 1.0);
+        // sisid sa kalaban: sumasabog sa tama
+        for _ in 0..60 {
+            let Some(d) = me(&g).drone else { break };
+            let to = pb + Vec3::Y * 1.0 - d.pos;
+            fly(&mut g, btn::FWD, (to.y / to.with_y(0.0).length().max(1.0)).atan(), 5);
+        }
+        let q = g.players[b].as_ref().unwrap();
+        println!("drone: natira {:.0} hp sa kalaban", q.hp);
+        assert!(me(&g).drone.is_none() && (q.hp < 60.0 || !q.alive));
+        // ikalawa: napatay ang piloto habang mabilis ang lipad
+        let (mut g, a, b) = two_people();
+        g.cars.clear();
+        g.players[b].as_mut().unwrap().squad = 9;
+        stand(&mut g, a, pa);
+        stand(&mut g, b, pb);
+        g.players[a].as_mut().unwrap().sim.take(Item::Drone, 1);
+        g.players[a].as_mut().unwrap().sim.yaw = 0.0;
+        g.message(1, ClientMsg::Fly(true));
+        fly(&mut g, 0, 0.0, 100);
+        assert!(me(&g).drone.is_some(), "hindi nailabas: {:?}", (me(&g).grounded, me(&g).drones, me(&g).mode, g.phase));
+        fly(&mut g, btn::JUMP, 0.0, 90);
+        assert!(me(&g).drone.is_some(), "nawala sa pag-angat {:?} {:?}", g.hulog, g.out.iter().filter(|m| matches!(m.2, ServerMsg::Boom { .. })).map(|m| &m.2).collect::<Vec<_>>());
+        fly(&mut g, btn::FWD, 0.1, 50);
+        let d = me(&g).drone.unwrap();
+        g.damage(Some(b), a, 500.0, Cause::Gun(WeaponId::Ar4), Part::Head, None);
+        assert!(me(&g).drone.is_none() && g.hulog.len() == 1);
+        for _ in 0..20 { g.step(); }
+        let now = g.hulog[0].2;
+        println!("bilis {:.0} m/s; {:.1} m ang nilakbay sa 1/3 segundo matapos mamatay ang piloto", d.vel.length(), now.pos.distance(d.pos));
+        assert!((now.pos - d.pos).dot(d.vel.normalize()) > d.vel.length() * 0.28 && now.vel.y < d.vel.y);
+        g.out.clear();
+        for _ in 0..600 { g.step(); }
+        assert!(g.hulog.is_empty());
+        // ikatlo: nabaril ang drone
+        let (mut g, a, b) = two_people();
+        g.cars.clear();
+        g.players[b].as_mut().unwrap().squad = 9;
+        stand(&mut g, a, pa);
+        stand(&mut g, b, pb);
+        g.players[a].as_mut().unwrap().sim.take(Item::Drone, 1);
+        g.message(1, ClientMsg::Fly(true));
+        fly(&mut g, 0, 0.0, 100);
+        fly(&mut g, btn::JUMP, 0.0, 60);
+        let d = me(&g).drone.unwrap();
+        let eye = pb + Vec3::Y * 1.6;
+        assert!(matches!(g.shoot_drone(9, eye, (d.pos - eye).normalize(), 200.0, 0.0), Some((_, Ok(k))) if k == a));
+        assert!(g.shoot_drone(g.players[a].as_ref().unwrap().squad, eye, (d.pos - eye).normalize(), 200.0, 0.0).is_none(), "hindi tinatamaan ng kakampi");
+    }
+    #[test]
     fn trees_snap_and_huts_burn() {
         let (mut g, a, b) = two_people();
         g.players[b].as_mut().unwrap().squad = 9;
@@ -2417,7 +2637,7 @@ mod tests {
         // jeep at tanke sa bawat uri: nababali, at tuloy ang takbo
         for (kind, tibay, keep) in [(Ride::Jeep, Tibay::Niyog, 0.55), (Ride::Jeep, Tibay::Malaki, 0.35), (Ride::Jeep, Tibay::Kubo, 0.4), (Ride::Tank, Tibay::Malaki, 0.6), (Ride::Tank, Tibay::Kubo, 0.6)] {
             let (id, at, yaw) = (0..g.world.marupok.len()).filter(|i| g.world.marupok[*i].tibay == tibay && !g.world.is_gone(*i as u16)).find_map(|i| approach(&g, &g.world.marupok[i], 16.0).map(|x| (i as u16, x.0, x.1))).expect("lugar");
-            let k = g.cars.iter().position(|c| c.car.kind == kind).unwrap_or_else(|| { g.cars.push(Parked { car: Car::park(kind, at.x, at.z, yaw, &g.world), paint: 0, hp: kind.stats().hp, seats: [None; SEATS], awake: 0, by: None, burn: None, crash: 0 }); g.cars.len() - 1 });
+            let k = g.cars.iter().position(|c| c.car.kind == kind).unwrap_or_else(|| { g.cars.push(Parked { car: Car::park(kind, at.x, at.z, yaw, &g.world), paint: 0, hp: kind.stats().hp, seats: [None; SEATS], awake: 0, by: None, burn: None, crash: 0, belt: WeaponId::Kal50.stats().mag }); g.cars.len() - 1 });
             g.cars[k].car = Car::park(kind, at.x, at.z, yaw, &g.world);
             let door = g.cars[k].car.exit(0, &g.world).expect("pinto");
             stand(&mut g, a, door);

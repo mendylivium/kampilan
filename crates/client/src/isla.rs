@@ -188,6 +188,7 @@ fn begin(mut commands: Commands, server: Res<AssetServer>, isla: Res<Isla>, mut 
     names.extend((0..5).map(|i| format!("l_ammo{i}")));
     names.extend(["m", "f"].iter().flat_map(|s| (1..4).flat_map(move |l| [format!("vest{l}_{s}"), format!("helmet{l}_{s}")])));
     names.extend(WeaponId::ALL.iter().map(|w| format!("{}_lo", w.stats().file)));
+    names.extend(["kal50_lo", "drone", "salamin", "kontrol"].map(String::from));
     for n in names {
         let light = n.strip_prefix("i_").map(|p| linear_image(&server, &format!("maps/lm_{p}.png")));
         let g = server.load(format!("models/{n}.glb"));

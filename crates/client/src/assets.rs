@@ -127,7 +127,8 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     .into_iter()
     .map(String::from)
     .chain([("jeep", 4), ("jeepb", 6), ("trike", 6), ("motor", 8), ("scoot", 5), ("ebike", 5), ("tank", 2), ("hukay", 2), ("dozer", 2)].into_iter().flat_map(|(k, n)| (0..n).map(move |i| if i == 0 { k.to_string() } else { format!("{k}{i}") })))
-    .chain(WeaponId::ALL.iter().map(|w| w.stats().file.to_string()))
+    .chain(crate::rig::armas().map(|w| w.stats().file.to_string()))
+    .chain(["salamin".to_string(), "kontrol".to_string()])
     .chain(LOOKS.iter().map(|l| l.0.to_string()))
     // mga props na na-scan; galing sa mga modelo ng gusali
     .chain(include_str!("../../../assets/textures/props.txt").lines().filter(|l| !l.is_empty()).map(String::from))
@@ -239,7 +240,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
 
     commands.insert_resource(Library {
         materials,
-        guns: WeaponId::ALL.into_iter().map(|w| (w, scene(w.stats().file.into()))).collect(),
+        guns: WeaponId::ALL.into_iter().chain([WeaponId::Kal50]).map(|w| (w, scene(w.stats().file.into()))).collect(),
         people: LOOKS.iter().map(|l| scene(l.0.into())).collect(),
         arms: LOOKS.iter().map(|l| scene(format!("{}_fp", l.0))).collect(),
         leaves,

@@ -84,8 +84,8 @@ impl Ride {
             Ride::Tank => &RideStats {
                 name: "TANKE KALABAW", file: "tank", hull: &[(-0.35, 1.75), (0.35, 1.75), (0.0, 0.0), (-0.35, -1.75), (0.35, -1.75)], radius: 1.15, tall: 2.5,
                 wheels: &[(-1.18, 1.95, 0.34), (1.18, 1.95, 0.34), (-1.18, -1.95, 0.34), (1.18, -1.95, 0.34)], steers: 0, paints: 2, base: 3.6, top: 12.5, accel: 3.4, turn: 0.55, hp: 5600.0,
-                // driver sa loob; ang mga kasama ay nakasakay sa likod, puwedeng bumaril
-                seats: &[(0.0, 1.30, 0.40, 0.0), (0.95, 1.62, -1.95, -Q), (-0.95, 1.62, -1.95, Q), (0.0, 1.62, -2.35, Q * 2.0)],
+                // driver sa loob (siya rin ang sa turret), gunner na nakatayo sa hatch ng turret, at dalawang pasahero sa likod
+                seats: &[(0.0, 1.30, 0.40, 0.0), (HATCH.x, HATCH.y, HATCH.z, 0.0), (0.95, 1.62, -1.95, -Q), (-0.95, 1.62, -1.95, Q)],
                 plates: &[([-1.55, 0.30, -2.85], [1.55, 1.48, 2.85]), ([-1.02, 1.48, -1.05], [1.02, 2.30, 1.25])],
             },
             // unang plate: uod (hindi umiikot); ang iba ay sumasabay sa ikot ng katawan
@@ -153,6 +153,9 @@ pub struct Car {
 /// Gitna ng turret ng tanke (kanan, taas, pasulong); layo ng bisagra ng kanyon mula rito, at haba ng kanyon.
 pub const TORE: Vec3 = Vec3::new(0.0, 1.88, 0.10);
 pub const KANYON: (f32, f32) = (0.92, 3.05);
+/// Hatch ng gunner sa turret ng tanke (kanan, taas ng tinatapakan, pasulong), at ang upuan niya.
+pub const HATCH: Vec3 = Vec3::new(0.40, 1.36, -0.12);
+pub const GUNNER: u8 = 1;
 /// Backhoe: gitna ng umiikot na katawan; bisagra ng braso mula rito (kanan, taas, pasulong); haba ng bisig, siko at pala.
 pub const HUKAY: Vec3 = Vec3::new(0.0, 0.98, 0.0);
 pub const BISIG: (Vec3, f32, f32, f32) = (Vec3::new(0.10, 0.62, 0.80), 3.0, 2.0, 0.95);
@@ -229,7 +232,17 @@ impl Car {
             let (sn, cs) = self.turret.sin_cos();
             (r, f) = (r * cs - f * sn, f * cs + r * sn);
         }
+        if self.gunner(i) {
+            // umiikot kasabay ng turret
+            let (sn, cs) = self.turret.sin_cos();
+            let z = f - TORE.z;
+            return self.at(r * cs - z * sn, u, TORE.z + z * cs + r * sn);
+        }
         self.at(r, if i >= HANG { u } else { u - 0.42 }, f)
+    }
+    /// Nasa machine gun sa ibabaw ng tanke?
+    pub fn gunner(&self, seat: u8) -> bool {
+        self.kind == Ride::Tank && seat == GUNNER
     }
     pub fn facing(&self, i: u8) -> f32 {
         let s = self.kind.stats().seats;

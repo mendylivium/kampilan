@@ -24,6 +24,9 @@ pub enum WeaponId {
     Mortar,
     /// Kanyon ng tanke; hindi nabibitbit kaya wala sa `ALL`.
     Kanyon,
+    /// Machine gun sa bubong ng tanke, at ang pampasabog ng FPV drone; wala rin sa `ALL`.
+    Kal50,
+    Drone,
 }
 
 pub struct Weapon {
@@ -165,6 +168,15 @@ impl WeaponId {
                     name: "KANYON", file: "kanyon", ammo: None, auto: false, damage: 170.0, head_mult: 1.0, rpm: 14.0, mag: 1, reload: 4.2, draw: 0.5, spread: [0.0; 4], recoil: (0.0, 0.0),
                     aim_fov: 1.0, move_mult: 1.0, range: 1400.0, speed: 210.0, drag: 0.0, gravity: 9.8, zero: 0.0, blast: Some((7.4, 170.0, 1500.0)), desc: "", ..BASE
                 }
+            },
+            Self::Kal50 => &const {
+                Weapon {
+                    name: "KAL .50", file: "kal50", ammo: None, damage: 44.0, head_mult: 2.0, rpm: 520.0, mag: 100, reload: 5.0, draw: 0.6, spread: [0.55, 0.0, 0.07, 1.3], aim_spread_mult: 0.45, recoil: (0.42, 0.34),
+                    aim_fov: 0.66, falloff: (180.0, 0.8), range: 900.0, speed: 620.0, drag: 0.0003, pull: 0.2, desc: "Machine gun ng tanke", ..BASE
+                }
+            },
+            Self::Drone => &const {
+                Weapon { name: "FPV DRONE", file: "drone", auto: false, damage: 155.0, head_mult: 1.0, mag: 1, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, blast: Some((6.4, 155.0, 2300.0)), desc: "Lumilipad na pampasabog", ..BASE }
             },
             Self::Mortar => &const {
                 Weapon {

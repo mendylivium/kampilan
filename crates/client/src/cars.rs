@@ -33,6 +33,8 @@ pub struct CarBody {
     pub hurt: crate::yupi::Yupi,
     /// Turret at kanyon ng tanke; katawan, bisig, siko at pala ng backhoe; talim ng bulldozer (`kanyon`).
     top: [Option<Entity>; 4],
+    /// Machine gun sa taas ng tanke kapag walang gunner.
+    mg: Option<Entity>,
     /// Kakabagsak lang ng pala.
     pub dug: bool,
     /// Segundo mula nang pumutok ang kanyon.
@@ -62,7 +64,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>) {
     commands.insert_resource(CarScenes(["jeep", "jeepb", "trike", "motor", "scoot", "ebike", "tank", "hukay", "dozer"].into_iter().map(|f| (f, server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{f}.glb"))))).collect()));
 }
 pub fn spawn_car(commands: &mut Commands, scenes: &CarScenes, id: u8, kind: Ride, paint: u8, at: Transform) -> Entity {
-    commands.spawn((CarBody { id, kind, paint, wheels: vec![], skin: vec![], burnt: false, lit: false, roll: 0.0, steer: 0.0, smoke: 0.0, dead: 0.0, soot: 0.0, puff: 0.0, hurt: default(), dug: false, top: [None; 4], rock: Vec2::ZERO, rock_v: Vec2::ZERO, recoil: 9.0 }, WorldAssetRoot(scenes.0[crate::assets::body(kind, paint).0].clone()), at, Visibility::Inherited)).id()
+    commands.spawn((CarBody { id, kind, paint, wheels: vec![], skin: vec![], burnt: false, lit: false, roll: 0.0, steer: 0.0, smoke: 0.0, dead: 0.0, soot: 0.0, puff: 0.0, hurt: default(), dug: false, top: [None; 4], mg: None, rock: Vec2::ZERO, rock_v: Vec2::ZERO, recoil: 9.0 }, WorldAssetRoot(scenes.0[crate::assets::body(kind, paint).0].clone()), at, Visibility::Inherited)).id()
 }
 
 pub fn sync(mut commands: Commands, session: Option<Res<Session>>, scenes: Res<CarScenes>, kits: Res<Kits>, q: Query<(Entity, &CarBody), (Without<Parade>, Without<Hulog>)>) {
@@ -83,8 +85,13 @@ pub fn sync(mut commands: Commands, session: Option<Res<Session>>, scenes: Res<C
 /// Mga gumagalaw na bahagi na may sariling node.
 const TAAS: [&str; 4] = ["tore", "kanyon", "siko", "pala"];
 /// Hanapin ang mga gulong at lagyan ng tamang pintura.
-pub fn index(mut commands: Commands, mut q: Query<(Entity, &mut CarBody, Has<Parade>)>, kids: Query<&Children>, names: Query<&Name>, up: Query<&ChildOf>, mats: Query<(), With<GltfMaterialName>>, lib: Res<Library>) {
+pub fn index(mut commands: Commands, mut q: Query<(Entity, &mut CarBody, Has<Parade>)>, kids: Query<&Children>, names: Query<&Name>, up: Query<&ChildOf>, mats: Query<(), With<GltfMaterialName>>, lib: Res<Library>, kits: Res<Kits>) {
     for (root, mut c, show) in &mut q {
+        if c.kind == Ride::Tank && c.mg.is_none() && kits.ready() {
+            let e = commands.spawn((Transform::from_xyz(0.0, -9.0, 0.0), Visibility::Inherited, ChildOf(root))).id();
+            crate::isla::spawn_parts(&mut commands, &lib, &kits, "kal50_lo", e, 0);
+            c.mg = Some(e);
+        }
         if !c.skin.is_empty() {
             continue;
         }
@@ -117,12 +124,22 @@ fn braso(top: &[Option<Entity>; 4], car: &Car) -> Vec<(Entity, Vec3, Quat)> {
     let (at, bend) = (car.joints(), car.arm());
     top.iter().enumerate().filter_map(|(k, e)| e.map(|e| if k == 0 { (e, Vec3::new(HUKAY.x, HUKAY.y, -HUKAY.z), turn) } else { (e, at[k - 1], turn * Quat::from_rotation_x(bend[k - 1])) })).collect()
 }
+/// Pihit ng gunner mula sa turret sa mga larawan.
+pub const TUTOK_MG: f32 = 0.30;
 /// Nakaposeng sasakyan sa mga larawan.
 #[derive(Component)]
 pub struct Tikas(pub Car);
 pub fn tikas(q: Query<(&CarBody, &Tikas)>, mut nodes: Query<&mut Transform>) {
     for (c, k) in &q {
-        let list = match k.0.kind { Ride::Hukay => braso(&c.top, &k.0), Ride::Dozer => c.top[1].map(|e| (e, Vec3::new(0.0, TALIM.0, -TALIM.1), Quat::from_rotation_x(k.0.gun * TALIM.2))).into_iter().collect(), _ => vec![] };
+        let k0 = k.0;
+        let base = Vec3::new(TORE.x, TORE.y, -TORE.z);
+        let turn = Quat::from_rotation_y(k0.turret);
+        let tank = |i: usize| c.top[i].map(|e| match i {
+            0 => (e, base, turn),
+            1 => (e, base + turn * Vec3::new(0.0, 0.0, -KANYON.0), turn * Quat::from_rotation_x(k0.gun)),
+            _ => (e, base + turn * Vec3::new(0.40 - TORE.x, 2.34 - TORE.y, 0.22 + TORE.z), Quat::from_rotation_y(k0.turret + TUTOK_MG)),
+        });
+        let list = match k.0.kind { Ride::Tank => (0..3).filter_map(tank).collect(), Ride::Hukay => braso(&c.top, &k.0), Ride::Dozer => c.top[1].map(|e| (e, Vec3::new(0.0, TALIM.0, -TALIM.1), Quat::from_rotation_x(k.0.gun * TALIM.2))).into_iter().collect(), _ => vec![] };
         for (e, p, q) in list {
             if let Ok(mut t) = nodes.get_mut(e) {
                 t.set_if_neq(Transform { translation: p, rotation: q, ..*t });
@@ -136,6 +153,7 @@ pub fn animate(mut commands: Commands, session: Option<Res<Session>>, time: Res<
     let dt = time.delta_secs();
     let eye = cam.single().map_or(Vec3::ZERO, |c| c.translation());
     let driven: Vec<u8> = s.remotes.values().filter_map(|r| r.now).filter(|v| v.flags & F_ALIVE != 0).filter_map(|v| v.seat).chain(s.me.and_then(|m| m.seat)).filter(|x| x.seat == 0).map(|x| x.car).collect();
+    let gunners: Vec<(u8, f32, f32)> = s.remotes.values().filter_map(|r| r.now).filter(|v| v.flags & F_ALIVE != 0).filter_map(|v| Some((v.seat.filter(|x| x.seat == GUNNER)?.car, v.yaw, v.pitch))).collect();
     for (mut c, mut t) in &mut q {
         let c = &mut *c;
         let Some(n) = s.cars.get(&c.id) else { continue };
@@ -185,7 +203,7 @@ pub fn animate(mut commands: Commands, session: Option<Res<Session>>, time: Res<
                 t.set_if_neq(Transform { rotation: Quat::from_rotation_x(up), ..*t });
             }
         }
-        if let [Some(a), Some(b), None, None] = c.top {
+        if c.kind == Ride::Tank && let [Some(a), Some(b), ..] = c.top {
             // turret at kanyon; laylay kapag wasak na
             let dead = n.hp == 0;
             c.recoil += dt;
@@ -193,6 +211,20 @@ pub fn animate(mut commands: Commands, session: Option<Res<Session>>, time: Res<
             let base = Vec3::new(TORE.x, TORE.y - if dead { 0.05 } else { 0.0 }, -TORE.z);
             if let Ok(mut t) = nodes.get_mut(a) {
                 t.set_if_neq(Transform { translation: base, rotation: turn, ..*t });
+            }
+            // braso at machine gun sa singsing ng hatch: sumusunod sa gunner, o nakapirme sa turret
+            let man = gunners.iter().find(|g| g.0 == c.id);
+            let own = s.me.is_some_and(|m| m.mount.is_some() && m.seat.is_some_and(|x| x.car == c.id)) && man.is_none();
+            let (yaw, up) = man.map_or((n.now.turret, -0.05), |g| (g.1 - n.now.yaw, g.2));
+            let ring = base + Quat::from_rotation_y(n.now.turret) * Vec3::new(0.40 - TORE.x, 2.34 - TORE.y, 0.22 + TORE.z);
+            let face = Quat::from_rotation_y(yaw);
+            let hide = |x: bool| if x { Vec3::splat(0.0001) } else { Vec3::ONE };
+            if let Some(e) = c.top[2] && let Ok(mut t) = nodes.get_mut(e) {
+                t.set_if_neq(Transform { translation: ring, rotation: face, scale: hide(dead || own) });
+            }
+            if let Some(e) = c.mg && let Ok(mut t) = nodes.get_mut(e) {
+                let q = face * Quat::from_rotation_x(up);
+                t.set_if_neq(Transform { translation: ring + face * Vec3::new(0.0, 0.295, -0.56) - q * Vec3::new(0.0, -0.122, -0.173), rotation: q, scale: hide(dead || own || man.is_some()) });
             }
             let up = Quat::from_rotation_x(if dead { -0.16 } else { n.now.gun });
             // 0.06 segundo paurong, tapos dahan-dahang itinutulak pabalik ng haydroliko

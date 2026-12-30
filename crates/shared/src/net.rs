@@ -91,6 +91,8 @@ pub enum ClientMsg {
     Voice { seq: u16, data: Vec<u8> },
     /// Buksan ang supply crate.
     Open(u8),
+    /// Isuot ang goggles at paliparin ang drone; o hubarin at bitawan ito.
+    Fly(bool),
     /// Iwan sa lupa ang nasa slot.
     Drop(u8),
     Chat(String),
@@ -107,6 +109,24 @@ pub struct Snapshot {
     pub players: Vec<NetPlayer>,
     pub frags: Vec<(u16, WeaponId, [i32; 3])>,
     pub cars: Vec<NetCar>,
+    pub drones: Vec<NetDrone>,
+}
+
+/// Drone ng kahit sino; ang sarili ay nasa `me`.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+pub struct NetDrone {
+    pub id: u8,
+    pub by: PlayerId,
+    pub pos: [i32; 3],
+    /// yaw, pitch, roll
+    pub turn: [i8; 3],
+    pub gas: u8,
+    pub dead: bool,
+}
+impl NetDrone {
+    pub fn new(by: PlayerId, d: &Drone) -> NetDrone {
+        NetDrone { id: d.id, by, pos: pack_pos(d.pos), turn: [d.yaw, d.pitch, d.roll].map(pack_angle), gas: (d.gas * 200.0) as u8, dead: d.dead }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
@@ -176,6 +196,8 @@ pub const F_DOWN: u16 = 1024;
 pub const F_HELP: u16 = 2048;
 /// Bumubwelo ng granada.
 pub const F_COOK: u16 = 4096;
+/// Nakasuot ng goggles at may pinalilipad na drone.
+pub const F_FPV: u16 = 8192;
 
 pub fn pack_stance(crouch: f32, prone: f32) -> u8 {
     if prone > 0.0 { 100 + (prone * 100.0) as u8 } else { (crouch * 100.0) as u8 }

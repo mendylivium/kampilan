@@ -43,6 +43,8 @@ pub struct Soldier {
     gun: Option<(WeaponId, Entity, Vec<Entity>)>,
     gear: [(u8, Option<Entity>); 2],
     canopy: Option<Entity>,
+    /// Goggles ng piloto ng drone.
+    salamin: Option<Entity>,
     hair: Vec<Entity>,
     rag: Option<Box<Rag>>,
     pub head: Vec3,
@@ -51,7 +53,7 @@ pub struct Soldier {
 impl Soldier {
     fn new(id: u8, look: u8, at: Vec3) -> Soldier {
         Soldier {
-            id, look, bones: None, phase: id as f32, vel: Vec3::ZERO, last: at, dead: 0.0, kick: 0.0, alive: false, crouch: 0.0, prone: 0.0, vault: 0.0, climb: 0.0, ledge: Vec3::ZERO, wind: 0.0, toss: 1.0, aim: 0.0, sprint: 0.0, reload: 0.0, chute: 0.0, step: 0.0, gun: None, gear: [(0, None); 2], canopy: None, hair: vec![], rag: None,
+            id, look, bones: None, phase: id as f32, vel: Vec3::ZERO, last: at, dead: 0.0, kick: 0.0, alive: false, crouch: 0.0, prone: 0.0, vault: 0.0, climb: 0.0, ledge: Vec3::ZERO, wind: 0.0, toss: 1.0, aim: 0.0, sprint: 0.0, reload: 0.0, chute: 0.0, step: 0.0, gun: None, gear: [(0, None); 2], canopy: None, salamin: None, hair: vec![], rag: None,
             head: at, muzzle: at,
         }
     }
@@ -113,6 +115,8 @@ pub fn index(mut q: Query<(Entity, &mut Soldier)>, kids: Query<&Children>, data:
     }
 }
 
+/// Gitna ng goggles mula sa buto ng ulo.
+const GOGGLES: Vec3 = Vec3::new(0.0, 0.066, -0.108);
 /// Ikabit o palitan ang baril, vest, helmet at parachute.
 fn equip(commands: &mut Commands, lib: &Library, kits: &Kits, root: Entity, c: &mut Soldier, w: WeaponId, gear: u8, chute: bool) {
     if c.gun.as_ref().is_none_or(|g| g.0 != w) {
@@ -120,7 +124,7 @@ fn equip(commands: &mut Commands, lib: &Library, kits: &Kits, root: Entity, c: &
             commands.entity(e).try_despawn();
         }
         let e = commands.spawn((Transform::from_xyz(0.0, 1.0, 0.0), Visibility::Inherited, ChildOf(root))).id();
-        spawn_parts(commands, lib, kits, &format!("{}_lo", w.stats().file), e, 0);
+        spawn_parts(commands, lib, kits, &if w == WeaponId::Drone { "kontrol".to_string() } else { format!("{}_lo", w.stats().file) }, e, 0);
         if w == WeaponId::Molotov {
             commands.entity(e).insert(crate::fx::WickAt);
         }
@@ -147,6 +151,14 @@ fn equip(commands: &mut Commands, lib: &Library, kits: &Kits, root: Entity, c: &
             }
         }
     }
+    let fly = w == WeaponId::Drone;
+    if fly && c.salamin.is_none() {
+        let e = commands.spawn((Transform::from_xyz(0.0, -9.0, 0.0), Visibility::Inherited, ChildOf(root))).id();
+        spawn_parts(commands, lib, kits, "salamin", e, 0);
+        c.salamin = Some(e);
+    } else if !fly && let Some(e) = c.salamin.take() {
+        commands.entity(e).try_despawn();
+    }
     if chute && c.canopy.is_none() {
         let e = commands.spawn((Transform::from_scale(Vec3::splat(0.05)), Visibility::Inherited, ChildOf(root))).id();
         spawn_parts(commands, lib, kits, "parasyut", e, 0);
@@ -170,6 +182,10 @@ fn put(c: &Soldier, pose: &rig::Joints, gun: Transform, nodes: &mut Query<&mut T
             *n = Transform { translation: pose[bone].0, rotation: pose[bone].1 * b.rest.0[bone].1.inverse(), scale };
         }
     }
+    if let Some(e) = c.salamin && let Ok(mut n) = nodes.get_mut(e) {
+        let q = pose[rig::HEAD].1;
+        *n = Transform { translation: pose[rig::HEAD].0 + q * GOGGLES, rotation: q, scale: Vec3::splat(if c.female() { 0.97 } else { 1.0 }) };
+    }
     if let Some(e) = c.canopy && let Ok(mut n) = nodes.get_mut(e) {
         let k = smooth(c.chute);
         *n = Transform { translation: Vec3::new(0.0, 0.05, 0.0), rotation: Quat::IDENTITY, scale: Vec3::new(0.15 + 0.85 * k, 0.4 + 0.6 * k, 0.15 + 0.85 * k) };
@@ -192,7 +208,8 @@ pub fn animate(
         // nakasakay: idikit sa sasakyang iginuguhit sa frame na ito
         let ride = now.and_then(|v| v.seat).and_then(|x| Some((s.cars.get(&x.car)?, x.seat)));
         let car = ride.map(|r| (r.0.now, r.1));
-        let now = now.map(|v| crate::session::View { pos: car.map_or(v.pos, |c| c.0.seat(c.1)), ..v });
+        let gunner = car.is_some_and(|c| c.0.gunner(c.1));
+        let now = now.map(|v| crate::session::View { weapon: if v.flags & F_FPV != 0 { WeaponId::Drone } else { v.weapon }, pos: car.map_or(v.pos, |c| c.0.seat(c.1)), ..v });
         let Some(v) = now.filter(|_| c.bones.is_some() && kits.ready()) else {
             vis.set_if_neq(Visibility::Hidden);
             c.last = Vec3::ZERO;
@@ -242,7 +259,10 @@ pub fn animate(
             c.last = v.pos;
             t.translation = v.pos;
             t.rotation = Quat::from_rotation_y(v.yaw);
-            if let Some((n, k)) = car {
+            if let Some((n, _)) = car.filter(|_| gunner) {
+                // nakatayo sa hatch ng tanke: umiikot ang buong katawan
+                t.rotation = n.rot() * Quat::from_rotation_y(v.yaw - n.yaw);
+            } else if let Some((n, k)) = car {
                 // pasahero: hanggang 80 degrees lang ang lingon mula sa upuan
                 let face = n.facing(k);
                 let d = v.yaw - face;
@@ -304,8 +324,8 @@ pub fn animate(
         }
         let inv = t.rotation.inverse() * flat;
         let input = PoseIn {
-            fwd: if car.is_some() { 0.0 } else { -inv.z }, side: ride.map_or(inv.x, |c| if c.1 >= HANG { (c.0.paint >= 4) as i32 as f32 } else { c.0.now.steer }), phase: c.phase, crouch: c.crouch, pitch: v.pitch, air, dead: if alive { 0.0 } else { (c.dead / 0.85).clamp(0.02, 1.0) }, way: c.id % 3, kick: c.kick, aim: c.aim, sprint: c.sprint,
-            reload: if c.reload > 0.0 { c.reload.min(1.0) } else { -1.0 }, heal: v.flags & (F_HEAL | F_HELP) != 0, down: v.flags & F_DOWN != 0, lean: car.map_or(0.0, |c| if c.0.kind.bike() { c.0.roll } else { 0.0 }), act, prone: c.prone, vault: c.vault, climb: c.climb, ledge: t.rotation.inverse() * (c.ledge - t.translation), wind: c.wind, toss: c.toss, ride: car.map(|(n, k)| (n.kind, k, turn)), time: time.elapsed_secs() + c.id as f32 * 1.7, weapon: v.weapon,
+            fwd: if car.is_some() { 0.0 } else { -inv.z }, side: ride.map_or(inv.x, |c| if gunner { 0.0 } else if c.1 >= HANG { (c.0.paint >= 4) as i32 as f32 } else { c.0.now.steer }), phase: c.phase, crouch: c.crouch, pitch: v.pitch, air, dead: if alive { 0.0 } else { (c.dead / 0.85).clamp(0.02, 1.0) }, way: c.id % 3, kick: c.kick, aim: c.aim, sprint: c.sprint,
+            reload: if c.reload > 0.0 { c.reload.min(1.0) } else { -1.0 }, heal: v.flags & (F_HEAL | F_HELP) != 0, down: v.flags & F_DOWN != 0, lean: car.map_or(0.0, |c| if c.0.kind.bike() { c.0.roll } else { 0.0 }), act, prone: c.prone, vault: c.vault, climb: c.climb, ledge: t.rotation.inverse() * (c.ledge - t.translation), wind: c.wind, toss: c.toss, ride: car.filter(|_| !gunner).map(|(n, k)| (n.kind, k, turn)), time: time.elapsed_secs() + c.id as f32 * 1.7, weapon: v.weapon,
         };
         let female = c.female();
         let (at, rot) = (t.translation, t.rotation);
@@ -350,6 +370,11 @@ pub fn own(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session>>, mut 
     let on_foot = s.me.is_some_and(|m| matches!(m.mode, Mode::Walk) || m.mode == Mode::Ride && m.car.is_none());
     for (mut c, mut v) in q.iter_mut().filter(|c| Some(c.0.id) == s.id) {
         if !on_foot {
+            continue;
+        }
+        // piloto ng drone: makikita ng sariling drone ang katawan
+        if s.me.is_some_and(|m| m.drone.is_some_and(|d| d.t > SUOT)) {
+            v.set_if_neq(Visibility::Inherited);
             continue;
         }
         if feel.back < 0.35 || feel.tight {
@@ -455,6 +480,7 @@ fn loot_model(i: Item) -> (String, Quat, f32) {
         Item::Medkit => ("l_medkit".into(), Quat::from_rotation_x(-1.5708), 0.055),
         Item::Frag => ("frag_lo".into(), Quat::from_rotation_z(1.4), 0.032),
         Item::Molotov => ("molotov_lo".into(), Quat::from_rotation_z(1.5708), 0.032),
+        Item::Drone => ("drone".into(), Quat::IDENTITY, 0.085),
         Item::Smoke => ("smoke_lo".into(), Quat::from_rotation_z(1.5708), 0.032),
     }
 }
@@ -542,6 +568,9 @@ pub fn dummies(mut commands: Commands, lib: Res<Library>, kits: Res<Kits>, grips
         let female = c.female();
         let (at, rot) = (t.translation, t.rotation);
         let ground = |x: f32, z: f32| {
+            if p.weapon == WeaponId::Kal50 {
+                return 0.0;
+            }
             let p = at + rot * Vec3::new(x, 0.0, z);
             (isla.0.floor(p, 0.04, at.y + 0.42) - at.y).clamp(-0.4, 0.42)
         };

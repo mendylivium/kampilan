@@ -176,6 +176,7 @@ pub struct Trip {
     /// `--demo-tanke`: tanke, sabog, ragdoll at wasak na jeep.
     pub tanke: bool,
     pub wasak: bool,
+    pub lipad: bool,
     burst: u32,
     pub third: bool,
 }
@@ -186,6 +187,9 @@ enum Do {
     Leave,
     Shift(u8),
     Eksena(u8),
+    /// Bigyan ng drone, at isuot o hubarin ang goggles.
+    Drone,
+    Lipad(bool),
 }
 /// Pangalan ng larawan (o wala), tagal, pindot, tingin (kaugnay ng sasakyan), at gagawin sa simula.
 const TRIP: &[(&str, f32, u16, (f32, f32), Do)] = &[
@@ -204,12 +208,35 @@ const TRIP: &[(&str, f32, u16, (f32, f32), Do)] = &[
 const TANKE: &[(&str, f32, u16, (f32, f32), Do)] = &[
     ("", 0.8, 0, (0.0, 0.0), Do::Board),
     ("t1_tanke", 1.4, 0, (0.75, -0.10), Do::Nothing),
+    ("t1b_gunner", 0.9, 0, (0.35, -0.06), Do::Shift(1)),
+    ("t1c_gunner", 0.8, btn::FIRE, (0.35, -0.06), Do::Nothing),
+    ("t1d_gunner", 0.6, btn::FIRE | btn::AIM, (0.35, -0.06), Do::Nothing),
+    ("t1e_pasahero", 0.8, 0, (0.0, -0.2), Do::Shift(2)),
+    ("", 0.6, 0, (0.0, -0.045), Do::Shift(0)),
     ("", 1.2, 0, (0.0, -0.045), Do::Nothing),
     ("t2_putok", 0.05, btn::FIRE, (0.0, -0.045), Do::Nothing),
     ("t3_sabog", 0.25, 0, (0.0, -0.045), Do::Nothing),
     ("t4_talsik", 0.35, 0, (0.0, -0.045), Do::Nothing),
     ("t5_wasak", 2.6, 0, (0.0, -0.045), Do::Nothing),
     ("t6_takbo", 2.2, btn::FWD, (0.35, -0.08), Do::Nothing),
+];
+/// `--demo-drone`: goggles, lipad, mahinang signal, at pagsabog.
+const LIPAD: &[(&str, f32, u16, (f32, f32), Do)] = &[
+    ("", 0.7, 0, (0.4, -0.05), Do::Drone),
+    ("l1_suot", 0.80, 0, (0.4, -0.05), Do::Lipad(true)),
+    ("l2_bukas", 0.80, 0, (0.4, -0.05), Do::Nothing),
+    ("", 1.8, btn::JUMP, (0.4, -0.10), Do::Nothing),
+    ("l3_lipad", 1.6, btn::FWD | btn::LEFT, (0.8, -0.14), Do::Nothing),
+    ("", 3.0, btn::FWD | btn::SPRINT, (0.9, 0.04), Do::Nothing),
+    ("l4_malayo", 5.0, btn::FWD | btn::SPRINT, (0.9, -0.02), Do::Nothing),
+    ("l5_bagsak", 0.9, btn::FWD, (0.9, -0.9), Do::Lipad(false)),
+    ("", 1.2, 0, (0.4, -0.05), Do::Nothing),
+    ("l6_hubad", 0.2, 0, (0.4, -0.05), Do::Nothing),
+    ("", 2.6, 0, (0.4, -0.05), Do::Lipad(true)),
+    ("", 0.9, btn::JUMP, (0.4, -0.10), Do::Nothing),
+    ("l7_sabog", 0.06, btn::FIRE, (0.4, -0.10), Do::Nothing),
+    ("", 1.6, 0, (0.4, -0.05), Do::Nothing),
+    ("l8_tapos", 0.3, 0, (0.4, 0.05), Do::Nothing),
 ];
 /// `--demo-wasak`: jeep laban sa puno at kubo, nagliliyab na kubo, at tankeng sumasabog. Ang 8.0 ay tingin na pinili ng server.
 const WASAK: &[(&str, f32, u16, (f32, f32), Do)] = &[
@@ -284,7 +311,7 @@ pub fn trip(
     }
     let Some(mut s) = session else { return };
     let Some(me) = s.me.filter(|_| s.phase != net::Phase::Lobby) else { return };
-    let list = if p.wasak { WASAK } else if p.tanke { TANKE } else if p.armas { ARMAS } else { TRIP };
+    let list = if p.lipad { LIPAD } else if p.wasak { WASAK } else if p.tanke { TANKE } else if p.armas { ARMAS } else { TRIP };
     let Some((name, long, press, look, what)) = list.get(p.i) else {
         p.t += time.delta_secs();
         if p.t > 2.0 {
@@ -302,6 +329,8 @@ pub fn trip(
             Do::Leave => s.send(net::ClientMsg::Board(255)),
             Do::Shift(k) => s.send(net::ClientMsg::Shift(*k)),
             Do::Give(w) => game_server::GIFT.store(WeaponId::ALL.iter().position(|x| x == w).unwrap_or(0) as u8, std::sync::atomic::Ordering::Relaxed),
+            Do::Drone => game_server::GIFT.store(99, std::sync::atomic::Ordering::Relaxed),
+            Do::Lipad(on) => s.send(net::ClientMsg::Fly(*on)),
             Do::Eksena(n) => game_server::EKSENA.store(*n, std::sync::atomic::Ordering::Relaxed),
             Do::Nothing => {}
         }
@@ -455,6 +484,17 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
     ("backhoe", Vec3::new(34.0, 1.9, -123.8), Vec3::new(41.0, 1.7, -129.9), 60.0),
     ("dozer", Vec3::new(30.6, 1.8, -117.2), Vec3::new(24.6, 1.25, -121.7), 60.0),
     ("tanke", Vec3::new(-6.2, 1.9, -119.0), Vec3::new(0.2, 1.25, -126.0), 58.0),
+    ("gunner", Vec3::new(-2.6, 3.3, -122.9), Vec3::new(-0.1, 2.75, -125.8), 46.0),
+    ("gunner_likod", Vec3::new(3.0, 3.6, -128.2), Vec3::new(0.0, 2.65, -125.8), 50.0),
+    ("piloto", Vec3::new(-6.6, 1.35, -67.6), Vec3::new(-4.9, 0.80, -70.0), 50.0),
+    ("piloto_gilid", Vec3::new(-7.3, 1.1, -70.6), Vec3::new(-5.0, 0.85, -70.2), 46.0),
+    ("drone", Vec3::new(-5.62, 1.55, -73.4), Vec3::new(-5.0, 1.32, -74.2), 40.0),
+    ("drone_ilalim", Vec3::new(-4.25, 1.05, -73.6), Vec3::new(-5.0, 1.32, -74.2), 40.0),
+    ("fpv_malinis", Vec3::ZERO, Vec3::Z, 112.0),
+    ("fpv_tama", Vec3::ZERO, Vec3::Z, 112.0),
+    ("fpv_hina", Vec3::ZERO, Vec3::Z, 112.0),
+    ("fpv_wala", Vec3::ZERO, Vec3::Z, 112.0),
+    ("fpv_suot", Vec3::ZERO, Vec3::Z, 80.0),
     ("tanke_likod", Vec3::new(5.6, 2.6, -132.4), Vec3::new(0.0, 1.2, -126.2), 56.0),
     ("wasak", Vec3::new(-6.8, 1.8, -136.5), Vec3::new(0.4, 0.9, -143.0), 60.0),
     ("ragdoll", Vec3::new(3.4, 1.8, -150.4), Vec3::new(-0.6, 1.0, -157.0), 62.0),
@@ -515,7 +555,7 @@ const PLACES: &[(&str, Vec3, Vec3, f32)] = &[
 /// Pinagtayuan ng mga modelo sa larawan: patag na daan sa loob ng bayan.
 const SPOT: Vec3 = Vec3::new(82.0, 0.0, 218.0);
 
-pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, scenes: Res<crate::cars::CarScenes>, snd: Res<crate::fx::Sounds>, mut commands: Commands, mut cam: Query<(&mut Transform, &mut Camera, &mut Projection), With<crate::view::MainCam>>, mut exit: MessageWriter<AppExit>, frames: Res<bevy::diagnostic::FrameCount>, clock: Res<Time<Real>>, q: Query<Entity, With<crate::menu::MenuRoot>>) {
+pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, scenes: Res<crate::cars::CarScenes>, snd: Res<crate::fx::Sounds>, mut commands: Commands, mut cam: Query<(&mut Transform, &mut Camera, &mut Projection), With<crate::view::MainCam>>, mut exit: MessageWriter<AppExit>, frames: Res<bevy::diagnostic::FrameCount>, clock: Res<Time<Real>>, q: Query<Entity, With<crate::menu::MenuRoot>>) {
     for e in &q {
         commands.entity(e).despawn();
     }
@@ -575,8 +615,9 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
             }
             for (seat, look, turn, w) in who {
                 let e = spawn_soldier(&mut commands, &lib, 150u8.wrapping_add(id * 10 + seat), *look, car.seat(*seat));
-                let p = PoseIn { ride: Some((k, *seat, *turn)), lean: if k.bike() { car.roll } else { 0.0 }, side: if id == 14 || id == 15 { 0.4 } else { 0.0 }, crouch: 1.0, weapon: *w, aim: if *turn != 0.0 { 1.0 } else { 0.0 }, ..b };
-                commands.entity(e).insert((Dummy(p, 0b0101 * (seat % 3)), Transform::from_translation(car.seat(*seat)).with_rotation(car.rot() * Quat::from_rotation_y(car.facing(*seat) - car.yaw + turn))));
+                let gun = car.gunner(*seat);
+                let p = PoseIn { ride: if gun { None } else { Some((k, *seat, *turn)) }, lean: if k.bike() { car.roll } else { 0.0 }, side: if id == 14 || id == 15 { 0.4 } else { 0.0 }, crouch: if gun { 0.0 } else { 1.0 }, weapon: *w, aim: if *turn != 0.0 { 1.0 } else { 0.0 }, ..b };
+                commands.entity(e).insert((Dummy(p, 0b0101 * (seat % 3)), Transform::from_translation(car.seat(*seat)).with_rotation(car.rot() * Quat::from_rotation_y(if gun { car.turret + crate::cars::TUTOK_MG } else { car.facing(*seat) - car.yaw + turn }))));
             }
         };
         ride(0, Ride::Jeep, 0, 0.0, -21.0, pi + 0.15, &[(0, 0, 0.0, W::Ar4), (1, 5, 0.6, W::Sm9), (2, 1, 0.0, W::Rk7), (3, 6, -0.9, W::Ar4), (6, 2, 0.0, W::Vk12)]);
@@ -593,7 +634,7 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
         for (k, x) in [(5, -2.4), (6, -0.95), (7, 0.5)] {
             ride(6 + k, Ride::Motor, k, x, -82.3 + x * 0.2, pi - 0.45, &[]);
         }
-        ride(16, Ride::Tank, 0, 0.0, -126.0, pi - 0.55, &[(1, 5, 0.3, W::Ar4), (2, 1, 0.0, W::Mg5)]);
+        ride(16, Ride::Tank, 0, 0.0, -126.0, pi - 0.55, &[(1, 0, 0.0, W::Kal50), (2, 5, 0.3, W::Ar4), (3, 1, 0.0, W::Mg5)]);
         ride(17, Ride::Jeep, 1, 0.8, -143.0, pi - 0.8, &[]);
         ride(18, Ride::Jeep, 5, 6.2, -145.0, pi - 0.4, &[]);
         ride(19, Ride::Motor, 7, -3.4, -140.6, pi + 0.9, &[]);
@@ -633,6 +674,10 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
             put(38 + k, [3, 0, 6, 1][k], -4.6 + k as f32 * 1.3, -114.0, pi - 0.9, PoseIn { wind, toss, weapon: w, ..b });
         }
         put(32, 6, 1.7, -104.4, 0.4, PoseIn { crouch: 1.0, ..aim(W::Ar4) });
+        put(43, 0, -5.0, -70.0, pi - 0.55, PoseIn { weapon: W::Drone, crouch: 1.0, pitch: -0.15, ..b });
+        put(44, 5, -3.8, -69.6, pi - 0.2, PoseIn { weapon: W::Drone, crouch: 1.0, pitch: -0.15, ..b });
+        fpv.still = true;
+        fpv.tanghal = vec![(200, crate::fpv::Kita { pos: up(SPOT + Vec3::new(-5.0, 0.0, -74.2)) + Vec3::Y * 1.32, rot: Quat::from_euler(EulerRot::YXZ, pi - 0.5, -0.12, 0.10), gas: 0.7, dead: false })];
         put(29, 6, -1.3, 50.9, 0.1, PoseIn { weapon: W::Mortar, ..b });
         let at = up(SPOT + Vec3::new(0.0, 0.0, 50.4));
         crate::lipad::spawn_tubo(&mut commands, &lib, &kits, crate::lipad::tubo_at(&isla.0, at, 0.5));
@@ -665,7 +710,7 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
     }
     // mga hawak sa unang-taong view: fp_<baril>, fpa_ (nakatutok), fpr_ (reload), fps_ (takbo)
     let guns = PHOTOS.len() + PLACES.len() + PREFABS.len() + PUNO.len();
-    let hands = p.i.checked_sub(guns).filter(|k| *k < WeaponId::ALL.len() * 5).map(|k| (WeaponId::ALL[k / 5], ["fp", "fpa", "fpr", "fpq", "fps"][k % 5]));
+    let hands = p.i.checked_sub(guns).filter(|k| *k < 19 * 5).map(|k| (WeaponId::ALL.get(k / 5).copied().unwrap_or(WeaponId::Kal50), ["fp", "fpa", "fpr", "fpq", "fps"][k % 5]));
     let hand_name = hands.map(|(w, k)| format!("{k}_{}", w.stats().file));
     if let Some((w, k)) = hands {
         let mut m = PlayerSim::spawn(SPOT, Vec3::ZERO, Mode::Walk);
@@ -677,6 +722,9 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
             "fpq" => if w.stats().bolt { m.cooldown = 60.0 / w.stats().rpm * 0.48 } else { m.reload = w.stats().reload * 0.75 },
             "fps" => m.sprint = 1.0,
             _ => {}
+        }
+        if w == WeaponId::Kal50 {
+            m.mount = Some(64);
         }
         commands.insert_resource(crate::view::FpShow(m));
     }
@@ -713,6 +761,22 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
         if let Projection::Perspective(p) = pr.as_mut() {
             p.fov = 2.0 * ((fov.to_radians() / 2.0).tan() / 1.778).atan();
         }
+    }
+    // tanaw ng drone: static, takip, at puwesto
+    if let Some(k) = name.strip_prefix("fpv_") {
+        let (at, yaw, pitch, roll, link, snow) = match k {
+            "tama" => (Vec3::new(-1.0, 4.6, -113.0), 0.03, -0.24, 0.10, 0.66, 0.22),
+            "hina" => (Vec3::new(30.0, 44.0, 40.0), 0.45, -0.42, -0.30, 0.27, 0.60),
+            "wala" => (Vec3::new(30.0, 44.0, 40.0), 0.45, -0.42, -0.30, 0.10, 0.90),
+            _ => (Vec3::new(16.0, 17.0, 60.0), 0.18, -0.20, 0.22, 0.93, 0.10),
+        };
+        let d = Drone { id: 201, pos: up(SPOT + at), vel: look_dir(yaw, pitch) * 21.0, yaw, pitch, roll, t: 19.0, gas: 0.8, link, dead: false };
+        fpv.photo((k != "suot").then_some(d), snow, if k == "suot" { 0.42 } else { 0.0 });
+        if let (Ok((mut t, ..)), true) = (cam.single_mut(), k != "suot") {
+            *t = crate::fpv::lens(&d);
+        }
+    } else {
+        fpv.photo(None, 0.0, 0.0);
     }
     p.n += 1;
     eprintln!("frame {name} {} {:.1}s natitira {}", p.n, clock.elapsed_secs(), crate::ganda::compiling());

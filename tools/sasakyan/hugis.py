@@ -490,17 +490,26 @@ def tank():
     # ---- turret
     o = V((0, .10, 1.88)); base = [(-.50, 1.16), (.50, 1.16), (1.06, .30), (1.10, -.70), (.82, -1.12), (-.82, -1.12), (-1.10, -.70), (-1.06, .30)]; R = lambda k, z, dy=0.: [V((x * k, y * k + dy + .10, z)) for x, y in base]
     s.loft([R(.80, 1.52), R(1.0, 1.66), R(1.0, 1.86), R(.84, 2.22, -.03), R(.70, 2.27, -.04)], "skin", close=True, smooth=24); s.lathe([(.86, -.42), (.86, -.33)], (0, .10, 1.88), "Z", "loob", 28)
-    for x, y, r in ((-.42, -.12, .27), (.40, -.22, .25)):   # hatch at cupola
+    for x, y, r in ((-.42, -.12, .27),):   # saradong hatch ng kumander
         s.lathe([(r + .05, -.06), (r + .05, .03), (r, .06), (r, .09), (r * .8, .115), (.001, .12)], (x, y, 2.26), "Z", "skin", 20); [s.box((x + math.cos(a) * (r + .06) - .035, y + math.sin(a) * (r + .06) - .035, 2.25), (x + math.cos(a) * (r + .06) + .035, y + math.sin(a) * (r + .06) + .035, 2.32), "kintab", .006) for a in [i * math.tau / 7 for i in range(7)]]
+    # bukas na hatch ng gunner: singsing na umiikot, madilim na loob, at takip na nakatiklop sa likod
+    x, y, r = .40, -.22, .31; s.lathe([(r + .055, -.10), (r + .055, .045), (r + .030, .065), (r, .065), (r - .012, .045), (r - .012, -.10)], (x, y, 2.26), "Z", "skin", 32, True); s.lathe([(r - .010, -.03), (r - .010, -.022), (.001, -.020)], (x, y, 2.26), "Z", "loob", 28)
+    s.lathe([(r + .036, .062), (r + .036, .088), (r + .012, .088), (r + .012, .062)], (x, y, 2.26), "Z", "bakal", 32, True)
+    for i in range(10): a = i * math.tau / 10 + .2; s.box((x + math.cos(a) * (r + .045) - .022, y + math.sin(a) * (r + .045) - .022, 2.24), (x + math.cos(a) * (r + .045) + .022, y + math.sin(a) * (r + .045) + .022, 2.312), "kintab", .005)
+    # takip: nakatiklop palikod, halos nakahiga sa bubong
+    c0, c1 = V((x, y - r - .05, 2.34)), V((x, y - r - .05 - .50, 2.46)); m = (c0 + c1) / 2; u = (c1 - c0).normalized(); n = V((0, u.z, -u.y)); n = n if n.z > 0 else -n
+    s.add(cyl(m - n * .020, m + n * .020, .262, "dark", seg=28, bevel=.010), "skin"); s.add(cyl(m + n * .019, m + n * .026, .215, "dark", seg=28), "loob"); [s.box((x + q * .11 - .025, y - r - .09, 2.27), (x + q * .11 + .025, y - r - .02, 2.36), "bakal", .008) for q in (1, -1)]
     for q in Q:
         for i in range(4): a = V((q * (1.00 + .02 * i), .30 - i * .13, 1.92)); s.add(cyl(a, a + V((q * .15, .10, .12)), .042, "dark", seg=10), "loob")   # bomba ng usok
         s.tube([(q * 1.06, -.15, 1.98), (q * 1.14, -.15, 2.02), (q * 1.12, -.60, 2.02), (q * 1.02, -.60, 1.98)], .013, "bakal", 6)
         s.tube([(q * .70, -1.02, 1.72), (q * .72, -1.52, 1.72), (0, -1.54, 1.72)], .014, "bakal", 6); s.tube([(q * .70, -1.02, 2.02), (q * .72, -1.52, 2.02), (0, -1.54, 2.02)], .014, "bakal", 6); [s.tube([(q * x, y, 1.72), (q * x, y, 2.02)], .010, "bakal", 5) for x, y in ((.72, -1.52), (.36, -1.535), (.71, -1.28))]
     s.box((-.66, -1.48, 1.72), (-.05, -1.08, 1.98), "dalawa", .06); s.box((.02, -1.46, 1.72), (.62, -1.10, 1.92), "loob", .06); s.add(cyl((-.60, -1.28, 2.03), (.55, -1.28, 2.03), .085, "dark", seg=12), "dalawa")   # mga bag at rolyo
     s.tube([(-.78, -.80, 2.18), (-.80, -.84, 3.05), (-.82, -.90, 3.75)], .007, "goma", 5); s.lathe([(.04, 0), (.03, .10)], (-.78, -.80, 2.16), "Z", "loob", 8); s.box((.12, .34, 2.24), (.42, .60, 2.42), "skin", .02); s.box((.16, .598, 2.28), (.38, .606, 2.38), "kintab", .0)
-    # machine gun sa bubong
-    s.tube([(.40, .02, 2.36), (.40, .06, 2.52)], .022, "loob", 8); s.box((.36, -.22, 2.50), (.44, .22, 2.60), "loob", .010); s.add(cyl((.40, .20, 2.555), (.40, .92, 2.565), .016, "dark", seg=8), "loob"); s.box((.27, -.06, 2.48), (.355, .12, 2.60), "dalawa", .008)
     tore = join(s.parts, "tore"); tatlo(tore); tore.data.transform(Matrix.Translation(-o)); tore.location = o; s.parts = []
+    # ---- braso ng machine gun: umiikot sa singsing ng hatch (gitna = gitna ng hatch, sa taas ng singsing)
+    b = V((.40, -.22, 2.34)); s.box((b.x - .10, b.y + .29, b.z - .035), (b.x + .10, b.y + .40, b.z + .020), "bakal", .008); s.tube([(b.x, b.y + .345, b.z), (b.x, b.y + .400, b.z + .075), (b.x, b.y + .520, b.z + .105), (b.x, b.y + .560, b.z + .150), (b.x, b.y + .560, b.z + .295)], .021, "bakal", 10)
+    s.tube([(b.x, b.y + .350, b.z + .01), (b.x, b.y + .555, b.z + .115)], .012, "bakal", 8); [s.add(cyl((b.x + q * .085, b.y + .345, b.z - .02), (b.x + q * .085, b.y + .345, b.z + .045), .024, "dark", seg=14), "kintab") for q in (1, -1)]
+    braso = join(s.parts, "siko"); tatlo(braso); braso.data.transform(Matrix.Translation(-b)); braso.location = b; s.parts = []
     # ---- kanyon
     g = V((0, 1.02, 1.88)); s.loft([[V((x * k, y, 1.88 + z * k)) for x, z in ((-.30, -.17), (-.33, .02), (-.24, .19), (.24, .19), (.33, .02), (.30, -.17))] for y, k in ((.92, 1.), (1.20, 1.), (1.34, .62))], "skin", close=True, smooth=26)
     C_ = lambda y0, y1, r, how="skin", r2=None: s.add(cyl((0, y0, 1.88), (0, y1, 1.88), r, "dark", r2=r2, seg=18, bevel=.002), how)
@@ -511,7 +520,7 @@ def tank():
         for i in range(6):
             y = 1.72 - i * .69; keep, s.parts = s.parts, []; k = 1 if q > 0 else -1; s.lathe([(.27, -.17), (.325, -.17), (.325, -.03), (.27, -.03), (.27, .03), (.325, .03), (.325, .17), (.26, .17)], (0, 0, 0), "X", "goma", 22, True); s.lathe([(.27, .165), (.24, .13), (.12, .10), (.095, .175), (.001, .18)], (0, 0, 0), "X" if q > 0 else "-X", "upuan", 22); s.add(cyl((-.02 * k, 0, 0), (.02 * k, 0, 0), .27, "dark", seg=22, bevel=0), "upuan"); [s.lathe([(.016, 0), (.012, .012)], (k * .118, math.cos(a) * .165, math.sin(a) * .165), "X" if q > 0 else "-X", "bakal", 6) for a in [j * math.tau / 8 for j in range(8)]]
             w = join(s.parts, f"g{len(W)}"); tatlo(w); w.location = (q * 1.205, y, .395); s.parts = keep; W.append(w)
-    s.tapos(W + [tore, baril])
+    s.tapos(W + [tore, baril, braso])
 
 
 def riles(s, q, x0, x1, f, b, taas, gitna=5):

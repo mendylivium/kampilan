@@ -89,8 +89,8 @@ def slide(H, S, T, d, lim=.09, names=("hand",), ang=None):
         if g < SQ * .6: break
         m = max(min(g, .012) * .7, .0008); p = p + d * m; t += m
     return (p, T[1])
-TRIG = dict(ar4=(.018, -.028), rk7=(0, -.029), sm9=(.008, -.031), lr7=(-.025, -.042), p12=(.034, -.010), vk12=(0, -.028), mg5=(-.015, -.030), dm14=(-.002, -.028), au5=(.0145, -.028), k30=(-.006, -.024), s38=(.017, .003), rpg=(.016, -.029), mortar=(.016, -.028))
-CUP = dict(ar4=.225, rk7=.235, lr7=.150, vk12=.290, mg5=.262, dm14=.255, k30=.215, mortar=.215); FIST = dict(sm9=(.118, -.056), au5=(.108, -.045), rpg=(.152, -.045))
+TRIG = dict(ar4=(.018, -.028), rk7=(0, -.029), sm9=(.008, -.031), lr7=(-.025, -.042), p12=(.034, -.010), vk12=(0, -.028), mg5=(-.015, -.030), dm14=(-.002, -.028), au5=(.0145, -.028), k30=(-.006, -.024), s38=(.017, .003), rpg=(.016, -.029), mortar=(.016, -.028), kal50=(.016, -.062))
+CUP = dict(ar4=.225, rk7=.235, lr7=.150, vk12=.290, mg5=.262, dm14=.255, k30=.215, mortar=.215); FIST = dict(sm9=(.118, -.056), au5=(.108, -.045), rpg=(.152, -.045), kal50=(.129, -.098))
 THUMB = dict(p12=(-.0145, .038, .010), s38=(-.0135, .020, .010), k30=(-.020, -.052, .012), lr7=(-.024, -.085, -.020), bolo=None)
 def back(S, y, z, x=0.):
     """Likod ng hawakan sa taas na z: unang labas pagkatapos ng loob, mula sa gatilyo paurong"""
@@ -128,14 +128,16 @@ def main(only=None):
     for sex, who in (("m", "lakan"), ("f", "tala")):
         HR, HL = Hand(who, "r"), Hand(who, "l"); D = R.setdefault(sex, {})
         for g in only or [*TRIG, "bolo", "frag", "smoke", "balisong", "molotov"]:
-            reset(); bpy.ops.import_scene.gltf(filepath=f"{MODELS}/{g}.glb"); O = [o for o in bpy.data.objects if o.type == "MESH"]; bpy.context.view_layer.update(); S = Solid(O); mag = [o for o in O if o.name.startswith("mag")]; E = {}
+            reset(); bpy.ops.import_scene.gltf(filepath=f"{MODELS}/{dict(drone='kontrol').get(g, g)}.glb"); O = [o for o in bpy.data.objects if o.type == "MESH"]; bpy.context.view_layer.update(); S = Solid(O); mag = [o for o in O if o.name.startswith("mag")]; E = {}
             if g in TRIG: r = right(HR, g, S)
+            elif g == "drone": r = fist(HR, S, (.079, -.030, -.002), (-.16, .92, .10), (.96, .10, .30), (-1, 0, 0), th=(.048, .010, .047))
             elif g == "bolo": r = fist(HR, S, (0, -.085, 0), (-.12, .48, -.86), (1, .05, -.05), (-1, 0, 0))
             elif g == "balisong": r = fist(HR, S, (0, -.062, 0), (-.10, .40, -.90), (1, .05, -.05), (-1, 0, 0), th=(-.012, -.018, .004))
             elif g == "molotov": r = fist(HR, S, (0, 0, -.020), (-.30, .94, .10), (.90, .30, .10), (-1, 0, 0), sp=2)
             else: r = fist(HR, S, (0, 0, 0), (-.12, .42, .90), (.30, -.86, .36), (-.25, .9, -.1), sp=3)
             E["r"] = out(HR, *r[:2])
             if g in CUP: l = left_cup(HL, g, S)
+            elif g == "drone": l = fist(HL, S, (-.079, -.030, -.002), (.16, .92, .10), (-.96, .10, .30), (1, 0, 0), th=(-.048, .010, .047))
             elif g in FIST: y, z = FIST[g]; l = fist(HL, S, (0, y, z), (.16, .97, .12), (-.95, .26, -.08), (1, 0, 0), th=(.016, y - .012, z + .030))
             elif g in ("p12", "s38"):
                 S2 = Solid(O, (skin(HR, HR.pose(r[1]), r[0]), HR.faces)); l = fist(HL, S2, (-.006, TRIG[g][0] - .036, TRIG[g][1] - .036), (.40, .86, -.30), (-.88, .44, .10), (1, 0, 0), sp=0, th=(-.0150, TRIG[g][0] + .020, TRIG[g][1] + .016))

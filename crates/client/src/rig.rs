@@ -81,7 +81,7 @@ impl Default for Grips {
         let mut raw: HashMap<String, HashMap<String, HashMap<String, Raw>>> = serde_json::from_str(include_str!("../../../assets/grips.json")).expect("grips.json");
         Grips(["m", "f"].map(|s| {
             let mut g = raw.remove(s).unwrap_or_default();
-            WeaponId::ALL.into_iter().map(|w| {
+            armas().map(|w| {
                 let mut h = g.remove(w.stats().file).unwrap_or_default();
                 let mut get = |k: &str| h.remove(k).map(|r| Grip { p: r.p.into(), q: Quat::from_array(r.q).normalize(), f: std::array::from_fn(|i| Quat::from_array(r.f[i]).normalize()) });
                 (w, Hold { r: get("r"), l: get("l"), m: get("m") })
@@ -95,6 +95,11 @@ impl Grips {
     }
 }
 
+/// Lahat ng may modelong hawak: pati ang machine gun ng tanke at ang controller ng drone.
+pub fn armas() -> impl Iterator<Item = WeaponId> {
+    WeaponId::ALL.into_iter().chain([WeaponId::Kal50, WeaponId::Drone])
+}
+
 pub struct Marks {
     pub muzzle: Vec3,
     pub sight: Vec3,
@@ -106,6 +111,8 @@ pub struct Marks {
 pub fn marks(w: WeaponId) -> Marks {
     let m = |a: [f32; 3], s: [f32; 3], butt: f32, optic: bool| Marks { muzzle: Vec3::new(a[0], a[2], -a[1]), sight: Vec3::new(s[0], s[2], -s[1]), butt, optic };
     match w {
+        WeaponId::Kal50 => m([0., 1.085, 0.010], [0., -0.134, 0.104], 0.30, false),
+        WeaponId::Drone => m([0., 0.05, 0.], [0., 0., 0.05], 0.0, false),
         WeaponId::Kanyon => m([0., 0., 0.], [0., 0., 0.], 0.3, false),
         WeaponId::Ar4 => m([0., 0.52, 0.036], [0., -0.02, 0.093], 0.305, true),
         WeaponId::Rk7 => m([0., 0.56, 0.018], [0., -0.02, 0.0835], 0.345, false),
@@ -338,8 +345,10 @@ fn loose(h: &Hold, k: usize) -> [Quat; 15] {
     let g = if k == 0 { h.r } else { h.l };
     g.map_or([Quat::IDENTITY; 15], |g| g.f.map(|q| Quat::IDENTITY.slerp(q, 0.4)))
 }
+/// Tuktok ng poste ng machine gun mula sa paa ng gunner ng tanke.
+pub const PIHITAN: Vec3 = Vec3::new(0.0, 1.275, -0.46);
 fn is_long(w: WeaponId) -> bool {
-    w.class() == 0
+    w.class() == 0 && w != WeaponId::Drone
 }
 
 /// Ibinabalik ang bawat buto, ang baril, at ang usog ng magasin, lahat sa model space.
@@ -458,7 +467,7 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
 
     // ---- balakang at gulugod ----
     let hip_y = b.rest(0).y - 0.028 - 0.40 * duck + g1(|g| &g.bob, i.phase) * leg * go * 0.8 - 0.035 * run * live + low.max(-0.4);
-    let square = if long { -0.62 + 0.30 * sp } else if pistol { -0.16 } else { -0.22 };
+    let square = if i.weapon == WeaponId::Kal50 { -0.12 } else if i.weapon == WeaponId::Drone { 0.0 } else if long { -0.62 + 0.30 * sp } else if pistol { -0.16 } else { -0.22 };
     let lean = 0.11 * run * ahead.max(-0.3) + 0.14 * sp;
     let hy = square * 0.42 * (1.0 - go * 0.75) - hips.x * ahead;
     b.q[0] = Quat::from_euler(EulerRot::YXZ, hy, -0.05 * ahead * run - 0.10 * duck + hips.y, -hips.z - 0.05 * side * run);
@@ -502,7 +511,13 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
     let pocket = sho(&b, 0) + b.q[2] * Vec3::new(-0.055, 0.005, -0.075);
     let look = Quat::from_rotation_x(i.pitch * live);
     let bob = Vec3::new(i.phase.sin() * 0.014, (i.phase * 2.0).cos() * 0.014, 0.0) * go * (1.0 - 0.6 * aim);
-    let mut gun = if long {
+    let mut gun = if i.weapon == WeaponId::Kal50 {
+        // nakapatong sa poste ng tanke: ang pihitan ang hindi gumagalaw
+        Transform { translation: PIHITAN - look * Vec3::new(0.0, -0.122, -0.173), rotation: look, scale: Vec3::ONE }
+    } else if i.weapon == WeaponId::Drone {
+        // controller sa harap ng tiyan, nakatagilid papunta sa mukha
+        Transform { translation: b.p[2] + b.q[2] * Vec3::new(0.0, -0.20 + 0.006 * (i.time * 2.3).sin(), -0.29), rotation: b.q[2] * Quat::from_euler(EulerRot::YXZ, 0.05 * (i.time * 1.7).sin(), 0.62, 0.04 * (i.time * 2.9).sin()), scale: Vec3::ONE }
+    } else if long {
         let up = {
             let q = look;
             // ang tubo ng rocket launcher ay nakapatong sa balikat, sa labas ng pisngi

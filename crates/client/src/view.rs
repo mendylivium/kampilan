@@ -122,7 +122,7 @@ pub fn setup(mut commands: Commands, server: Res<AssetServer>, lib: Res<Library>
         ))
         .with_children(|p| {
             p.spawn((GunPivot, Transform::default(), Visibility::default())).with_children(|p| {
-                for w in WeaponId::ALL {
+                for w in crate::rig::armas().filter(|w| *w != WeaponId::Drone) {
                     let mut e = p.spawn((ViewModelRoot, ViewModel { w, mag: None, found: false }, Transform::default(), Visibility::Hidden));
                     e.with_children(|p| {
                         p.spawn(WorldAssetRoot(lib.guns[&w].clone()));
@@ -305,6 +305,22 @@ pub fn controls(
     if mouse.pressed(MouseButton::Right) {
         wish.buttons |= btn::AIM;
     }
+    // FPV drone: K para isuot o hubarin ang goggles. Habang lumilipad, sa drone napupunta ang mga pindot.
+    if let Some(m) = s.me {
+        if keys.just_pressed(KeyCode::KeyK) && (m.drone.is_some() || m.drones > 0) {
+            s.send(net::ClientMsg::Fly(m.drone.is_none()));
+        }
+        if m.drone.is_some() {
+            if keys.pressed(KeyCode::KeyF) {
+                wish.buttons |= btn::USE;
+            }
+            wish.prone = false;
+            wish.slot = 255;
+            feel.car_yaw = None;
+            wheel.clear();
+            return;
+        }
+    }
     if keys.just_pressed(KeyCode::KeyB) {
         set.third = !set.third;
     }
@@ -402,7 +418,7 @@ fn gun_melee(w: WeaponId) -> bool {
     w.melee() || w.throwable()
 }
 pub fn camera(
-    session: Option<Res<Session>>, mut wish: ResMut<Wish>, eye: Res<Eye>, set: Res<Settings>, time: Res<Time>, mut feel: ResMut<Feel>, isla: Res<Isla>,
+    session: Option<Res<Session>>, mut wish: ResMut<Wish>, eye: Res<Eye>, set: Res<Settings>, time: Res<Time>, mut feel: ResMut<Feel>, isla: Res<Isla>, fpv: Res<crate::fpv::Goggles>,
     mut cam: Query<(&mut Transform, &mut Projection), With<MainCam>>, mut pivot: Query<&mut Transform, (With<GunPivot>, Without<MainCam>)>, win: Query<&Window, With<PrimaryWindow>>, demo: Option<Res<crate::demo::Demo>>, mut follow: Local<(Vec3, f32)>,
 ) {
     let Ok((mut t, mut proj)) = cam.single_mut() else { return };
@@ -429,7 +445,7 @@ pub fn camera(
     let over = session.as_ref().and_then(|s| s.me).is_some_and(|m| {
         // pagtutok: unang-taong view para magamit ang spanutok ng baril
         let sight = m.aim > 0.02 && !gun_melee(m.weapon());
-        set.third && !sight && (m.mode == Mode::Walk || m.mode == Mode::Ride && m.car.is_none())
+        set.third && !sight && m.drone.is_none() && !fpv.on() && (m.mode == Mode::Walk || m.mode == Mode::Ride && m.car.is_none())
     });
     let step = dt / 0.16;
     if over {
@@ -447,6 +463,10 @@ pub fn camera(
     wish.shift = feel.owe;
     if let Some(p) = demo.as_ref().and_then(|d| d.camera) {
         *t = p;
+    } else if let Some(p) = fpv.cam {
+        *t = p;
+        wish.shift = Vec2::ZERO;
+        *follow = (t.translation, 0.0);
     } else if let Some(s) = &session {
         feel.shake = (feel.shake - dt * 2.2).max(0.0);
         let k = feel.shake * feel.shake * 0.03;
@@ -585,7 +605,7 @@ pub fn camera(
         t.look_at(at.with_y(g + 1.08) + r * Vec3::new(0.62, 0.0, 0.0), Vec3::Y);
     }
     if let Projection::Perspective(p) = proj.as_mut() {
-        let base = if session.is_some() { set.fov } else { 62.0 };
+        let base = if fpv.on() && demo.as_ref().is_none_or(|d| d.camera.is_none()) { crate::fpv::LENTE } else if session.is_some() { set.fov } else { 62.0 };
         let t = (base.to_radians() / 2.0).tan() / aspect * zoom;
         p.fov = 2.0 * t.atan();
         // laging 50 degrees ang itsura ng baril kahit anong FOV o zoom
@@ -652,6 +672,7 @@ pub fn viewmodel(
     }
     let hide = demo.as_ref().is_some_and(|d| d.camera.is_some()) || f.back > 0.35;
     let me = session.as_ref().and_then(|s| s.me).filter(|m| !hide && !m.down && session.as_ref().is_none_or(|s| s.helping().is_none()) && (m.mode == Mode::Walk && !m.swimming() || m.mode == Mode::Ride && m.car.is_none()));
+    let me = me.filter(|m| m.drone.is_none_or(|_| f.drop < 0.97));
     let me = show.as_ref().map(|s| s.0).or(me);
     if let Some(s) = &show {
         (f.drop, f.kick, f.sprint) = (0.0, 0.0, s.0.sprint);
@@ -668,6 +689,9 @@ pub fn viewmodel(
         }
         if m.heal > 0.0 {
             f.drop = (f.drop + dt * 5.0).min(0.85);
+        }
+        if m.drone.is_some() {
+            f.drop = (f.drop + dt * 4.0).min(1.0);
         }
     }
     let mut shown = false;
@@ -705,6 +729,7 @@ pub fn viewmodel(
             WeaponId::Frag | WeaponId::Smoke => Vec3::new(0.13, -0.12, -0.34),
             WeaponId::Molotov => Vec3::new(0.15, -0.125, -0.40),
             WeaponId::Mg5 => Vec3::new(0.115, -0.165, -0.40),
+            WeaponId::Kal50 => Vec3::new(0.035, -0.190, -0.47),
             WeaponId::Rpg => Vec3::new(0.150, -0.150, -0.34),
             WeaponId::Mortar => Vec3::new(0.150, -0.215, -0.40),
             WeaponId::Au5 => Vec3::new(0.105, -0.155, -0.36),
@@ -728,7 +753,9 @@ pub fn viewmodel(
         p += Vec3::new(-j.y * 0.05, -j.x * 0.10, j.x * 0.16);
         // takbo: nakapahilis ang baril sa dibdib
         let sp = smooth(f.sprint);
-        if v.w.class() == 0 {
+        if v.w == WeaponId::Kal50 {
+            // nakapatong sa poste: hindi umuugoy sa hakbang
+        } else if v.w.class() == 0 {
             p += Vec3::new(-0.035, -0.035, 0.055) * sp;
             r = Quat::from_euler(EulerRot::YXZ, 0.62 * sp + 0.05 * f.bob.sin() * sp, -0.20 * sp, 0.22 * sp) * r;
         } else {
@@ -984,7 +1011,7 @@ pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session
             SimEvent::Splash => sfx.play("splash", 0.8, None),
             SimEvent::Vault => sfx.play("throw", 0.5, None),
             // pinapatunog ng server para sa lahat
-            SimEvent::Horn | SimEvent::Rev | SimEvent::Give(_) => {}
+            SimEvent::Horn | SimEvent::Rev | SimEvent::Give(_) | SimEvent::Sabog(_) | SimEvent::Bitaw => {}
             SimEvent::Sira(_) => {
                 feel.shake = feel.shake.max(0.45);
                 feel.tulak_v += 4.0;
@@ -1031,7 +1058,7 @@ pub fn own_steps(session: Option<Res<Session>>, eye: Res<Eye>, time: Res<Time>, 
 /// Hangin sa pagbagsak at ugong ng eroplano: palaging tumutunog, lakas lang ang nagbabago.
 #[derive(Component)]
 pub struct Loop(pub &'static str);
-pub fn loops(session: Option<Res<Session>>, set: Res<Settings>, cam: Query<&GlobalTransform, With<MainCam>>, mut q: Query<(&Loop, &mut AudioSink)>, time: Res<Time>, mut now: Local<[f32; 5]>, kits: Res<Kits>, sky: Res<crate::panahon::Panahon>) {
+pub fn loops(session: Option<Res<Session>>, set: Res<Settings>, cam: Query<&GlobalTransform, With<MainCam>>, mut q: Query<(&Loop, &mut AudioSink)>, time: Res<Time>, mut now: Local<[f32; 6]>, fpv: Res<crate::fpv::Goggles>, kits: Res<Kits>, sky: Res<crate::panahon::Panahon>) {
     let ear = cam.single().map_or(Vec3::ZERO, |c| c.translation());
     let (mut wind, mut hum) = (0.0, 0.0);
     if let Some(s) = &session && kits.ready() {
@@ -1050,10 +1077,10 @@ pub fn loops(session: Option<Res<Session>>, set: Res<Settings>, cam: Query<&Glob
     // ulan: sa labas, o tumatama sa bubong sa ibabaw
     let wet = if session.is_some() && kits.ready() && sky.now == net::Sky::Ulan { 1.0 } else { 0.0 };
     let (out, under) = if sky.roof { (0.14, 0.55) } else { (0.50, 0.0) };
-    for (n, v) in now.iter_mut().zip([wind, hum, wet * out, wet * under, session.as_ref().and_then(|s| s.me).map_or(0.0, |m| m.down as i32 as f32 * 0.85)]) {
+    for (n, v) in now.iter_mut().zip([wind, hum, wet * out, wet * under, session.as_ref().and_then(|s| s.me).map_or(0.0, |m| m.down as i32 as f32 * 0.85), if fpv.on() { 0.03 + 0.42 * fpv.snow * fpv.snow } else { 0.0 }]) {
         *n += (v - *n) * k;
     }
     for (l, mut a) in &mut q {
-        a.set_volume(bevy::audio::Volume::Linear(now[["wind", "hum", "ulan", "ulan_loob", "pintig"].iter().position(|n| *n == l.0).unwrap_or(0)] * set.volume));
+        a.set_volume(bevy::audio::Volume::Linear(now[["wind", "hum", "ulan", "ulan_loob", "pintig", "static"].iter().position(|n| *n == l.0).unwrap_or(0)] * set.volume));
     }
 }

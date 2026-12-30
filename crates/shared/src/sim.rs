@@ -157,6 +157,11 @@ pub struct PlayerSim {
     pub shots: u32,
     /// Bwelo ng ibinabato: 0 wala, 1 handa nang bitawan.
     pub wind: f32,
+    /// Dalang FPV drone, at ang pinalilipad ngayon.
+    pub drones: u8,
+    pub drone: Option<Drone>,
+    /// Bala sa sinturon ng machine gun na hawak sa tanke; None kung wala sa machine gun.
+    pub mount: Option<u16>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -179,6 +184,10 @@ pub enum SimEvent {
     Horn,
     /// Binomba ng driver ang silinyador (jeep lang).
     Rev,
+    /// Pumutok ang FPV drone dito.
+    Sabog(Vec3),
+    /// Binitawan o nawalan ng kontak ang drone: babagsak ito.
+    Bitaw,
     /// Bumagsak ang pala ng backhoe dito.
     Dig(Vec3),
     /// Nabali o nagiba ng minamaneho ang puno o kubong ito.
@@ -207,15 +216,21 @@ impl PlayerSim {
         PlayerSim {
             pos, vel, yaw: (-vel.x).atan2(-vel.z), pitch: 0.0, crouch: 0.0, prone: 0.0, vault: None, seat: None, car: None, aim: 0.0, sprint: 0.0, grounded: mode == Mode::Walk, mode, down: false, slots: [None, None, None, Some(WeaponId::Bolo), None],
             slot: 3, mag: [0; 3], pool: [0; 7], frags: 0, smokes: 0, molos: 0, heals: [0; 2], vest: (0, 0), helmet: (0, 0), cooldown: 0.4, reload: 0.0, heal: 0.0, heal_kind: 0, trigger: true, jump_held: true,
-            bloom: 0.0, punch: [0.0; 2], give: 0.0, streak: 0.0, shots: 0, wind: 0.0,
+            bloom: 0.0, punch: [0.0; 2], give: 0.0, streak: 0.0, shots: 0, wind: 0.0, drones: 0, drone: None, mount: None,
         }
     }
 
     pub fn weapon(&self) -> WeaponId {
+        if self.mount.is_some() {
+            return WeaponId::Kal50;
+        }
         self.slots[(self.slot as usize).min(4)].unwrap_or(WeaponId::Bolo)
     }
     /// Bala sa magasin at sa bag ng hawak na baril.
     pub fn rounds(&self) -> Option<(u16, u16)> {
+        if let Some(n) = self.mount {
+            return Some((n, u16::MAX));
+        }
         let a = self.weapon().stats().ammo?;
         Some((self.mag[self.slot as usize], self.pool[a as usize]))
     }
@@ -270,6 +285,7 @@ impl PlayerSim {
             Item::Frag => n.min((MAX_THROW - self.frags.min(MAX_THROW)) as u16),
             Item::Smoke => n.min((MAX_THROW - self.smokes.min(MAX_THROW)) as u16),
             Item::Molotov => n.min((MAX_THROW - self.molos.min(MAX_THROW)) as u16),
+            Item::Drone => n.min((MAX_DRONE - self.drones.min(MAX_DRONE)) as u16),
         }
     }
     /// Dapat bang kusang pulutin? Hindi kailanman pinapalitan ang hawak na baril.
@@ -339,6 +355,7 @@ impl PlayerSim {
             Item::Frag => self.frags += k as u8,
             Item::Smoke => self.smokes += k as u8,
             Item::Molotov => self.molos += k as u8,
+            Item::Drone => self.drones += k as u8,
             _ => {}
         }
         self.sort_throw();
@@ -374,6 +391,7 @@ impl PlayerSim {
         v.push((Item::Frag, self.frags as u16));
         v.push((Item::Smoke, self.smokes as u16));
         v.push((Item::Molotov, self.molos as u16));
+        v.push((Item::Drone, self.drones as u16));
         if self.slots[3] == Some(WeaponId::Balisong) {
             v.push((Item::Gun(WeaponId::Balisong), 0));
         }
@@ -386,10 +404,67 @@ impl PlayerSim {
     /// Babagsak: walang magagawa kundi gumapang.
     pub fn fall_down(&mut self) {
         self.down = true;
+        self.mount = None;
         self.wind = 0.0;
         (self.aim, self.sprint, self.reload, self.heal, self.streak, self.punch, self.give) = (0.0, 0.0, 0.0, 0.0, 0.0, [0.0; 2], 0.0);
     }
+    /// Nasa drone ang isip ng piloto: nakaluhod lang ang katawan.
+    fn flying(&mut self, mut d: Drone, i: &Input, w: &World, ev: &mut Vec<SimEvent>) {
+        let still = Input { buttons: btn::CROUCH, slot: 255, ..*i };
+        self.movement(&still, w, false, ev);
+        self.cooldown = 0.4;
+        let armed = d.t > SUOT + 0.4;
+        let hit = d.step(i, self.eye(), w);
+        self.drone = Some(d);
+        if matches!(hit, Tama::Bangga(_)) || armed && i.has(btn::FIRE) && !self.trigger {
+            ev.push(SimEvent::Sabog(d.pos));
+        } else if d.dead || i.has(btn::USE) && armed {
+            ev.push(SimEvent::Bitaw);
+        }
+        self.trigger = i.has(btn::FIRE);
+    }
+    /// Machine gun ng tanke: walang ubos ang bala pero kailangang palitan ang sinturon.
+    fn gunning(&mut self, i: &Input, ev: &mut Vec<SimEvent>) {
+        let st = WeaponId::Kal50.stats();
+        let n = self.mount.unwrap_or(0);
+        self.pitch = self.pitch.clamp(-0.42, 1.0);
+        self.cooldown = (self.cooldown - DT).max(0.0);
+        self.bloom = (self.bloom - DT * 5.0).max(0.0);
+        self.streak = (self.streak - DT * 9.0).max(0.0);
+        let fire = i.has(btn::FIRE) && n > 0 && self.reload == 0.0;
+        if !fire {
+            self.punch = self.punch.map(|p| p * (-7.5 * DT).exp());
+        }
+        let aim = i.has(btn::AIM) && self.reload == 0.0;
+        self.aim = (self.aim + if aim { DT / 0.20 } else { -DT / 0.14 }).clamp(0.0, 1.0);
+        if self.reload > 0.0 {
+            self.reload = (self.reload - DT).max(0.0);
+            if self.reload == 0.0 {
+                self.mount = Some(st.mag);
+            }
+        } else if self.cooldown == 0.0 && (n == 0 || n < st.mag && i.has(btn::RELOAD)) {
+            self.reload = st.reload;
+            ev.push(SimEvent::Reload);
+        } else if fire && self.cooldown == 0.0 {
+            self.mount = Some(n - 1);
+            self.cooldown = 60.0 / st.rpm;
+            self.shots = self.shots.wrapping_add(1);
+            let k = self.shots.wrapping_mul(32);
+            let (a, m) = (hash(k) * std::f32::consts::TAU, hash(k + 1).sqrt() * self.spread_deg().to_radians());
+            let (yaw, pitch) = (self.yaw + self.punch[1] + a.cos() * m, self.pitch + self.punch[0] + WeaponId::Kal50.zeroed() + a.sin() * m);
+            ev.push(SimEvent::Fire { weapon: WeaponId::Kal50, origin: self.eye(), dir: look_dir(yaw, pitch), pellet: 0 });
+            self.bloom = (self.bloom + st.spread[2]).min(st.spread[3]);
+            let luck = hash(k + 31) - 0.5;
+            self.punch[0] = (self.punch[0] + (st.recoil.0 * (1.0 + luck * 0.5)).to_radians()).min(0.035);
+            self.punch[1] = (self.punch[1] + (st.recoil.1 * luck * 2.0).to_radians()).clamp(-0.03, 0.03);
+            self.streak += 1.0;
+        }
+        self.trigger = i.has(btn::FIRE);
+    }
     pub fn step(&mut self, i: &Input, w: &World, ev: &mut Vec<SimEvent>) {
+        if let Some(d) = self.drone {
+            return self.flying(d, i, w, ev);
+        }
         let crawl = Input { buttons: i.buttons & (btn::FWD | btn::BACK | btn::LEFT | btn::RIGHT) | btn::PRONE, slot: 255, ..*i };
         let i = if self.down { &crawl } else { i };
         self.yaw = if i.yaw.is_finite() { i.yaw } else { 0.0 };
@@ -430,6 +505,10 @@ impl PlayerSim {
         (self.prone, self.sprint, self.vault, self.grounded) = (0.0, 0.0, None, true);
         let seat = self.seat.map_or(0, |s| s.seat);
         let Some(mut c) = self.car else {
+            if self.mount.is_some() {
+                self.crouch = 0.0;
+                return self.gunning(i, ev);
+            }
             // pasahero: puwedeng bumaril; ang server ang naglalagay ng `pos`
             return self.weapons(i, w, ev);
         };

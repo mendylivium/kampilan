@@ -11,6 +11,9 @@ Mouse 1 putok | Mouse 2 tutok | R reload | F pulot, buksan ang crate, sakay o ba
 Jeep, tricycle, Rider 150, Touch 150, TROPA EV: WASD maneho | Space preno | Mouse 1 busina | Mouse 2 bomba (jeep) | E lipat ng upuan
 Tanke: nasa Kampo, o hulog ng eroplano. WASD takbo | mouse turret | Mouse 1 putok ng kanyon. RPG, mortar at granada lang ang nakakasira.
   Mabigat ang turret: mga 7 segundo ang kalahating ikot. Iharap agad ang tanke sa kalaban.
+  Apat ang sakay: driver, gunner sa taas (Kal .50: Mouse 1 putok, Mouse 2 tutok, R palit sinturon), at dalawang pasahero. E lipat ng upuan.
+FPV drone (nasa supply crate, minsan nasa lupa): K isuot ang goggles | mouse tingin | WASD lipad | Space taas | Ctrl baba | Shift bilis
+  Mouse 1 pasabugin | F bitawan. 80 segundo ang baterya, mga 430 m ang abot. Kapag napatay ka, babagsak ang drone.
 Puno, kubo, bakod, kahon at bariles: nasisira kapag binangga ng sasakyan o nasabugan. Ang kubo ay nasusunog din sa molotov at granada.
 Backhoe at bulldozer: nasa ginagawang kalsada sa San Pedro. WASD takbo | Mouse 2 busina.
   Backhoe: mouse ikot at braso, Mouse 1 hampas ng pala. Bulldozer: Mouse 1 angat o baba ng talim.
