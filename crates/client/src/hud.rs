@@ -737,6 +737,8 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                 }
                 _ if car.is_some_and(|c| c.2 == Hop::Hang) => "Pwedeng bumaril habang nakasabit".into(),
                 _ if car.is_some_and(|c| c.1.armor()) => "WASD   mouse turret   click putok ng kanyon".into(),
+                _ if car.is_some_and(|c| c.1 == Ride::Hukay) => "WASD   mouse braso at ikot   click hampas ng pala".into(),
+                _ if car.is_some_and(|c| c.1 == Ride::Dozer) => "WASD   click angat o baba ng talim".into(),
                 _ if car.is_some() => "WASD   SPACE preno   click busina".into(),
                 _ => String::new(),
             },
@@ -772,6 +774,10 @@ let base = format!("{:.0} km/h      Kondisyon {hp}%", c.map_or(0.0, |c| c.now.sp
                             format!("{base}      E  Lipat upuan      F  Baba")
                         } else if c.is_some_and(|c| c.now.kind.armor()) {
                             format!("{base}      Mouse  Turret      Click  Kanyon      SPACE  Preno      E  Upuan      F  Baba")
+                        } else if c.is_some_and(|c| c.now.kind == Ride::Hukay) {
+                            format!("{base}      Mouse  Ikot at braso      Click  Hampas ng pala      Kanan  Busina      F  Baba")
+                        } else if c.is_some_and(|c| c.now.kind == Ride::Dozer) {
+                            format!("{base}      Click  Angat o baba ng talim      Kanan  Busina      E  Upuan      F  Baba")
                         } else if c.is_some_and(|c| c.now.kind == Ride::Jeep) {
                             format!("{base}      SPACE  Preno      Click  Busina      Kanan  Bomba      E  Upuan      F  Baba")
                         } else {

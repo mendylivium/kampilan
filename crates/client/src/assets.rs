@@ -83,7 +83,7 @@ impl Library {
 
 /// Modelo at pintura ng sasakyan. May dalawang disenyo ang jeep: ang una (0-3) at ang may bilog na likod (4 pataas).
 /// Mga modelo ng sasakyan; sa cars.rs pinipinturahan.
-const KOTSE: [&str; 7] = ["jeep", "jeepb", "trike", "motor", "scoot", "ebike", "tank"];
+const KOTSE: [&str; 9] = ["jeep", "jeepb", "trike", "motor", "scoot", "ebike", "tank", "hukay", "dozer"];
 pub fn body(k: shared::Ride, paint: u8) -> (&'static str, u8) {
     let p = paint % k.stats().paints;
     if k == shared::Ride::Jeep && p >= 4 { ("jeepb", p - 4) } else { (k.stats().file, p) }
@@ -117,11 +117,11 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     let mut skins = HashMap::new();
     let names: Vec<String> = [
         "asphalt", "floor", "concrete", "container0", "container1", "container2", "container3", "metal", "steel", "bark", "rail", "wood", "burlap", "paint", "wallin", "hollow", "bamboo", "roof", "yero", "tiles", "planks", "pawid", "bato1", "bato2",
-        "k30_acc", "trapal", "graba", "tinda", "korte", "rocket", "bala81", "mortar_t", "sunog",
+        "k30_acc", "trapal", "graba", "tinda", "korte", "rocket", "bala81", "mortar_t", "sunog", "tatak", "paninda",
     ]
     .into_iter()
     .map(String::from)
-    .chain([("jeep", 4), ("jeepb", 6), ("trike", 6), ("motor", 8), ("scoot", 5), ("ebike", 5), ("tank", 2)].into_iter().flat_map(|(k, n)| (0..n).map(move |i| if i == 0 { k.to_string() } else { format!("{k}{i}") })))
+    .chain([("jeep", 4), ("jeepb", 6), ("trike", 6), ("motor", 8), ("scoot", 5), ("ebike", 5), ("tank", 2), ("hukay", 2), ("dozer", 2)].into_iter().flat_map(|(k, n)| (0..n).map(move |i| if i == 0 { k.to_string() } else { format!("{k}{i}") })))
     .chain(WeaponId::ALL.iter().map(|w| w.stats().file.to_string()))
     .chain(LOOKS.iter().map(|l| l.0.to_string()))
     // mga props na na-scan; galing sa mga modelo ng gusali
@@ -131,7 +131,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     let mut lamps: HashMap<&str, Handle<Image>> = HashMap::new();
     let lm = crate::knob("LM", 330.0);
     for n in &names {
-        let shared = ["container", "jeepb", "jeep", "trike", "motor", "scoot", "ebike", "tank"].into_iter().find(|k| n.starts_with(k)).unwrap_or(n);
+        let shared = ["container", "jeepb", "jeep", "trike", "motor", "scoot", "ebike", "tank", "hukay", "dozer"].into_iter().find(|k| n.starts_with(k)).unwrap_or(n);
         let (orm, normal) = maps.entry(shared).or_insert_with(|| (img(format!("{shared}_orm.jpg"), false), img(format!("{shared}_n.jpg"), false))).clone();
         let m = StandardMaterial {
             base_color_texture: Some(img(format!("{n}_c.jpg"), true)),
@@ -154,7 +154,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
             let e = img("sunog_e.jpg".into(), true);
             materials.insert("sunog_baga".into(), mats.add(StandardMaterial { emissive: LinearRgba::rgb(2.2, 2.2, 2.2), emissive_texture: Some(e), ..m.clone() }));
         }
-        if let Some(k) = ["motor", "scoot", "ebike", "tank"].into_iter().find(|k| n.starts_with(k)) {
+        if let Some(k) = ["motor", "scoot", "ebike", "tank", "hukay", "dozer"].into_iter().find(|k| n.starts_with(k)) {
             // may nagmamaneho: bukas ang mga ilaw
             let e = lamps.entry(k).or_insert_with(|| img(format!("{k}_e.jpg"), true)).clone();
             materials.insert(format!("{n}_ilaw"), mats.add(StandardMaterial { emissive: LinearRgba::rgb(3.2, 3.2, 3.2), emissive_texture: Some(e), ..m.clone() }));
@@ -178,6 +178,14 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
             for (i, c) in [[0.62, 0.62, 0.62], [0.50, 0.16, 0.11], [0.18, 0.34, 0.24], [0.62, 0.40, 0.28]].into_iter().enumerate() {
                 tint(i, c);
             }
+        }
+        if n == "paint" {
+            // pintura ng mga tindahan: ang kulay ay nasa mismong modelo, hindi nag-iiba bawat gusali
+            materials.insert("pinta".into(), mats.add(StandardMaterial { base_color: Color::linear_rgb(1.75, 1.75, 1.72), ..m.clone() }));
+        }
+        if n == "tiles" {
+            // malinis at maputing sahig ng tindahan
+            materials.insert("baldosa".into(), mats.add(StandardMaterial { base_color: Color::linear_rgb(2.5, 2.5, 2.45), ..m.clone() }));
         }
         materials.insert(n.to_string(), mats.add(m));
     }
@@ -208,6 +216,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     }
     materials.insert("brass".into(), mats.add(plain(0.8, 0.62, 0.3, 0.35, 1.0)));
     materials.insert("pane".into(), mats.add(plain(0.10, 0.115, 0.125, 0.09, 0.0)));
+    materials.insert("panel".into(), mats.add(plain(1.0, 1.0, 1.0, 0.42, 0.0)));
     materials.insert("lens".into(), mats.add(plain(0.05, 0.1, 0.2, 0.08, 0.3)));
     materials.insert("glass".into(), mats.add(StandardMaterial { base_color: Color::srgba(0.6, 0.75, 0.9, 0.06), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.1, ..default() }));
     materials.insert("lampglow".into(), mats.add(StandardMaterial { base_color: Color::WHITE, emissive: LinearRgba::rgb(5000.0, 4300.0, 3300.0), ..default() }));

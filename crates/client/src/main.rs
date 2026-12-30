@@ -144,7 +144,7 @@ fn main() {
         app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(60));
     }
     if let Some(dir) = photo {
-        app.add_systems(Update, (cars::parade, krate::samples));
+        app.add_systems(Update, ((cars::parade, cars::tikas), krate::samples));
         app.insert_resource(demo::Photo::new(dir, opt("--only"))).add_systems(PostUpdate, demo::photo.before(TransformSystems::Propagate));
     }
     if let Some(dir) = opt("--demo-ride").or(opt("--demo-armas")).or(opt("--demo-tanke")) {

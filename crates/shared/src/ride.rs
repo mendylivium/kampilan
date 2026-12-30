@@ -14,6 +14,9 @@ pub enum Ride {
     Ebike,
     /// Tanke: nasa kampo, o hulog ng eroplano.
     Tank,
+    /// Backhoe at bulldozer: sa ginagawang kalsada lang.
+    Hukay,
+    Dozer,
 }
 /// Pinakamaraming upuan, at ang unang upuan ng nakasabit sa likod ng jeep.
 pub const SEATS: usize = 10;
@@ -85,7 +88,29 @@ impl Ride {
                 seats: &[(0.0, 1.30, 0.40, 0.0), (0.95, 1.62, -1.95, -Q), (-0.95, 1.62, -1.95, Q), (0.0, 1.62, -2.35, Q * 2.0)],
                 plates: &[([-1.55, 0.30, -2.85], [1.55, 1.48, 2.85]), ([-1.02, 1.48, -1.05], [1.02, 2.30, 1.25])],
             },
+            // unang plate: uod (hindi umiikot); ang iba ay sumasabay sa ikot ng katawan
+            Ride::Hukay => &RideStats {
+                name: "BACKHOE", file: "hukay", hull: &[(0.0, 0.55), (0.0, -0.55)], radius: 1.22, tall: 2.7,
+                wheels: &[(-1.0, 1.15, 0.36), (1.0, 1.15, 0.36), (-1.0, -1.15, 0.36), (1.0, -1.15, 0.36)], steers: 0, paints: 2, base: 2.3, top: 6.5, accel: 2.6, turn: 0.55, hp: 3000.0,
+                seats: &[(-0.75, 1.62, 0.28, 0.0)],
+                plates: &[([-1.24, 0.05, -1.55], [1.24, 0.92, 1.55]), ([-1.2, 0.98, -1.95], [1.2, 1.95, -0.25]), ([0.35, 1.1, -0.25], [1.2, 1.55, 0.75]), ([-1.2, 1.0, -0.25], [-0.3, 1.45, 1.12])],
+            },
+            // unang plate: ang talim, na umaangat at bumababa
+            Ride::Dozer => &RideStats {
+                name: "BULLDOZER", file: "dozer", hull: &[(-0.72, 1.75), (0.72, 1.75), (0.0, 0.3), (0.0, -1.0)], radius: 1.02, tall: 2.7,
+                wheels: &[(-1.0, 1.25, 0.40), (1.0, 1.25, 0.40), (-1.0, -1.25, 0.40), (1.0, -1.25, 0.40)], steers: 0, paints: 2, base: 2.5, top: 8.0, accel: 3.0, turn: 0.55, hp: 3800.0,
+                seats: &[(0.0, 1.60, -0.55, 0.0), (1.0, 1.24, 0.20, -Q), (-1.0, 1.24, 0.20, Q)],
+                plates: &[([-1.62, 0.05, 2.18], [1.62, 1.26, 2.52]), ([-0.58, 0.55, 0.05], [0.58, 1.72, 1.80]), ([-1.28, 0.05, -1.70], [1.28, 1.08, 1.70]), ([-0.85, 1.08, -1.65], [0.85, 1.75, -0.95])],
+            },
         }
+    }
+    /// Gumagapang sa uod: umiikot kahit nakahinto, at hindi natutumba o nayuyupi.
+    pub fn uod(self) -> bool {
+        matches!(self, Ride::Tank | Ride::Hukay | Ride::Dozer)
+    }
+    /// Dinudurog ang nababangga.
+    pub fn durog(self) -> bool {
+        matches!(self, Ride::Tank | Ride::Dozer)
     }
     /// Nakabaluti: hindi tinatablan ng bala, at nakatago ang driver.
     pub fn armor(self) -> bool {
@@ -115,12 +140,21 @@ pub struct Car {
     /// Segundo bago makabomba ulit; sa tanke, bago makaputok ulit ang kanyon.
     pub rev: f32,
     /// Tanke: ikot ng turret mula sa harap ng katawan, at angat ng kanyon.
+    /// Backhoe: ikot ng katawan, at ang braso (-1 nakabaon, 0 nakabitbit, 1 nakataas).
+    /// Bulldozer: gustong lagay ng talim (0 o 1), at ang angat nito ngayon.
     pub turret: f32,
     pub gun: f32,
 }
 /// Gitna ng turret ng tanke (kanan, taas, pasulong); layo ng bisagra ng kanyon mula rito, at haba ng kanyon.
 pub const TORE: Vec3 = Vec3::new(0.0, 1.88, 0.10);
 pub const KANYON: (f32, f32) = (0.92, 3.05);
+/// Backhoe: gitna ng umiikot na katawan; bisagra ng braso mula rito (kanan, taas, pasulong); haba ng bisig, siko at pala.
+pub const HUKAY: Vec3 = Vec3::new(0.0, 0.98, 0.0);
+pub const BISIG: (Vec3, f32, f32, f32) = (Vec3::new(0.10, 0.62, 0.80), 3.0, 2.0, 0.95);
+/// Tagal ng isang hampas ng pala.
+pub const HAMPAS: f32 = 1.5;
+/// Bulldozer: bisagra ng talim (taas, pasulong) at pinakamataas na angat nito (radians).
+pub const TALIM: (f32, f32, f32) = (0.62, 0.20, 0.40);
 /// Dulo ng tambutso ng jeep: kanan, taas, pasulong.
 pub const TAMBUTSO: Vec3 = Vec3::new(0.62, 0.222, -4.0);
 
@@ -151,6 +185,25 @@ impl Car {
         let pivot = self.at(TORE.x, TORE.y, TORE.z) + self.rot() * glam::Quat::from_rotation_y(self.turret) * Vec3::new(0.0, 0.0, -KANYON.0);
         (pivot + q * Vec3::new(0.0, 0.0, -KANYON.1), q * Vec3::NEG_Z)
     }
+    /// Backhoe: anggulo ng bisig, siko at pala mula sa pahalang, ayon sa `gun`.
+    pub fn arm(&self) -> [f32; 3] {
+        let g = self.gun.clamp(-1.0, 1.0);
+        [(0.35, 0.80, 1.13), (-1.05, -1.35, -0.45), (-1.50, -2.75, -2.0)].map(|(lo, mid, hi): (f32, f32, f32)| mid + (hi - lo) * 0.5 * g + ((hi + lo) * 0.5 - mid) * g * g)
+    }
+    /// Backhoe: mga dugtungan ng braso (bisig, siko, pala, ngipin) mula sa gitna ng sasakyan, axes ng laro.
+    pub fn joints(&self) -> [Vec3; 4] {
+        let turn = glam::Quat::from_rotation_y(self.turret);
+        let (b, l) = (BISIG.0, [BISIG.1, BISIG.2, BISIG.3]);
+        let mut p = [Vec3::new(b.x, b.y, -b.z); 4];
+        for (k, a) in self.arm().into_iter().enumerate() {
+            p[k + 1] = p[k] + Vec3::new(0.0, a.sin(), -a.cos()) * l[k];
+        }
+        p.map(|p| Vec3::new(HUKAY.x, HUKAY.y, -HUKAY.z) + turn * p)
+    }
+    /// Kung saan tatama ang pala.
+    pub fn scoop(&self) -> Vec3 {
+        self.pos + self.rot() * self.joints()[3]
+    }
     pub fn rot(&self) -> glam::Quat {
         glam::Quat::from_euler(glam::EulerRot::YXZ, self.yaw, self.pitch, self.roll)
     }
@@ -160,12 +213,17 @@ impl Car {
     /// Kinalalagyan ng player sa upuan (paa ng nakayukong katawan).
     pub fn seat(&self, i: u8) -> Vec3 {
         let s = self.kind.stats().seats;
-        let (r, u, f, _) = s[(i as usize).min(s.len() - 1)];
+        let (mut r, u, mut f, _) = s[(i as usize).min(s.len() - 1)];
+        if self.kind == Ride::Hukay {
+            // sumasabay ang upuan sa ikot ng katawan
+            let (sn, cs) = self.turret.sin_cos();
+            (r, f) = (r * cs - f * sn, f * cs + r * sn);
+        }
         self.at(r, if i >= HANG { u } else { u - 0.42 }, f)
     }
     pub fn facing(&self, i: u8) -> f32 {
         let s = self.kind.stats().seats;
-        self.yaw + s[(i as usize).min(s.len() - 1)].3
+        self.yaw + s[(i as usize).min(s.len() - 1)].3 + if self.kind == Ride::Hukay { self.turret } else { 0.0 }
     }
 
     /// Taas at hilig ayon sa tinatapakan ng mga gulong. Ibinabalik ang taas ng lupa sa gitna.
@@ -206,7 +264,7 @@ impl Car {
         let s = self.kind.stats();
         self.brake = brake || (gas < 0.0 && self.speed > 0.3);
         // manibela: mas maliit ang liko kapag mabilis
-        let mut max = if self.kind == Ride::Tank { s.turn } else { s.turn / (1.0 + (self.speed / 9.0).powi(2)) };
+        let mut max = if self.kind.uod() { s.turn } else { s.turn / (1.0 + (self.speed / 9.0).powi(2)) };
         if s.wheels.len() == 2 {
             // motor: hanggang sa kaya ng hilig lang ang liko, kaya tugma ang banking sa bilis
             max = max.min((LEAN.tan() * 9.8 * s.base / self.speed.powi(2).max(1.0)).atan());
@@ -235,7 +293,7 @@ impl Car {
             if self.speed.abs() < 0.04 && gas == 0.0 {
                 self.speed = 0.0;
             }
-            if self.kind == Ride::Tank {
+            if self.kind.uod() {
                 // uod: umiikot kahit nakahinto
                 let rate = 0.72 - 0.25 * (v.abs() / s.top).min(1.0);
                 self.yaw += self.steer / s.turn * rate * if v < -0.5 { -1.0 } else { 1.0 } * DT;
@@ -325,8 +383,18 @@ impl Car {
         let q = self.rot().inverse();
         let (o, d) = (q * (o - self.pos), q * d);
         let inv = d.recip();
-        self.kind.stats().plates.iter().filter_map(|(a, b)| {
-            let (lo, hi) = (Vec3::new(a[0], a[1], -b[2]), Vec3::new(b[0], b[1], -a[2]));
+        // backhoe: sukatin ang umiikot na katawan ayon sa sarili nitong harap
+        let turn = glam::Quat::from_rotation_y(-self.turret);
+        let (ot, dt) = (turn * o, turn * d);
+        self.kind.stats().plates.iter().enumerate().filter_map(|(n, (a, b))| {
+            let (mut lo, mut hi) = (Vec3::new(a[0], a[1], -b[2]), Vec3::new(b[0], b[1], -a[2]));
+            let (mut o, mut inv) = (o, inv);
+            if self.kind == Ride::Hukay && n > 0 {
+                (o, inv) = (ot, dt.recip());
+            } else if self.kind == Ride::Dozer && n == 0 {
+                let up = (self.gun * TALIM.2).sin() * 2.1;
+                (lo.y, hi.y) = (lo.y + up, hi.y + up);
+            }
             let (t0, t1) = ((lo - o) * inv, (hi - o) * inv);
             let (n, x) = (t0.min(t1).max_element(), t0.max(t1).min_element());
             (n <= x && n > 0.0 && n < limit).then_some(n)
@@ -394,7 +462,7 @@ mod tests {
                 far = far.max(c.pos.distance(start));
                 top = top.max(c.speed);
             }
-            assert!(far > if kind.armor() { 9.0 } else { 15.0 }, "#{n} {kind:?} sa {start} hindi umandar: {far} m, {top} m/s");
+            assert!(far > if kind.uod() { 9.0 } else { 15.0 }, "#{n} {kind:?} sa {start} hindi umandar: {far} m, {top} m/s");
         }
     }
     #[test]

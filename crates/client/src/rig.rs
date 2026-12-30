@@ -448,6 +448,7 @@ pub fn solve(rest: &Rest, hold: &Hold, rifle: &Hold, i: &PoseIn, ground: &dyn Fn
             Ride::Ebike => (-0.055, -0.42, 0.13),
             // nakaupo sa likod ng tanke, nakaunat ang paa sa bakal
             Ride::Tank => (0.30, -0.58, 0.14),
+            Ride::Hukay | Ride::Dozer => (0.02, -0.44, 0.15),
         };
         for (k, m) in [(0usize, 1.0f32), (1, -1.0)] {
             feet[k] = (turn * Vec3::new(wide * m, b.rest(SIDE[k] + FOOT).y + y, z + 0.04 * m), turn * Quat::from_rotation_y(-0.15 * m), 0.0);

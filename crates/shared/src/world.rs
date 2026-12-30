@@ -163,7 +163,7 @@ impl World {
             w.plants.push(Plant { kind, pos, scale, yaw: c[6] as f32 / 255.0 * std::f32::consts::TAU });
         }
         w.pois = raw.pois.into_iter().map(|(n, x, y, z)| (n, Vec3::new(x, y, z))).collect();
-        w.cars = raw.cars.into_iter().map(|(k, x, z, yaw)| (match k { 0 => crate::Ride::Jeep, 1 => crate::Ride::Trike, 2 => crate::Ride::Motor, 3 => crate::Ride::Scoot, 4 => crate::Ride::Ebike, _ => crate::Ride::Tank }, Vec3::new(x, w.height(x, z), z), yaw)).collect();
+        w.cars = raw.cars.into_iter().map(|(k, x, z, yaw)| (match k { 0 => crate::Ride::Jeep, 1 => crate::Ride::Trike, 2 => crate::Ride::Motor, 3 => crate::Ride::Scoot, 4 => crate::Ride::Ebike, 6 => crate::Ride::Hukay, 7 => crate::Ride::Dozer, _ => crate::Ride::Tank }, Vec3::new(x, w.height(x, z), z), yaw)).collect();
         for (i, b) in w.boxes.iter().enumerate() {
             let (a, c) = (gi(b.min.x), gi(b.max.x));
             for gz in gi(b.min.z)..=gi(b.max.z) {

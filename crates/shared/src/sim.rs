@@ -170,6 +170,8 @@ pub enum SimEvent {
     Horn,
     /// Binomba ng driver ang silinyador (jeep lang).
     Rev,
+    /// Bumagsak ang pala ng backhoe dito.
+    Dig(Vec3),
     /// Bumangga ang minamaneho (m/s).
     Crash(f32),
     /// Nakontra ang sipa: itaas nang ganito ang tingin ng player.
@@ -443,6 +445,35 @@ impl PlayerSim {
                 c.speed -= 0.9 * c.turret.cos();
                 self.shots = self.shots.wrapping_add(1);
                 ev.push(SimEvent::Fire { weapon: WeaponId::Kanyon, origin, dir, pellet: 0 });
+            }
+        } else if c.kind == Ride::Hukay {
+            // umiikot ang katawan sa tingin; taas ng tingin = taas ng braso
+            let t = std::f32::consts::TAU;
+            let d = self.yaw - c.yaw - c.turret;
+            let d = d - (d / t).round() * t;
+            c.turret += d.clamp(-0.95 * DT, 0.95 * DT);
+            c.turret -= (c.turret / t).round() * t;
+            if i.has(btn::FIRE) && !self.trigger && c.rev <= 0.0 {
+                c.rev = HAMPAS;
+            }
+            let was = c.gun;
+            let (want, rate) = if c.rev > HAMPAS - 0.55 { (-1.0, 3.8) } else { ((self.pitch * 1.8 + 0.12).clamp(-0.35, 1.0), 1.25) };
+            c.gun += (want - c.gun).clamp(-rate * DT, rate * DT);
+            if was > -0.9 && c.gun <= -0.9 {
+                ev.push(SimEvent::Dig(c.scoop()));
+            }
+            if i.has(btn::AIM) && c.rev <= 0.0 {
+                c.rev = 0.8;
+                ev.push(SimEvent::Horn);
+            }
+        } else if c.kind == Ride::Dozer {
+            if i.has(btn::FIRE) && !self.trigger {
+                c.turret = if c.turret > 0.5 { 0.0 } else { 1.0 };
+            }
+            c.gun += (c.turret - c.gun).clamp(-1.1 * DT, 1.1 * DT);
+            if i.has(btn::AIM) && c.rev <= 0.0 {
+                c.rev = 0.8;
+                ev.push(SimEvent::Horn);
             }
         } else if i.has(btn::FIRE) && !self.trigger {
             ev.push(SimEvent::Horn);

@@ -340,17 +340,7 @@ def gawaan(k):
     for i in range(14): a_, b_ = 2.6 + (i % 4) * .42, 2.9; yy = (i // 4) * .15 + .05; k.solid(a_, yy, b_, a_ + .40, yy + .14, b_ + .5, "burlap", (.92, .9, .84), k="d")
     # panghalo ng semento
     x, z = 2.6, 1.3; k.cyl((x - .25, .95, z), (x + .35, 1.25, z), .42, "paint", KAHEL, 12, .30); k.cyl((x + .35, 1.25, z), (x + .62, 1.38, z), .30, "paint", KAHEL, 12, .20); [k.cyl((x + dx, .05, z + dz), (x, .9, z + dz * .6), .03, "metal", (.4, .4, .42), 5) for dx in (-.5, .5) for dz in (-.42, .42)]; [k.cyl((x - .5, .25, z + dz), (x - .5, .25, z + dz * 1.15), .22, "dark", seg=12) for dz in (-.5, .5)]; k.solid(x - .75, .4, z - .2, x - .4, .9, z + .2, "metal", (.3, .32, .36), k="m"); k.hit(x - .7, 0, z - .5, x + .6, 1.4, z + .5, "m")
-    # backhoe
-    X, Z = 11.6, -1.9
-    for dz in (-.95, .95): k.solid(X - 1.5, .06, Z + dz - .25, X + 1.5, .78, Z + dz + .25, "rail", (.32, .30, .28), k="m", low=True); [k.cyl((X + dx, .40, Z + dz + .25 * (1 if dz > 0 else -1)), (X + dx, .40, Z + dz + .29 * (1 if dz > 0 else -1)), .24, "metal", (.35, .33, .3), 12) for dx in (-1.1, -.37, .37, 1.1)]
-    k.solid(X - .6, .55, Z - .7, X + .6, .85, Z + .7, "metal", (.3, .3, .3), k="m"); k.solid(X - .2, .85, Z - 1.15, X + 1.9, 1.75, Z + 1.15, "paint", DILAW, k="m", low=True); k.solid(X + 1.2, .85, Z - 1.18, X + 1.95, 1.9, Z + 1.18, "paint", (.20, .20, .21), k="m", low=True)
-    k.solid(X - 1.2, .85, Z + .15, X - .2, 1.35, Z + 1.15, "paint", DILAW, k="m", low=True); [k.cube(X + a - .04, 1.35, Z + b - .04, X + a + .04, 2.55, Z + b + .04, "paint", DILAW) for a in (-1.15, -.25) for b in (.2, 1.1)]; k.cube(X - 1.22, 2.55, Z + .13, X - .18, 2.63, Z + 1.17, "paint", DILAW, low=True); k.cube(X - 1.17, 1.4, Z + .24, X - 1.15, 2.5, Z + 1.06, "pane"); k.cube(X - 1.1, 1.4, Z + 1.10, X - .3, 2.5, Z + 1.11, "pane"); k.hit(X - 1.2, 1.35, Z + .13, X - .2, 2.63, Z + 1.17, "m")
-    def braso(a, b, w0, w1, c=DILAW):   # kahong braso sa plane ng x-y
-        a, b = Vector((*a, 0)), Vector((*b, 0)); d = (b - a).normalized(); n_ = Vector((-d.y, d.x, 0)); q = [a + n_ * w0, b + n_ * w1, b - n_ * w1, a - n_ * w0]; f = [(p.x, p.y, Z - .30) for p in q]; g = [(p.x, p.y, Z - .02) for p in q]; k.quad(f, "paint", c, low=True); k.quad(g[::-1], "paint", c, low=True); [k.quad([f[i], g[i], g[(i + 1) % 4], f[(i + 1) % 4]], "paint", c, low=True) for i in range(4)]
-    braso((X - .3, 1.5), (X - 2.2, 3.5), .20, .26); braso((X - 2.2, 3.5), (X - 4.1, 2.9), .26, .16); braso((X - 3.9, 3.15), (X - 4.7, 1.15), .20, .13); k.cyl((X - .8, 1.45, Z - .16), (X - 2.0, 3.0, Z - .16), .06, "metal", (.75, .75, .78), 6); k.cyl((X - 2.3, 3.75, Z - .16), (X - 3.8, 3.4, Z - .16), .05, "metal", (.75, .75, .78), 6)
-    for dz in (-.52, .20): k.quad([(X - 4.9, 1.15, Z + dz), (X - 4.3, 1.1, Z + dz), (X - 4.1, .45, Z + dz), (X - 4.6, .10, Z + dz)], "metal", (.3, .29, .28)); k.quad([(X - 4.6, .10, Z + dz), (X - 4.1, .45, Z + dz), (X - 4.3, 1.1, Z + dz), (X - 4.9, 1.15, Z + dz)], "metal", (.3, .29, .28))
-    for a, b in (((-4.3, 1.1), (-4.1, .45)), ((-4.1, .45), (-4.6, .10))): q = [(X + a[0], a[1], Z - .52), (X + b[0], b[1], Z - .52), (X + b[0], b[1], Z + .20), (X + a[0], a[1], Z + .20)]; k.quad(q, "metal", (.32, .30, .28)); k.quad(q[::-1], "metal", (.32, .30, .28))
-    k.hit(X - 4.9, .1, Z - .5, X - 4.1, 1.15, Z + .2, "m"); k.hit(X - 1.6, 1.9, Z - .32, X - .3, 2.8, Z, "m", True)
+    # ang backhoe at bulldozer ay totoong sasakyan na: nasa lote.py ang paradahan
     for x, z in ((-14.6, .5), (-14.6, 1.8), (-14.6, 3.1), (14.4, .6), (14.4, 2.), (14.4, -3.1), (-11.6, 3.7), (6.9, -3.2)): baril(k, x, z)
     harangan(k, -13.4, 1.8, 2.4, False); harangan(k, 13.6, -1.6, 2.4, False); diyamante(k, -15.6, 3.6, 0); diyamante(k, 15.6, -3.9, 1, "S"); diyamante(k, -13.5, 3.9, 2)
     k.prop("concrete_road_barrier", -7.8, y, -3.9, 0, 1., 500, solid="c") if False else None
@@ -408,6 +398,7 @@ def sarisari(k, v):
 def sarisari1(k): sarisari(k, 1)
 @prefab(512, 40)
 def sarisari2(k): sarisari(k, 2)
+import grocery; grocery.lagay(prefab)
 def main():
     dry = "--dry" in sys.argv; names = [a for a in sys.argv[1:] if a != "--dry"] or list(P); f = "/tmp/isla/prefabs.json"; D = json.load(open(f)) if os.path.exists(f) else {}
     for n in names:

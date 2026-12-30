@@ -269,7 +269,7 @@ pub fn trip(
         }
         return;
     };
-    let near = s.cars.iter().filter(|c| !p.tanke || c.1.now.kind == Ride::Tank).min_by(|a, b| a.1.now.pos.distance(me.pos).total_cmp(&b.1.now.pos.distance(me.pos))).map(|c| (*c.0, c.1.now));
+    let near = s.cars.iter().filter(|c| !p.tanke || c.1.now.kind.uod()).min_by(|a, b| a.1.now.pos.distance(me.pos).total_cmp(&b.1.now.pos.distance(me.pos))).map(|c| (*c.0, c.1.now));
     let Some((id, car)) = near else { return };
     if p.t == 0.0 {
         match what {
@@ -408,6 +408,8 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
     ("ebike_likod", Vec3::new(4.3, 1.65, -73.4), Vec3::new(0.5, 0.95, -69.8), 52.0),
     ("kulay", Vec3::new(-3.9, 1.35, -77.0), Vec3::new(-1.35, 0.62, -81.7), 52.0),
     ("headlight", Vec3::new(-0.35, 1.05, -79.75), Vec3::new(0.24, 0.80, -81.2), 40.0),
+    ("backhoe", Vec3::new(34.0, 1.9, -123.8), Vec3::new(41.0, 1.7, -129.9), 60.0),
+    ("dozer", Vec3::new(30.6, 1.8, -117.2), Vec3::new(24.6, 1.25, -121.7), 60.0),
     ("tanke", Vec3::new(-6.2, 1.9, -119.0), Vec3::new(0.2, 1.25, -126.0), 58.0),
     ("tanke_likod", Vec3::new(5.6, 2.6, -132.4), Vec3::new(0.0, 1.2, -126.2), 56.0),
     ("wasak", Vec3::new(-6.8, 1.8, -136.5), Vec3::new(0.4, 0.9, -143.0), 60.0),
@@ -434,6 +436,16 @@ const PREFABS: &[(&str, &str, Vec3, Vec3, f32)] = &[
     ("korte", "court", Vec3::new(-7.0, 3.4, 6.4), Vec3::new(0.4, 0.0, -0.6), 74.0),
     ("bodega", "bodega", Vec3::new(1.0, 1.8, 3.4), Vec3::new(7.4, 1.6, -5.5), 80.0),
     ("bodega_taas", "bodega", Vec3::new(4.8, 4.8, -1.8), Vec3::new(8.6, 4.0, -6.0), 80.0),
+    ("madali", "madali", Vec3::new(-6.0, 2.0, 13.5), Vec3::new(0.0, 1.9, 3.0), 66.0),
+    ("madali_loob", "madali", Vec3::new(0.2, 1.75, 4.3), Vec3::new(-0.4, 1.3, -3.0), 80.0),
+    ("betamart", "betamart", Vec3::new(5.6, 2.0, 11.5), Vec3::new(0.0, 1.9, 2.0), 66.0),
+    ("betamart_loob", "betamart", Vec3::new(0.8, 1.75, 3.5), Vec3::new(-0.6, 1.3, -2.5), 82.0),
+    ("puregreen", "puregreen", Vec3::new(-8.5, 2.6, 18.5), Vec3::new(0.3, 2.4, 3.0), 70.0),
+    ("puregreen_loob", "puregreen", Vec3::new(-3.4, 1.75, 6.0), Vec3::new(0.8, 1.5, -3.0), 82.0),
+    ("mangronalds", "mangronalds", Vec3::new(-7.5, 2.2, 15.0), Vec3::new(1.0, 2.4, 2.0), 68.0),
+    ("mangronalds_loob", "mangronalds", Vec3::new(-0.4, 1.75, 4.4), Vec3::new(0.5, 1.8, -3.0), 82.0),
+    ("beelijins", "beelijins", Vec3::new(7.5, 2.2, 15.0), Vec3::new(-1.0, 2.4, 2.0), 68.0),
+    ("beelijins_loob", "beelijins", Vec3::new(5.2, 1.75, 4.6), Vec3::new(-2.0, 1.3, -0.6), 82.0),
     ("tindahan", "tindahan", Vec3::new(-4.0, 1.7, 7.4), Vec3::new(0.0, 1.4, 0.0), 66.0),
 ];
 /// Mga larawang nakabase sa mapa mismo, hindi sa SPOT.
@@ -496,12 +508,16 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
             let mut car = Car::park(k, SPOT.x + x, SPOT.z + z, yaw, &isla.0);
             if k == Ride::Tank {
                 (car.turret, car.gun) = (-0.35, 0.07);
+            } else if k == Ride::Hukay {
+                (car.turret, car.gun) = (-0.55, 0.25);
+            } else if k == Ride::Dozer {
+                car.gun = 0.15;
             } else if id >= 14 && id < 16 {
                 (car.roll, car.steer) = (0.46, 0.4);
             }
             let e = crate::cars::spawn_car(&mut commands, &scenes, id, k, paint, Transform::from_translation(car.pos).with_rotation(car.rot()));
-            commands.entity(e).insert(crate::cars::Parade);
-            if id >= 17 {
+            commands.entity(e).insert((crate::cars::Parade, crate::cars::Tikas(car)));
+            if (17..20).contains(&id) {
                 commands.entity(e).insert(crate::yupi::Sira(id != 18));
             }
             for (seat, look, turn, w) in who {
@@ -528,6 +544,9 @@ pub fn photo(mut p: ResMut<Photo>, lib: Res<Library>, kits: Res<Kits>, isla: Res
         ride(17, Ride::Jeep, 1, 0.8, -143.0, pi - 0.8, &[]);
         ride(18, Ride::Jeep, 5, 6.2, -145.0, pi - 0.4, &[]);
         ride(19, Ride::Motor, 7, -3.4, -140.6, pi + 0.9, &[]);
+        // sa ginagawang kalsada, kung saan talaga sila nakaparada
+        ride(20, Ride::Hukay, 0, 42.0, -129.9, 2.1, &[(0, 1, 0.0, W::Ar4)]);
+        ride(21, Ride::Dozer, 0, 24.0, -121.6, -1.45, &[(0, 7, 0.0, W::Ar4), (1, 4, 0.3, W::Sm9)]);
         // nakahilig sa liko
         ride(14, Ride::Motor, 5, -0.9, -92.0, pi + 0.5, &[(0, 8, 0.0, W::Ar4)]);
         ride(15, Ride::Scoot, 4, 0.7, -93.6, pi + 0.45, &[(0, 4, 0.0, W::Ar4)]);

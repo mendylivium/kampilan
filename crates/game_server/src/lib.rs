@@ -590,7 +590,7 @@ impl Game {
         let mut rng = rand::rng();
         self.cars.clear();
         for (kind, at, yaw) in self.world.cars.clone() {
-            if self.cars.len() < 90 && (kind == Ride::Tank || rng.random_bool(0.8)) {
+            if self.cars.len() < 90 && (kind.uod() || rng.random_bool(0.8)) {
                 self.cars.push(Parked { car: Car::park(kind, at.x, at.z, yaw, &self.world), paint: rng.random_range(0..kind.stats().paints), hp: kind.stats().hp, seats: [None; SEATS], awake: 0, by: None, burn: None, crash: 0 });
             }
         }
@@ -762,10 +762,10 @@ impl Game {
                 if rel > 0.0 {
                     self.cars[a].car.speed += (n * rel * 1.2 * (1.0 - heavy)).dot(f(&ca));
                     self.cars[b].car.speed -= (n * rel * 1.2 * heavy).dot(f(&cb));
-                    if rel > 5.0 {
+                    if rel > if ca.kind == Ride::Dozer || cb.kind == Ride::Dozer { 2.0 } else { 5.0 } {
                         let by = self.cars[a].seats[0];
-                        // nadudurog ng tanke ang nadaraanan
-                        let (ta, tb) = (ca.kind.armor(), cb.kind.armor());
+                        // nadudurog ng tanke at bulldozer ang nadaraanan
+                        let (ta, tb) = (ca.kind.durog(), cb.kind.durog());
                         self.hurt_car(a, rel * 9.0 * if ta && !tb { 0.1 } else if tb { 4.0 } else { 1.0 }, None);
                         self.hurt_car(b, rel * 12.0 * if tb && !ta { 0.1 } else if ta { 6.0 } else { 1.0 }, by);
                     }
@@ -797,7 +797,7 @@ impl Game {
             }
             let (pos, h, sq) = (p.sim.pos, p.sim.height(), p.squad);
             let hit = self.cars.iter().enumerate().find_map(|(k, c)| {
-                let push = c.car.speed.abs() > 4.0 && c.car.kind.stats().hull.iter().any(|(x, z)| {
+                let push = c.car.speed.abs() > if c.car.kind == Ride::Dozer { 2.2 } else { 4.0 } && c.car.kind.stats().hull.iter().any(|(x, z)| {
                     let q = c.car.at(*x, 0.0, *z);
                     (pos - q).with_y(0.0).length() < c.car.kind.stats().radius + RADIUS + 0.12 && pos.y < q.y + 1.9 && pos.y + h > q.y
                 });
@@ -811,7 +811,7 @@ impl Game {
                 p.sim.vel = vel * 0.8 + Vec3::Y * 3.5;
                 p.sim.grounded = false;
                 if !mate {
-                    self.damage(driver.map(|d| d as usize), id, (v - 3.0).powi(2) * 1.1, Cause::Car(kind), Part::Body, None);
+                    self.damage(driver.map(|d| d as usize), id, if kind == Ride::Dozer { v * 14.0 } else { (v - 3.0).powi(2) * 1.1 }, Cause::Car(kind), Part::Body, None);
                     self.hurt_car(k, 8.0, None);
                 }
             }
@@ -1034,9 +1034,10 @@ impl Game {
             if TANGHAL.load(Ordering::Relaxed) {
                 if self.cars.len() != 3 {
                     self.cars.clear();
-                    for (k, z, yaw) in [(Ride::Tank, 232.0, 0.0), (Ride::Jeep, 206.0, 1.1), (Ride::Motor, 210.5, 0.4)] {
+                    let main = match std::env::var("KMP_GAMIT").as_deref() { Ok("hukay") => Ride::Hukay, Ok("dozer") => Ride::Dozer, _ => Ride::Tank };
+                    for (k, z, yaw) in [(main, 232.0, 0.0), (Ride::Jeep, 206.0, 1.1), (Ride::Motor, 210.5, 0.4)] {
                         let car = Car::park(k, if k == Ride::Motor { 85.0 } else { 82.0 }, z, yaw, &self.world);
-                        self.cars.push(Parked { car, paint: 1, hp: k.stats().hp * if k == Ride::Tank { 1.0 } else { 0.5 }, seats: [None; SEATS], awake: 7, by: None, burn: None, crash: 0 });
+                        self.cars.push(Parked { car, paint: 1, hp: k.stats().hp * if k == main { 1.0 } else { 0.5 }, seats: [None; SEATS], awake: 7, by: None, burn: None, crash: 0 });
                     }
                 }
                 let n = id as f32;
@@ -1280,6 +1281,7 @@ impl Game {
                     }
                 }
                 SimEvent::Crash(v) => self.crashed(id, v),
+                SimEvent::Dig(at) => self.dig(id, at),
                 SimEvent::Healed(k) => {
                     let (_, top, plus) = HEALS[k as usize];
                     let p = self.players[id].as_mut().unwrap();
@@ -1526,13 +1528,39 @@ impl Game {
         }
     }
 
+    /// Bumagsak ang pala ng backhoe: tinatamaan ang tao at sasakyan sa ilalim nito.
+    fn dig(&mut self, id: usize, at: Vec3) {
+        if !matches!(self.phase, Phase::Playing | Phase::Drop) {
+            return;
+        }
+        let Some((sq, mine)) = self.players[id].as_ref().and_then(|p| p.sim.seat.map(|s| (p.squad, s.car as usize))) else { return };
+        for j in 0..MAX_PLAYERS {
+            let Some(p) = self.players[j].as_ref().filter(|p| p.alive && p.squad != sq && p.sim.mode == Mode::Walk) else { continue };
+            let d = p.sim.pos - at;
+            if d.with_y(0.0).length() < 1.7 && d.y < 1.2 && d.y > -2.2 {
+                self.damage(Some(id), j, 115.0, Cause::Car(Ride::Hukay), Part::Body, Some(at));
+                if let Some(p) = &mut self.players[j] {
+                    p.sim.vel = d.with_y(0.0).normalize_or(Vec3::X) * 4.5 + Vec3::Y * 2.5;
+                    p.sim.grounded = false;
+                }
+            }
+        }
+        for k in 0..self.cars.len() {
+            let c = &self.cars[k].car;
+            let st = c.kind.stats();
+            if k != mine && st.hull.iter().any(|(x, z)| (c.at(*x, 0.0, *z) - at).with_y(0.0).length() < st.radius + 0.7) && (c.pos.y - at.y).abs() < 2.6 {
+                self.hurt_car(k, if c.kind.armor() { 120.0 } else { 420.0 }, Some(id as u8));
+            }
+        }
+    }
+
     /// Bumangga ang minamaneho ng player na ito.
     fn crashed(&mut self, id: usize, v: f32) {
         if let Some(s) = self.players[id].as_ref().and_then(|p| p.sim.seat) {
             let c = &mut self.cars[s.car as usize];
             if v > 5.0 && self.tick >= c.crash + 30 {
                 c.crash = self.tick;
-                let soft = if self.cars[s.car as usize].car.kind.armor() { 0.08 } else { 1.0 };
+                let soft = if self.cars[s.car as usize].car.kind.uod() { 0.08 } else { 1.0 };
                 self.hurt_car(s.car as usize, (v - 4.0) * 14.0 * soft, None);
             }
             if v > 9.0 && self.cars[s.car as usize].crash == self.tick {
@@ -2193,6 +2221,60 @@ mod tests {
         println!("tanke: {hits} tama ng RPG bago sumabog");
         assert!((3..=4).contains(&hits));
         assert!(!g.players[a].as_ref().unwrap().alive || g.players[a].as_ref().unwrap().sim.down);
+    }
+    #[test]
+    fn backhoe_digs_and_bulldozer_crushes() {
+        let (mut g, a, b) = two_people();
+        g.players[b].as_mut().unwrap().squad = 9;
+        let find = |g: &Game, k: Ride| g.cars.iter().position(|c| c.car.kind == k).expect("laging nasa mapa");
+        // laging nasa tabi ng karatula ng proyekto lang
+        let site = g.world.objects.iter().find(|o| o.prefab == "gawaan").unwrap().pos;
+        for k in [Ride::Hukay, Ride::Dozer] {
+            let all: Vec<_> = g.cars.iter().filter(|c| c.car.kind == k).collect();
+            assert!(all.len() == 1 && all[0].car.pos.distance(site) < 22.0);
+        }
+        // backhoe: umiikot sa tingin, at tinatamaan ng pala ang nasa harap
+        let n = find(&g, Ride::Hukay);
+        let c = g.cars[n].car;
+        let door = c.exit(0, &g.world).expect("may mababaan");
+        stand(&mut g, a, door);
+        g.message(1, ClientMsg::Board(n as u8));
+        assert!(g.players[a].as_ref().unwrap().sim.car.is_some_and(|c| c.kind == Ride::Hukay));
+        g.players[a].as_mut().unwrap().sim.yaw = c.yaw + 0.8;
+        hold(&mut g, a, 0, 120);
+        let c = g.players[a].as_ref().unwrap().sim.car.unwrap();
+        assert!((c.turret - 0.8).abs() < 0.06, "ikot {}", c.turret);
+        let mut low = c;
+        low.gun = -1.0;
+        let at = low.scoop();
+        println!("pala sa {:.1} m, taas {:.2} m sa lupa", at.with_y(0.0).distance(c.pos.with_y(0.0)), at.y - c.pos.y);
+        let foot = at.with_y(g.world.height(at.x, at.z).max(c.pos.y));
+        stand(&mut g, b, foot);
+        hold(&mut g, a, btn::FIRE, 40);
+        let v = g.players[b].as_ref().unwrap();
+        assert!(!v.alive || v.sim.down || v.hp < 60.0, "hp {}", v.hp);
+        g.message(1, ClientMsg::Board(255));
+        // bulldozer: click = angat ng talim; itinutulak at dinudurog ang sasakyan sa harap
+        let n = find(&g, Ride::Dozer);
+        let door = g.cars[n].car.exit(0, &g.world).expect("may mababaan");
+        stand(&mut g, a, door);
+        for _ in 0..70 { g.step(); }
+        g.message(1, ClientMsg::Board(n as u8));
+        assert!(g.players[a].as_ref().unwrap().sim.car.is_some_and(|c| c.kind == Ride::Dozer));
+        hold(&mut g, a, btn::FIRE, 70);
+        assert!(g.players[a].as_ref().unwrap().sim.car.unwrap().gun > 0.95);
+        hold(&mut g, a, 0, 2);
+        hold(&mut g, a, btn::FIRE, 70);
+        let c = g.players[a].as_ref().unwrap().sim.car.unwrap();
+        assert!(c.gun < 0.05);
+        let p = c.at(0.0, 0.3, 6.5);
+        let jeep = Car::park(Ride::Jeep, p.x, p.z, c.yaw + 1.57, &g.world);
+        g.add_car(jeep, 0);
+        let k = g.cars.len() - 1;
+        let (was, hp) = (g.cars[k].car.pos, g.cars[k].hp);
+        hold(&mut g, a, btn::FWD, 150);
+        println!("jeep: itinulak {:.1} m, buhay {} -> {}", g.cars[k].car.pos.distance(was), hp, g.cars[k].hp);
+        assert!(g.cars[k].car.pos.distance(was) > 1.0 && g.cars[k].hp < hp);
     }
     #[test]
     fn balisong_replaces_the_bolo_only_when_asked() {

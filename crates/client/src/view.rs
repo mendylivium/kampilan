@@ -475,6 +475,8 @@ pub fn camera(
                         let c = m.seat.and_then(|x| s.cars.get(&x.car)).map_or(eye.pos, |c| c.now.pos);
                         let (up, off) = match m.car.map(|c| c.kind) {
                             Some(Ride::Tank) => (3.0, Vec3::new(0.0, 0.5, 9.6)),
+                            Some(Ride::Hukay) => (3.2, Vec3::new(2.3, 0.9, 10.2)),
+                            Some(Ride::Dozer) => (2.8, Vec3::new(0.0, 0.5, 8.8)),
                             Some(Ride::Jeep) => (2.15, Vec3::new(0.0, 0.25, 8.8)),
                             Some(Ride::Motor | Ride::Scoot) => (1.35, Vec3::new(0.0, 0.15, 3.9)),
                             _ => (1.45, Vec3::new(0.0, 0.2, 5.4)),
@@ -971,6 +973,7 @@ pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session
             SimEvent::Vault => sfx.play("throw", 0.5, None),
             // pinapatunog ng server para sa lahat
             SimEvent::Horn | SimEvent::Rev | SimEvent::Give(_) => {}
+            SimEvent::Dig(_) => feel.jolt.y -= 0.35,
             SimEvent::Crash(v) => {
                 sfx.play("impact_m", (v / 10.0).min(1.0), None);
                 sfx.play("land", (v / 12.0).min(1.0), None);

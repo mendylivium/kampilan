@@ -471,12 +471,12 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
 
 #[derive(Resource)]
 pub struct Sounds(HashMap<String, Handle<AudioSource>>);
-const NAMES: [&str; 94] = [
+const NAMES: [&str; 96] = [
     "sagitsit0", "sagitsit1", "sagitsit2", "rpg", "rocket", "mortar", "mortar_karga", "sipol", "crate_lapag", "crate_bukas",
     "ar4", "rk7", "sm9", "lr7", "p12", "au5", "mg5", "dm14", "k30", "vk12", "s38", "mag_out", "mag_in", "bolt", "draw", "dry", "swing", "throw", "step_c0", "step_c1", "step_c2", "step_c3", "step_m0", "step_m1", "step_m2", "step_m3", "step_d0", "step_d1",
     "step_d2", "step_d3", "step_w0", "step_w1", "step_w2", "step_w3", "land", "hit", "headshot", "kill", "hurt", "impact0", "impact1", "impact2", "impact_m", "bounce", "boom", "ui", "start", "win", "lose", "ambient", "wind", "hum", "chute", "heal", "pick",
     "splash", "hiss", "zone", "alarm", "bounce", "preno", "makina_jeep", "makina_trike", "busina_jeep", "bomba1", "bomba2", "arangkada", "busina_trike", "ulan", "ulan_loob", "kulog0", "kulog1", "apoy", "basag", "balisong", "makina_motor", "busina_motor",
-    "makina_scoot", "busina_scoot", "makina_ebike", "busina_ebike", "pintig", "kanyon", "makina_tank",
+    "makina_scoot", "busina_scoot", "makina_ebike", "busina_ebike", "pintig", "kanyon", "makina_tank", "atras", "kalampag",
 ];
 impl Sounds {
     pub fn get(&self, n: &str) -> Handle<AudioSource> {

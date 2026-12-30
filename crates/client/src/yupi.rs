@@ -33,13 +33,13 @@ impl Yupi {
     /// Talon at tagilid ng sumabog na sasakyan.
     pub fn hop(&self, t: Transform, kind: Ride) -> Transform {
         let Some(b) = self.boom else { return t };
-        let (high, long) = if kind.armor() { (0.10, 0.35) } else if kind.bike() { (1.3, 1.0) } else { (0.95, 0.88) };
+        let (high, long) = if kind.uod() { (0.10, 0.35) } else if kind.bike() { (1.3, 1.0) } else { (0.95, 0.88) };
         let x = (b / long).min(1.0);
         let s = if self.seed & 1 == 0 { 1.0 } else { -1.0 };
-        let (lie, sink) = if kind.bike() { (1.32 * s, 0.10) } else if kind.armor() { (0.0, 0.0) } else { (0.055 * s, -0.10) };
+        let (lie, sink) = if kind.bike() { (1.32 * s, 0.10) } else if kind.uod() { (0.0, 0.0) } else { (0.055 * s, -0.10) };
         let spin = (x * std::f32::consts::PI).sin();
         let settle = if x >= 1.0 { (-(b - long) * 7.0).exp() * ((b - long) * 22.0).sin() * 0.05 } else { 0.0 };
-        let q = Quat::from_euler(EulerRot::YXZ, 0.35 * s * x * if kind.armor() { 0.0 } else { 1.0 }, 0.16 * spin * s, lie * x + 0.22 * spin * s + settle);
+        let q = Quat::from_euler(EulerRot::YXZ, 0.35 * s * x * if kind.uod() { 0.0 } else { 1.0 }, 0.16 * spin * s, lie * x + 0.22 * spin * s + settle);
         Transform { translation: t.translation + Vec3::Y * (4.0 * high * x * (1.0 - x) + sink * x), rotation: t.rotation * q, scale: t.scale }
     }
 }
@@ -83,6 +83,8 @@ fn size(k: Ride) -> Vec3 {
         Ride::Motor | Ride::Scoot => Vec3::new(0.16, 1.0, 0.9),
         Ride::Ebike => Vec3::new(0.5, 1.7, 1.2),
         Ride::Tank => Vec3::new(1.5, 2.2, 2.8),
+        Ride::Hukay => Vec3::new(1.2, 2.6, 1.7),
+        Ride::Dozer => Vec3::new(1.3, 2.6, 1.9),
     }
 }
 /// Mga putok ng kanyon sa frame na ito, para sa urong ng baril at alikabok.
@@ -137,7 +139,7 @@ pub fn damage(
         let (id, kind) = c.info();
         let Some(n) = s.cars.get(&id) else { continue };
         let car = n.now;
-        if kind.armor() {
+        if kind.uod() {
             if shots.iter().any(|p| p.distance(car.muzzle().0) < 3.0) {
                 c.recoil = 1.0;
                 for k in 0..10 {
@@ -162,7 +164,7 @@ pub fn damage(
         h.rest = (h.rest - dt).max(0.0);
         // biglang hinto: bumangga
         let lost = h.pace.abs() - car.speed.abs();
-        if lost > 4.2 && !car.brake && h.rest == 0.0 && n.hp > 0 && !kind.armor() {
+        if lost > 4.2 && !car.brake && h.rest == 0.0 && n.hp > 0 && !kind.uod() {
             let front = if h.pace > 0.0 { -1.0 } else { 1.0 };
             let side = ((h.seed as f32 * 2.4 + time.elapsed_secs() * 3.7).sin()) * 0.65;
             h.dents.push(Dent { at: Vec3::new(half.x * side, 0.62, half.z * front), dir: Vec3::new(0.0, 0.10, -front), r: (0.55 + half.x * 0.7).min(1.2), deep: ((lost - 2.0) * 0.030).clamp(0.05, 0.34) * if kind.bike() { 0.4 } else { 1.0 } });
@@ -178,11 +180,11 @@ pub fn damage(
             let reach = 4.2 * b.size;
             if d < reach && n.hp > 0 {
                 let mid = Vec3::new(0.0, half.y * 0.45, near.z * 0.6);
-                h.dents.push(Dent { at: near, dir: (mid - near).normalize_or(Vec3::NEG_Y), r: 0.75 + 0.35 * b.size, deep: (0.30 * (1.0 - d / reach) * b.size).min(0.36) * if kind.armor() { 0.12 } else if kind.bike() { 0.35 } else { 1.0 } });
+                h.dents.push(Dent { at: near, dir: (mid - near).normalize_or(Vec3::NEG_Y), r: 0.75 + 0.35 * b.size, deep: (0.30 * (1.0 - d / reach) * b.size).min(0.36) * if kind.uod() { 0.12 } else if kind.bike() { 0.35 } else { 1.0 } });
             }
         }
         // binangga ng iba habang nakahinto
-        if h.hp >= n.hp.saturating_add(7) && n.hp > 0 && falls.blasts.is_empty() && h.rest == 0.0 && car.speed.abs() < 3.0 && !kind.armor() {
+        if h.hp >= n.hp.saturating_add(7) && n.hp > 0 && falls.blasts.is_empty() && h.rest == 0.0 && car.speed.abs() < 3.0 && !kind.uod() {
             let k = if h.seed & 1 == 0 { 1.0 } else { -1.0 };
             h.dents.push(Dent { at: Vec3::new(half.x * k, 0.8, half.z * 0.3 * k), dir: Vec3::new(-k, 0.0, 0.0), r: 0.95, deep: 0.17 });
             (h.rest, h.seed) = (0.5, h.seed + 1);
@@ -206,7 +208,7 @@ pub fn damage(
             sfx.play("impact_m", 1.0, Some(at));
             let burnt = MeshMaterial3d(lib.materials["sunog_baga"].clone());
             // tanggal ang ilang gulong
-            let wheels: Vec<Entity> = if kind.armor() { vec![] } else { c.wheels().iter().map(|w| w.0).collect() };
+            let wheels: Vec<Entity> = if kind.uod() { vec![] } else { c.wheels().iter().map(|w| w.0).collect() };
             for (k, e) in wheels.iter().enumerate().filter(|(k, _)| (seed as usize + k) % 2 == 0).take(2) {
                 let Ok(gt) = places.get(*e) else { continue };
                 for d in kids.iter_descendants(*e).chain([*e]) {
@@ -276,7 +278,7 @@ pub fn show(mut commands: Commands, mut q: Query<(Entity, &mut CarBody, &mut Tra
 }
 /// Sumabog: laylay ang bubong, bukol ang mga gilid, baluktot ang harap at likod.
 fn wreck(h: &mut Yupi, half: Vec3, kind: Ride) {
-    if kind.armor() {
+    if kind.uod() {
         h.dents.push(Dent { at: Vec3::new(half.x, 1.2, 0.6), dir: Vec3::new(0.5, 0.1, 0.0), r: 1.1, deep: 0.16 });
         return;
     }

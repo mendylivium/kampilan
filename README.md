@@ -2,7 +2,7 @@
 
 <p align="center">
   A battle royale built with Rust and Bevy, set on a Philippine island.<br>
-  <b>Windows and Linux · 40 players a match · bots · jeepneys, motorcycles and a tank · revive your squad · voice chat · private rooms on your own server</b>
+  <b>Windows and Linux · 40 players a match · bots · jeepneys, motorcycles, a tank and a backhoe · revive your squad · voice chat · private rooms on your own server</b>
 </p>
 
 <p align="center"><img src="docs/screenshots/banner.jpg" alt="Players fighting on the main street of San Pedro" width="100%"></p>
@@ -17,6 +17,10 @@
 | ![A supply crate coming down on a parachute](docs/screenshots/crate.jpg) | ![Setting up a mortar](docs/screenshots/mortar.jpg) |
 | ![Third person view, with sparks from a jeepney's side](docs/screenshots/third.jpg) | ![Faces and clothes in golden hour light](docs/screenshots/mukha.jpg) |
 | ![Driving a jeepney past puddles](docs/screenshots/jeep.jpg) | ![Two players hanging on the back of a jeepney](docs/screenshots/sabit.jpg) |
+| ![Puregreen supermarket](docs/screenshots/puregreen.jpg) | ![MangRonalds](docs/screenshots/mangronalds.jpg) |
+| ![Beelijins](docs/screenshots/beelijins.jpg) | ![Betamart](docs/screenshots/betamart.jpg) |
+| ![Madali](docs/screenshots/madali.jpg) | ![The aisles inside Madali](docs/screenshots/madali-loob.jpg) |
+| ![Driving the backhoe](docs/screenshots/backhoe.jpg) | ![The bulldozer with a squad mate on the side](docs/screenshots/bulldozer.jpg) |
 | ![The tank, with a squad mate riding on its back](docs/screenshots/tanke.jpg) | ![A burnt-out jeepney and motorcycle](docs/screenshots/wasak.jpg) |
 | ![The stairwell of the three-storey building](docs/screenshots/hagdan.jpg) | ![The elementary school](docs/screenshots/eskwela.jpg) |
 | ![Reviving a teammate](docs/screenshots/revive.jpg) | ![Motorcycles leaning into a turn](docs/screenshots/banking.jpg) |
@@ -37,6 +41,8 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Solo or squads** of up to 4
 - **A 2 × 2 km island** with ten named places: towns, a pier, a school, a military camp, a resort, a mine, rice fields and a radio tower on a mountain
 - **Down and revive**: in a squad, running out of health knocks you down instead of killing you. A teammate can bring you back
+- **Stores and fast food**: Madali, Betamart, Puregreen, MangRonalds and Beelijins, 16 branches in seven places. All can be entered, with stocked shelves, kitchens, storerooms and loot. The names and signs are made up for the game
+- **A backhoe and a bulldozer** you can drive, parked at the road works in San Pedro
 - **A tank**, found only at the military camp or dropped by plane
 - **Jeepneys, tricycles, motorcycles, a scooter and a four-wheel e-bike** you can drive or ride with your squad. There are two jeepney designs and ten liveries, each with its own name. Two people can hang on the back of a jeepney and still shoot
 - **Weather** that changes from match to match: golden hour, foggy, overcast or rain with thunder
@@ -120,12 +126,16 @@ Sometimes the plane drops a tank instead, at most one per match.
 | Touch 150 | 2 | about 99 km/h | yes | scooter that gets up to speed quickly; five colors |
 | TROPA EV | 4 | about 48 km/h | yes | four-wheel e-bike, almost silent |
 | Tanke Kalabaw | 1 + 3 on the back | about 45 km/h | – | cannon with a 4-second reload |
+| Backhoe | 1 | about 23 km/h | Mouse 2 | swings its bucket |
+| Bulldozer | 1 + 2 on the sides | about 29 km/h | Mouse 2 | blade that pushes and crushes vehicles |
 
 Vehicles take damage from bullets, grenades and crashes. A burning one explodes after a few seconds, so get out. Hard hits leave dents, and an exploded vehicle stays on the road as a wreck.
 
 Motorcycles lean into turns, and the faster you go, the wider they turn.
 
 **The tank** has one driver, who also fires. WASD drives, the mouse turns the turret, and Mouse 1 fires. The circle on the screen shows where the shell will land; it is red while reloading. The driver is safe from bullets, but the squad mates riding on the back are not. Bullets do nothing to the tank. It takes about three direct RPG hits to destroy it; mortars, molotovs and grenades also hurt it.
+
+**The backhoe and bulldozer** are only at the road works in San Pedro, one of each per match, next to the project sign. In the backhoe, the mouse turns the cab and raises or lowers the arm, and Mouse 1 slams the bucket down on whatever is in front. In the bulldozer, Mouse 1 raises or lowers the blade, which also stops bullets from the front. Both beep while reversing.
 
 ## Play
 
@@ -151,7 +161,7 @@ The in-game text is in Taglish (Tagalog and English).
 | Tab | player list | Esc | menu |
 | B | first person or third person | P | start the match now (the room's host) |
 
-Driving: WASD to steer, Space to brake, Mouse 1 for the horn (the cannon in the tank), Mouse 2 to rev the jeepney.
+Driving: WASD to steer, Space to brake, Mouse 1 for the horn (the cannon in the tank, the bucket in the backhoe, the blade in the bulldozer), Mouse 2 to rev the jeepney.
 
 To hang on the back of a jeepney, walk up to its rear step while someone is driving and press F.
 
@@ -211,7 +221,7 @@ To build the `.exe` from Linux, run `tools/build_windows.sh` (requires `mingw-w6
 
 ### Releases
 
-On GitHub, open **Actions > Release > Run workflow** and press the green button. It uses the version in `Cargo.toml` unless you type another one. Pushing a tag such as `v0.3.1` does the same. [`release.yml`](.github/workflows/release.yml) builds the Windows and Linux versions, plus a small Linux server archive, and puts them straight on the Releases page. It keeps no Actions artifacts or caches. Tick **Check only** to build and test without making a release.
+On GitHub, open **Actions > Release > Run workflow** and press the green button. It uses the version in `Cargo.toml` unless you type another one. Pushing a tag such as `v0.3.2` does the same. [`release.yml`](.github/workflows/release.yml) builds the Windows and Linux versions, plus a small Linux server archive, and puts them straight on the Releases page. It keeps no Actions artifacts or caches. Tick **Check only** to build and test without making a release.
 
 ## Host a server
 

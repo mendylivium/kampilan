@@ -1,7 +1,7 @@
 """Pambuo ng mga gusali: bawat kahon ay sabay na hitsura at bangga. Axes ng laro: x kanan, y taas, z papunta sa harap (timog)."""
 import sys, os, math, json, random; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "blender"))
 from common import *; import numpy as np, cv2
-TS = dict(paint=2.6, wallin=2.6, hollow=1.6, bamboo=1.5, roof=2.4, yero=2.0, tiles=1.8, planks=1.6, pawid=1.7, concrete=3., wood=1.0, metal=1.5, steel=1.5, sheet=2., floor=3.2, rail=1.5, brick=1.05, burlap=.5, bark=1.)
+TS = dict(paint=2.6, wallin=2.6, hollow=1.6, bamboo=1.5, roof=2.4, yero=2.0, tiles=1.8, baldosa=1.8, planks=1.6, pawid=1.7, concrete=3., wood=1.0, metal=1.5, steel=1.5, sheet=2., floor=3.2, rail=1.5, brick=1.05, burlap=.5, bark=1.)
 B2 = lambda x, y, z: Vector((x, -z, y))
 class Kit:
     def __init__(s, name): s.name, s.q, s.low, s.box_, s.loot_, s.lamps, s.objs, s.r = name, [], [], [], [], [], [], random.Random(name)
@@ -218,9 +218,10 @@ def finish(k, res=512, spp=48):
     bpy.ops.mesh.primitive_plane_add(size=80, location=(0, 0, -.01)); g = bpy.context.active_object; g.data.materials.append(mat("_lupa")); m = mat("_lupa"); m.use_nodes = True; m.node_tree.nodes["Principled BSDF"].inputs[0].default_value = (.16, .17, .11, 1); ext.append(g)
     img = bpy.data.images.new("lm", res, res, float_buffer=True); keep = {}
     for sl in me.materials:   # payak na materyal habang nagluluto
-        a = dict(paint=.55, wallin=.55, pane=.1, dark=.05, pawid=.2, bamboo=.25, planks=.2, wood=.2, yero=.25).get(sl.name, .32); sl.use_nodes = True; nt = sl.node_tree; b = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        a = dict(paint=.55, pinta=.62, panel=.6, baldosa=.5, wallin=.55, pane=.1, dark=.05, pawid=.2, bamboo=.25, planks=.2, wood=.2, yero=.25).get(sl.name, .32); sl.use_nodes = True; nt = sl.node_tree; b = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
         if b is None: nt.nodes.clear(); ot = nt.nodes.new("ShaderNodeOutputMaterial"); b = nt.nodes.new("ShaderNodeBsdfPrincipled"); nt.links.new(b.outputs[0], ot.inputs[0])
         [nt.links.remove(x) for x in list(b.inputs["Base Color"].links)]; b.inputs["Base Color"].default_value = (a, a, a, 1); b.inputs["Metallic"].default_value = 0; t = nt.nodes.new("ShaderNodeTexImage"); t.image = img; nt.nodes.active = t; keep[sl.name] = 1
+        if sl.name == "glass": b.inputs["Alpha"].default_value = .12   # dapat tumagos ang liwanag
     bpy.ops.object.select_all(action="DESELECT"); hi.select_set(True); bpy.context.view_layer.objects.active = hi; S.render.bake.use_pass_direct = S.render.bake.use_pass_indirect = True; S.render.bake.use_pass_color = False; S.render.bake.margin = 2; S.render.bake.margin_type = "EXTEND"; S.render.bake.use_selected_to_active = False; bpy.ops.object.bake(type="DIFFUSE"); a = np.empty(res * res * 4, np.float32); img.pixels.foreach_get(a); a = a.reshape(res, res, 4)[::-1, :, :3]
     # tanggalin ang butil nang hindi tumatawid sa gilid ng isla
     q = np.clip(a.mean(-1), 0, 4); q = cv2.bilateralFilter(cv2.medianBlur(q.astype(np.float32), 3), 5, .10, 1.4); lum = np.sqrt(np.clip(q / 1.6, 0, 1)); cv2.imwrite(f"{ROOT}/assets/maps/lm_{k.name}.png", (lum * 255 + .5).astype(np.uint8)); [bpy.data.objects.remove(o) for o in ext]

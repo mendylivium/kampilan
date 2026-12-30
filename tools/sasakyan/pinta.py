@@ -45,6 +45,7 @@ MOTORS = [dict(no=n, k=(m, d, hi, (.02, .02, .03)), rim=r_, **x) for n, m, d, hi
     ("KMP 916", (.205, .012, .040), (.035, .032, .034), (.90, .88, .86), PILAKMAGS, dict(ulo=(.205, .012, .040), buntot=(.205, .012, .040), guhit=(.035, .032, .034))))]   # maroon
 TANKS = [dict(no="K-07", k=((.205, .225, .115), (.030, .034, .026), (.80, .80, .72), (.03, .03, .035)), kam=((.205, .225, .115), (.095, .125, .060), (.285, .220, .125), (.042, .048, .036)), rim=(.17, .19, .10), d2=(.80, .62, .10)),
          dict(no="K-21", k=((.36, .28, .17), (.06, .055, .045), (.10, .09, .07), (.03, .03, .035)), kam=((.36, .28, .17), (.24, .17, .095), (.44, .37, .25), (.12, .10, .070)), rim=(.30, .235, .145), d2=(.62, .10, .06))]
+MAKINA = [dict(no="A-20", k=((.90, .53, .035), (.045, .045, .05), (.05, .05, .055), (.03, .03, .035)), rim=(.055, .055, .06), d2=(.10, .10, .105)), dict(no="A-07", k=((.86, .27, .03), (.045, .045, .05), (.95, .94, .90), (.03, .03, .035)), rim=(.055, .055, .06), d2=(.10, .10, .105))]   # dilaw at kahel
 SCOOTS = [dict(no=n, k=(m, d, hi, (.02, .02, .03)), rim=r_, d2=d2) for n, m, d, hi, r_, d2 in (
     ("KMP 150", (.030, .030, .033), (.055, .055, .060), (.60, .60, .62), ITIMMAGS, (.62, .03, .04)), ("KMP 268", (.040, .058, .078), (.022, .024, .028), (.74, .77, .80), ITIMMAGS, (.62, .03, .04)), ("KMP 339", (.86, .87, .88), (.030, .030, .034), (.05, .05, .06), ITIMMAGS, (.62, .03, .04)),
     ("KMP 471", (.50, .018, .028), (.030, .028, .030), (.93, .92, .90), ITIMMAGS, (.95, .95, .93)), ("KMP 582", (.022, .10, .34), (.028, .030, .036), (.90, .92, .94), TANSOMAGS, (.72, .33, .06)))]
@@ -61,6 +62,8 @@ MOTOR = dict(yb=-1.05, yf=1.05, z0=.1, z1=1.2, R=(0, 0, 1533, 803), L=(0, 811, 1
 # HL at TL: harap at likod na ilaw, nakapinta nang malapitan; hl at tl = (x0, x1, z0, z1) sa metro
 SCOOT = dict(MOTOR, HL=(1446, 1556, 590, 236), hl=(-.21, .21, .545, .713), TL=(1446, 1800, 590, 240), tl=(-.13, .13, .752, .858))
 TANK = dict(yb=-3.3, yf=3.3, z0=.0, z1=2.7, R=(0, 0, 1020, 418), L=(1028, 0, 1020, 418), F=(0, 426, 560, 472), B=(568, 426, 560, 472), T=(0, 906, 1220, 592), sw=(8, 1580, 170, 200))
+HUKAY = dict(yb=-2.4, yf=4.4, z0=.0, z1=3.0, R=(0, 0, 1020, 450), L=(1028, 0, 1020, 450), F=(0, 458, 480, 450), B=(488, 458, 480, 450), T=(0, 916, 1020, 480), sw=(8, 1580, 170, 200))
+DOZER = dict(yb=-2.6, yf=2.9, z0=.0, z1=2.9, R=(0, 0, 1020, 537), L=(1028, 0, 1020, 537), F=(0, 545, 630, 537), B=(638, 545, 630, 537), T=(1276, 545, 764, 472), sw=(8, 1580, 170, 200))
 EBIKE = dict(yb=-1.3, yf=1.3, z0=.2, z1=1.8, R=(0, 0, 1020, 628), L=(1028, 0, 1020, 628), F=(0, 636, 640, 930), B=(648, 636, 640, 930), T=(1296, 636, 740, 330), HL=(1296, 974, 740, 370), hl=(-.5, .5, .42, .92), TL=(1296, 1352, 740, 200), tl=(-.5, .5, .455, .725), sw=(8, 1580, 170, 200))
 SWATCH = ["galva", "main", "chrome", "goma", "loob", "upuan", "ilaw", "pula",
           "led", "amber", "ledpula", "rgb", "bakal", "kintab", "dalawa", "usok"]   # huling walo: para sa mga bagong sasakyan lang
@@ -425,6 +428,33 @@ def tank(L):
     t = P.panel(M["T"], -3.3, 3.3, -1.6, 1.6); kam(t, -3.3, 3.3, -1.6, 1.6, 60, 1.); P.rim = L["rim"]; P.dalawa = d; P.pinta = .62; return P
 
 
+def babala(s, a0, a1, z0, z1, L, n=9):
+    """Guhit na dilaw at itim na pang-babala"""
+    s.box(a0, a1, z0, z1, (.95, .62, .04), 0); c = s.P.c; c.save(); s.rrect(a0, a1, z0, z1, 0); c.clip(); h = z1 - z0; w = (a1 - a0) / n
+    for i in range(-2, n + 2): s.path([(a0 + i * w, z0), (a0 + (i + .5) * w, z0), (a0 + (i + .5) * w + h, z1), (a0 + i * w + h, z1)]); s.fill((.03, .03, .035))
+    c.restore()
+
+
+def hukay(L):
+    """Backhoe ng kathang-isip na ANAHAW"""
+    P = Papel(L["k"]); M = HUKAY; m, d, hi, rf = L["k"]
+    for key, flip in (("R", False), ("L", True)):
+        s = P.panel(M[key], M["yb"], M["yf"], 0, 3., flip); s.box(-2.4, 4.4, 0, 3., m, 0); s.box(-1.5, 1.2, .98, 1.13, d, 0); babala(s, -1.95, -1.46, 1.20, 1.42, L, 3); s.text("ANAHAW", -.82, 1.72, .17, "Bungee", hi, .95); s.text(L["no"], -.82, 1.48, .13, "Anton", hi, .5)
+        s.text("ANAHAW 200", 3.02, 1.80, .15, "Bungee", hi, 1.10); s.seam([(-1.42, 1.18), (-1.42, 1.90)]); s.seam([(-.30, 1.18), (-.30, 1.90)]); s.seam([(-1.42, 1.60), (-.30, 1.60)], .008); [s.box(-1.30 + i * .10, -1.25 + i * .10, 1.22, 1.38, d, .01) for i in range(9)]
+    for key in "FB": f = P.panel(M[key], -1.6, 1.6, 0, 3.); f.box(-1.6, 1.6, 0, 3., m, 0); babala(f, -1.1, 1.1, 1.12, 1.34, L, 9) if key == "B" else None; f.text("LUMAYO SA IKOT", 0, 1.56, .10, "Anton", hi, 1.0) if key == "B" else None
+    t = P.panel(M["T"], -2.4, 4.4, -1.6, 1.6); t.box(-2.4, 4.4, -1.6, 1.6, m, 0); P.rim = L["rim"]; P.dalawa = L["d2"]; P.pinta = .46; return P
+
+
+def dozer(L):
+    P = Papel(L["k"]); M = DOZER; m, d, hi, rf = L["k"]
+    for key, flip in (("R", False), ("L", True)):
+        s = P.panel(M[key], M["yb"], M["yf"], 0, 2.9, flip); s.box(-2.6, 2.9, 0, 2.9, m, 0); s.text("ANAHAW D60", .92, 1.50, .13, "Bungee", hi, 1.25); [s.box(.30 + i * .11, .36 + i * .11, 1.02, 1.34, d, .01) for i in range(12)]; s.seam([(.06, .8), (.06, 1.72)]); s.text(L["no"], -1.32, 1.42, .14, "Anton", hi, .5); babala(s, .2, 2.2, .53, .70, L, 12)
+    f = P.panel(M["F"], -1.7, 1.7, 0, 2.9); f.box(-1.7, 1.7, 0, 2.9, m, 0); f.text("ANAHAW", 0, .70, .30, "Bungee", hi, 1.9); babala(f, -1.62, 1.62, 1.02, 1.24, L, 16)
+    for q in (-1, 1): babala(f, *sorted((q * 1.62, q * 1.30)), .30, 1.02, L, 2)
+    b = P.panel(M["B"], -1.7, 1.7, 0, 2.9); b.box(-1.7, 1.7, 0, 2.9, m, 0); babala(b, -.82, .82, 1.12, 1.30, L, 8); b.text("LUMAYO", 0, 1.50, .15, "Anton", hi, .8)
+    t = P.panel(M["T"], -2.6, 2.9, -1.7, 1.7); t.box(-2.6, 2.9, -1.7, 1.7, m, 0); P.rim = L["rim"]; P.dalawa = L["d2"]; P.pinta = .46; return P
+
+
 def ebike(L):
     """Ebike na apat ang gulong; TROPA EV ang pangalan"""
     P = Papel(L["k"]); M = EBIKE; m, d, hi, rf = L["k"]; d2 = L["d2"]; W = (.95, .98, 1.)
@@ -468,7 +498,7 @@ def tapos(P, spec, name, extra):
     out = base * (1 - al) + col * al; metal = np.clip((1 - al[..., 0]) * .85 + ch, 0, 1) * (1 - al[..., 0] * (1 - ch)); rough = np.where(al[..., 0] > .5, .34 + .2 * (n1 - .5), .30 + .05 * (sp - .5) + .10 * (n1 - .5) if name.startswith('jeepb') else .46 + .16 * (sp - .5)) * (1 - ch) + .16 * ch
     # swatches
     if getattr(P, 'pinta', None): rough = np.where(al[..., 0] > .5, P.pinta + .16 * (n1 - .5), rough) * (1 - ch) + .16 * ch
-    if name.startswith(('motor', 'scoot', 'ebike', 'tank')): SW2 = dict(led=((.92, .95, .97), 0., .10), amber=((.80, .33, .04), 0., .10), ledpula=((.72, .03, .03), 0., .10), rgb=((.2, .6, .9), 0., .1), bakal=((.50, .50, .51), 1., .34), kintab=((.012, .012, .014), 0., .10), dalawa=(P.dalawa, 0., getattr(P, 'pinta', .30)), usok=((.03, .032, .036), .0, .06))
+    if name.startswith(('motor', 'scoot', 'ebike', 'tank', 'hukay', 'dozer')): SW2 = dict(led=((.92, .95, .97), 0., .10), amber=((.80, .33, .04), 0., .10), ledpula=((.72, .03, .03), 0., .10), rgb=((.2, .6, .9), 0., .1), bakal=((.50, .50, .51), 1., .34), kintab=((.012, .012, .014), 0., .10), dalawa=(P.dalawa, 0., getattr(P, 'pinta', .30)), usok=((.03, .032, .036), .0, .06))
     else: SW2 = {}
     SW = dict(galva=None, main=(P.k[0], .0, .35), chrome=((.70, .71, .72), 1., .14), goma=((.030, .030, .032), 0., .85), loob=((.13, .13, .135), .3, .7), upuan=(getattr(P, 'rim', P.k[1]), 0., .32 if hasattr(P, 'rim') else .55), ilaw=((.93, .93, .88), .0, .08), pula=((.65, .03, .02), .0, .15))
     SW.update(SW2)
@@ -496,6 +526,6 @@ def tapos(P, spec, name, extra):
 
 
 if __name__ == "__main__":
-    for n, f, sp, LL in (("jeep", jeep, JEEP, JEEPS), ("jeepb", jeepb, JEEP, JEEPBS), ("trike", trike, TRIKE, TRIKES), ("motor", motor, MOTOR, MOTORS), ("scoot", scoot, SCOOT, SCOOTS), ("ebike", ebike, EBIKE, EBIKES), ("tank", tank, TANK, TANKS)):
+    for n, f, sp, LL in (("jeep", jeep, JEEP, JEEPS), ("jeepb", jeepb, JEEP, JEEPBS), ("trike", trike, TRIKE, TRIKES), ("motor", motor, MOTOR, MOTORS), ("scoot", scoot, SCOOT, SCOOTS), ("ebike", ebike, EBIKE, EBIKES), ("tank", tank, TANK, TANKS), ("hukay", hukay, HUKAY, MAKINA), ("dozer", dozer, DOZER, MAKINA)):
         for i, L in enumerate(LL):
             if len(sys.argv) < 2 or n + str(i) in sys.argv or n in sys.argv: tapos(f(L), sp, f"{n}{i}" if i else n, i == 0); print(n, i, flush=True)
