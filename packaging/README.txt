@@ -19,10 +19,10 @@ Puno, kubo, bakod, kahon at bariles: nasisira kapag binangga ng sasakyan o nasab
 Backhoe at bulldozer: nasa ginagawang kalsada sa San Pedro. WASD takbo | Mouse 2 busina.
   Backhoe: mouse ikot at braso, Mouse 1 hampas ng pala. Bulldozer: Mouse 1 angat o baba ng talim.
 Squad: kapag naubos ang buhay, NAKADOWN muna: nakakausog nang mabagal pero hindi makakabaril. HAWAKAN ang F sa tabi ng kakampi nang 6 segundo para buhayin.
-Granada, molotov, smoke: hawakan ang Mouse 1 para bumwelo, bitawan para ihagis.
+Granada, molotov, smoke: hawakan ang Mouse 1 para bumwelo at makita ang guhit ng babagsakan, bitawan para ihagis. Mas malayo kapag tumalon o tumatakbo.
 Sabit: lumapit sa likod ng jeep na may driver, tapos F. Pwedeng bumaril habang nakasabit.
 Boses: hawakan ang V (hanggang 45 m) | N mute ng lahat
-B 1st o 3rd person | P simulan na ang laban (host ng room)
+B 1st o 3rd person (kusang 3rd person kapag nakasakay; B din ang palit) | P simulan na ang laban (host ng room)
 M mapa | Tab listahan | T chat | Esc menu
 Pulang tuldok sa mapa at compass: may bumabaril doon. Pulang ekis: may natumba.
 

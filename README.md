@@ -34,6 +34,7 @@
 | ![Fog over the rice fields](docs/screenshots/hamog.jpg) | ![A molotov burning on a wet street in the rain](docs/screenshots/ulan.jpg) |
 | ![An abandoned sari-sari store](docs/screenshots/sarisari.jpg) | ![A road still under construction, with its project sign](docs/screenshots/gawaan.jpg) |
 | ![Lying prone](docs/screenshots/dapa.jpg) | ![Rice fields](docs/screenshots/bukid.jpg) |
+| ![Skydiving over the town](docs/screenshots/skydive.jpg) | ![The line and ring that show where a grenade lands](docs/screenshots/granada.jpg) |
 | ![Parachuting onto the island](docs/screenshots/parachute.jpg) | ![The beach](docs/screenshots/dagat.jpg) |
 | ![Red marks on the map and compass show gunfire](docs/screenshots/marka.jpg) | ![The island map with the safe zone](docs/screenshots/mapa.jpg) |
 | ![Rooms on a server](docs/screenshots/rooms.jpg) | ![Effects you can switch on or off](docs/screenshots/epekto.jpg) |
@@ -67,7 +68,7 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Supply crates** on the ground and dropped by plane, with the best guns inside
 - **First person or third person**, switched with one key. Aiming in third person brings up the sights
 - **Rooms**: one server runs many matches at once. Make a public room, or a private one with a code for your friends
-- **Ten characters**, five women and five men, in everyday clothes or a basketball jersey
+- **Ten characters**, five women and five men, each with their own face, build, age, hair and gear
 - **Bots** that parachute, loot, heal, fight and run from the zone, so you can play alone
 - **Server-authoritative** movement, hits and loot, with client prediction and lag compensation
 - **Accounts, EXP and a server list** through a master server
@@ -200,7 +201,7 @@ The in-game text is in Taglish (Tagalog and English).
 |---|---|---|---|
 | WASD | move, swim, steer in the air | 1 2 | main weapons |
 | Shift | sprint | 3 4 | pistol, bolo or balisong |
-| Space | jump, vault, leave the plane, open the parachute | 5 or G | grenade, molotov or smoke; press again to switch. Hold Mouse 1 to get ready, let go to throw |
+| Space | jump, vault, leave the plane, open the parachute | 5 or G | grenade, molotov or smoke; press again to switch. Hold Mouse 1 to get ready: a line shows the path and a ring shows where it lands. Let go to throw |
 | Ctrl or C | crouch | 6 7 | bandage, first aid kit |
 | Z | go prone, stand up | V | hold to talk |
 | N | mute or unmute everyone's voice | E | change seats in a vehicle |
@@ -209,7 +210,7 @@ The in-game text is in Taglish (Tagalog and English).
 | F | pick up, open a crate, get in or out of a vehicle; hold to revive a teammate | X | drop the weapon |
 | M | map | T | chat |
 | Tab | player list | Esc | menu |
-| B | first person or third person | P | start the match now (the room's host) |
+| B | first person or third person; vehicles switch to third person by themselves | P | start the match now (the room's host) |
 | K | put on the FPV drone's goggles, or take them off | | |
 
 Driving: WASD to steer, Space to brake, Mouse 1 for the horn (the cannon in the tank, the bucket in the backhoe, the blade in the bulldozer), Mouse 2 to rev the jeepney.

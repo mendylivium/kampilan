@@ -650,7 +650,7 @@ pub fn predict(session: Option<ResMut<Session>>, time: Res<Time<Real>>, mut wish
                 let gear = b.vest.0 | b.helmet.0 << 2;
                 let r = s.remotes.entry(id).or_default();
                 r.now = Some(View { pos: b.pos, yaw: b.yaw, pitch: 0.0, crouch: 1.0, prone: 0.0, seat: b.seat, weapon: b.weapon(), flags: F_ALIVE, gear, blood: 0.0 });
-            } else if (set.third || b.drone.is_some_and(|d| d.t > SUOT)) && matches!(b.mode, Mode::Walk | Mode::Ride) {
+            } else if (set.third || b.mode == Mode::Ride || b.drone.is_some_and(|d| d.t > SUOT)) && matches!(b.mode, Mode::Walk | Mode::Ride) {
                 // 3rd person: iguhit ang sariling katawan ayon sa hula ng client
                 let f_ = |c: bool, bit: u16| if c { bit } else { 0 };
                 let (help, blood) = (s.helping().is_some(), if b.down { s.hp as f32 / 100.0 } else { 0.0 });

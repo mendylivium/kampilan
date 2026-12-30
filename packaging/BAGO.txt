@@ -1,5 +1,12 @@
 Mga nakikita sa update card ng laro. Isang bahagi bawat bersyon: "## bersyon", tapos mga linyang may "- ".
 
+## 0.4.0
+- Sampung bagong tauhan: iba-iba ang mukha, katawan, buhok at gayak
+- Mas natural na takbo, talon, lapag at hawak, hanggang mga daliri
+- Granada: may guhit at bilog kung saan babagsak, at mas malayo kapag tumalon
+- Totoong skydive, at bagong parachute na may mga tali at bag
+- Benda na walang hawak na baril, at kusang 3rd person sa sasakyan
+
 ## 0.3.5
 - Update sa loob ng laro, at maliit na installer
 - Wala nang kurap ang screen sa Medium pataas

@@ -124,10 +124,12 @@ def skin(H, P, T): return [world(H, P, n, v, T) for v, n in zip(H.vs, H.vw)]
 def out(H, T, A):
     P = H.pose(A); b = lambda v: [round(v.x, 5), round(v.z, 5), round(-v.y, 5)]; bq = lambda q: [round(q.x, 5), round(q.z, 5), round(-q.y, 5), round(q.w, 5)]; return dict(p=b(T[0]), q=bq(T[1]), f=[bq(P[n][1]) for n in FINGERS])
 def main(only=None):
-    f = ROOT + "/assets/grips.json"; R = json.load(open(f)) if os.path.exists(f) and only else {}
-    for sex, who in (("m", "lakan"), ("f", "tala")):
+    """only = ilang armas o pangalan ng tauhan; bawat tauhan ay may sariling kapit dahil magkakaiba ang laki ng kamay"""
+    f = ROOT + "/assets/grips.json"; sino = [x for x in only or [] if x in WHO] or list(WHO); only = [x for x in only or [] if x not in WHO]; R = json.load(open(f)) if os.path.exists(f) else {}; R = {k: v for k, v in R.items() if k in WHO}
+    for sex in sino:
+        who = sex
         HR, HL = Hand(who, "r"), Hand(who, "l"); D = R.setdefault(sex, {})
-        for g in only or [*TRIG, "bolo", "frag", "smoke", "balisong", "molotov"]:
+        for g in only or [*TRIG, "drone", "bolo", "frag", "smoke", "balisong", "molotov"]:
             reset(); bpy.ops.import_scene.gltf(filepath=f"{MODELS}/{dict(drone='kontrol').get(g, g)}.glb"); O = [o for o in bpy.data.objects if o.type == "MESH"]; bpy.context.view_layer.update(); S = Solid(O); mag = [o for o in O if o.name.startswith("mag")]; E = {}
             if g in TRIG: r = right(HR, g, S)
             elif g == "drone": r = fist(HR, S, (.079, -.030, -.002), (-.16, .92, .10), (.96, .10, .30), (-1, 0, 0), th=(.048, .010, .047))

@@ -259,6 +259,13 @@ impl PlayerSim {
     // ---- imbentaryo (server lang ang tumatawag) ----
 
     /// Mga ibinabato at bilang ng bawat isa.
+    /// Pinanggagalingan at bilis ng granadang ibabato ngayon. Kasama ang takbo at talon ng nagbabato:
+    /// mas malayo ang abot kapag tumalon o tumatakbo pasulong.
+    pub fn hagis(&self) -> (Vec3, Vec3) {
+        let dir = (look_dir(self.yaw, self.pitch) + Vec3::Y * 0.12).normalize();
+        let up = if self.grounded { 0.0 } else { self.vel.y.clamp(-1.0, 6.0) * 0.75 };
+        (self.eye() + dir * 0.3, dir * THROW_V + Vec3::new(self.vel.x * 0.6, up, self.vel.z * 0.6))
+    }
     pub fn throws(&self) -> [(WeaponId, u8); 3] {
         [(WeaponId::Frag, self.frags), (WeaponId::Molotov, self.molos), (WeaponId::Smoke, self.smokes)]
     }
@@ -1009,8 +1016,8 @@ impl PlayerSim {
                 _ => &mut self.smokes,
             };
             *n = n.saturating_sub(1);
-            let dir = (look_dir(self.yaw, self.pitch) + Vec3::Y * 0.12).normalize();
-            ev.push(SimEvent::Throw { weapon: id, origin: origin + dir * 0.3, vel: dir * 17.0 + self.vel * 0.5 });
+            let (origin, vel) = self.hagis();
+            ev.push(SimEvent::Throw { weapon: id, origin, vel });
             self.sort_throw();
             return;
         }
@@ -1126,6 +1133,33 @@ pub fn hit_player(o: Vec3, d: Vec3, p: &Pose) -> Option<(f32, Part)> {
     best
 }
 
+/// Bilis ng bato (m/s).
+pub const THROW_V: f32 = 17.0;
+/// Daraanan ng ibinato hanggang sa unang dapo sa lupa: mga punto (30 bawat segundo), ang dadapuan, at ang tayo ng ibabaw nito.
+/// Tumatalbog sa pader gaya ng totoong granada.
+pub fn landas(w: &World, origin: Vec3, vel: Vec3) -> (Vec<Vec3>, Option<(Vec3, Vec3)>) {
+    let mut f = Frag { pos: origin, vel, fuse: 9.0 };
+    let mut path = vec![origin];
+    for k in 0..240 {
+        let was = f;
+        f.step(w);
+        let fell = was.vel - Vec3::Y * 14.0 * DT;
+        if f.vel.distance_squared(fell) > 0.01 {
+            let dir = fell.normalize_or(Vec3::NEG_Y);
+            path.push(f.pos);
+            if let Some(h) = w.raycast(was.pos, dir, fell.length() * DT + 0.10, false).filter(|h| h.normal.y > 0.5) {
+                return (path, Some((f.pos - h.normal * 0.06, h.normal)));
+            }
+        } else if k % 2 == 1 {
+            path.push(f.pos);
+        }
+        if f.pos.y < -2.0 {
+            break;
+        }
+    }
+    (path, None)
+}
+#[derive(Clone, Copy)]
 pub struct Frag {
     pub pos: Vec3,
     pub vel: Vec3,
@@ -1164,6 +1198,40 @@ mod tests {
             p.step(&i, w, &mut e);
         }
         e
+    }
+    #[test]
+    fn a_jump_throws_farther_and_the_line_is_true() {
+        let w = World::isla();
+        let at = Vec3::new(-452.0, 0.0, 688.0);
+        let at = at.with_y(w.height(at.x, at.z));
+        let far = |jump: bool, run_: bool| {
+            let mut p = PlayerSim::spawn(at, Vec3::ZERO, Mode::Walk);
+            (p.yaw, p.pitch) = (1.35, 0.35);
+            let mut e = vec![];
+            for k in 0..40 {
+                let b = if run_ { btn::FWD } else { 0 } | if jump && k > 24 { btn::JUMP } else { 0 };
+                let i = Input { buttons: b, slot: 255, yaw: p.yaw, pitch: p.pitch, ..Default::default() };
+                p.step(&i, &w, &mut e);
+                if jump && k > 26 && !p.grounded {
+                    break;
+                }
+            }
+            let (o, v) = p.hagis();
+            let (path, hit) = landas(&w, o, v);
+            let (hit, n) = hit.expect("may babagsakan");
+            assert!(n.y > 0.5 && path.len() > 8);
+            // ang guhit ay kapareho ng totoong lipad
+            let mut f = Frag { pos: o, vel: v, fuse: 9.0 };
+            let mut near = f32::MAX;
+            for _ in 0..240 {
+                f.step(&w);
+                near = near.min(f.pos.distance(hit));
+            }
+            assert!(near < 0.12, "{near}");
+            hit.with_y(0.0).distance(p.pos.with_y(0.0))
+        };
+        let (stand, hop, both) = (far(false, false), far(true, false), far(true, true));
+        assert!(hop > stand * 1.12 && both > hop * 1.08, "{stand} {hop} {both}");
     }
     #[test]
     fn drops_and_lands_everywhere() {

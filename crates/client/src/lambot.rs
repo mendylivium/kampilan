@@ -321,7 +321,7 @@ mod tests {
         }
         let rest = Rest(g);
         let grips = Grips::default();
-        let (pose, gun, _) = solve(&rest, &grips.get(false, WeaponId::Ar4), &grips.get(false, WeaponId::Ar4), &PoseIn::default(), &|_, _| 0.0);
+        let (pose, gun, _) = solve(&rest, &grips.get(0, WeaponId::Ar4), &PoseIn::default(), &|_, _| 0.0);
         let mut far = 0.0f32;
         for n in 0..24 {
             let a = n as f32 * 0.7;

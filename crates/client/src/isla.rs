@@ -186,9 +186,10 @@ fn begin(mut commands: Commands, server: Res<AssetServer>, isla: Res<Isla>, mut 
     names.extend(PLANTS.iter().map(|p| format!("h_{}", p.0)));
     names.extend(["rocket", "bala81", "mortar_t", "krate0", "krate0_b", "krate1", "krate1_b", "krate_p", "eroplano", "parasyut", "l_bandage", "l_medkit"].map(String::from));
     names.extend((0..5).map(|i| format!("l_ammo{i}")));
-    names.extend(["m", "f"].iter().flat_map(|s| (1..4).flat_map(move |l| [format!("vest{l}_{s}"), format!("helmet{l}_{s}")])));
+    names.extend((1..4).map(|l| format!("vest{l}_tupi")));
+    names.extend(shared::LOOKS.iter().flat_map(|k| (1..4).flat_map(move |l| [format!("vest{l}_{}", k.0), format!("helmet{l}_{}", k.0)]).chain([format!("bag_{}", k.0), format!("nakabenda_{}", k.0)])));
     names.extend(WeaponId::ALL.iter().map(|w| format!("{}_lo", w.stats().file)));
-    names.extend(["kal50_lo", "drone", "salamin", "kontrol"].map(String::from));
+    names.extend(["kal50_lo", "drone", "salamin", "kontrol", "rolyo"].map(String::from));
     for n in names {
         let light = n.strip_prefix("i_").map(|p| linear_image(&server, &format!("maps/lm_{p}.png")));
         let g = server.load(format!("models/{n}.glb"));

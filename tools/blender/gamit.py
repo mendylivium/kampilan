@@ -63,17 +63,35 @@ def plane():
     [o.tube((s_ * .25, -2.5, -9.6), (s_ * .45, -2.5, -9.6), .42, "dark", seg=14) for s_ in (-1, 1)]; o.tube((0, -2.4, -9.6), (0, -1., -9.4), .10, "steel", seg=6); out("eroplano", o.make("eroplano"))
 
 def chute():
-    o = Obj(); N, C, W = 11, 12, 8.6; H = 6.1; P = []; A = [(.96, .95, .92), (.75, .10, .08), (.95, .72, .10), (.08, .20, .52)]
-    def pt(u, v, top):   # u -1..1 sa lapad, v 0..1 harap papuntang likod
-        a = u * .72; r = 7.0; cell = abs(math.sin((u + 1) / 2 * N * math.pi)) ** .7; th = (.16 + .62 * math.sin(math.pi * min(1, v * 1.25 + .12)) ** .8 * (1 - v) ** .35) * (.62 + .38 * cell) if v < .995 else .0; y = H - r + (r + (th if top else -.02)) * math.cos(a); x = (r + (th if top else -.02)) * math.sin(a) * (W / 2) / (7.0 * math.sin(.72)); return (x, y - .55 * v ** 1.4, -1.35 + 2.75 * v)
-    U = np.linspace(-1, 1, N * 4 + 1); V_ = [0, .04, .1, .2, .35, .5, .65, .8, .92, 1.]
-    for top in (True, False): o.grid([[pt(u, v, top) for u in U] for v in V_], "chute", col=lambda i, j, t=top: tuple(np.array(A[[0, 1, 0, 2, 0, 3, 0, 2, 0, 1, 0][min(N - 1, j // 4)]]) * (1. if t else .8)), t=1.)
-    for k in range(0, N + 1):
-        u = -1 + 2 * k / N
-        for v in (.06, .38, .72): a = pt(u, v, False); j = (.21 if u > 0 else -.21, 2.35, 0.); o.tube(a, j, .006, "dark", seg=3, caps=False)
-        q = [pt(u, v, False) for v in V_]; o.grid([q, [pt(u, v, True) for v in V_]], "chute", (.8, .8, .78))
-    for s in (-1, 1): o.tube((s * .21, 2.35, 0), (s * .19, 1.42, 0.), .012, "dark", seg=5); 
+    """Parisukat na parachute: 9 na silid na may bukas na bunganga, kumpol ng mga tali, slider, at mga riser. Ang ugat ay nasa pagitan ng mga balikat."""
+    o = Obj(); N, W, R, H = 9, 8.8, 7.4, 6.5; half = .62; wt, rd, yl, bl = (.94, .93, .89), (.70, .07, .06), (.95, .70, .08), (.05, .14, .42)
+    def pt(u, v, top):   # u -1..1 sa lapad, v 0..1 mula bunganga hanggang buntot
+        a = u * half; c = (u + 1) / 2 * N; puff = abs(math.sin(c * math.pi)) ** .55; foil = .50 * (2.6 * math.sqrt(max(v, 1e-6)) * (1 - v) * .62 + .30 * (1 - v)) if v < 1 else 0; low = -.05 * puff * math.sin(math.pi * v)
+        th = foil * (.80 + .20 * puff) + .05 * puff * math.sin(math.pi * min(1, v * 1.1)) if top else low; k = W / 2 / (R * math.sin(half)); r = R + th; taper = 1 - .10 * abs(u) ** 3; z = -1.45 + 2.9 * (.5 + (v - .5) * taper); return (r * math.sin(a) * k, H - R + r * math.cos(a) - .45 * v ** 1.5 + .10 * (1 - v) ** 4, z)
+    U = np.linspace(-1, 1, N * 6 + 1); Vt = [0, .015, .04, .08, .14, .22, .32, .44, .57, .70, .82, .92, .97, 1.]; Vb = [.0, .10, .25, .42, .6, .78, .92, 1.]
+    def kulay(i, j, V, dim):
+        c = min(N - 1, j // 6); d = abs(c - N // 2); v = V[min(i, len(V) - 1)]
+        q = yl if v > .90 else (wt if d == 0 else rd if d in (1, 2) else wt if d == 3 else bl)
+        if d in (1, 2) and .30 < v < .44: q = wt
+        return tuple(x * dim for x in q)
+    o.grid([[pt(u, v, True) for u in U] for v in Vt], "chute", col=lambda i, j: kulay(i, j, Vt, 1.), t=1.); o.grid([[pt(u, v, False) for u in U] for v in Vb], "chute", col=lambda i, j: kulay(i, j, Vb, .72), t=1., flip=True)
+    for k in range(N + 1):   # mga tadyang, kita sa bukas na bunganga
+        u = -1 + 2 * k / N; V = [0, .05, .15, .3, .5, .75, 1.]; o.grid([[pt(u, v, False) for v in V], [pt(u, v, True) for v in V]], "chute", tuple(x * .6 for x in (bl if k in (0, N) else wt)))
+    o.grid([[tuple(np.array(pt(u, .06, t)) + (0, 0, .02)) for u in U] for t in (False, True)], "dark")   # madilim na loob
+    for s_ in (-1, 1): o.grid([[pt(s_, v, False) for v in Vb], [tuple(np.array(pt(s_, v, False)) + (s_ * .10, -.42 * math.sin(math.pi * min(1, .15 + v)) ** .6, 0)) for v in Vb]], "chute", tuple(x * .8 for x in rd))   # pang-istabilisa sa gilid
+    # mga tali: apat bawat tadyang, nagsasama sa gitna, saka sa slider
+    for k in range(N + 1):
+        u = -1 + 2 * k / N; s_ = 1 if u > 0 else -1; f = abs(u)
+        for g, (va, vb) in enumerate(((.05, .30), (.55, .80))):
+            top = [np.array(pt(u, v, False)) for v in (va, vb)]; end = np.array((s_ * (.225 + .03 * f), 1.42, -.06 + .12 * g)); j = end + (sum(top) / 2 - end) * .62; [o.tube(tuple(t), tuple(j), .0042, "dark", seg=3, caps=False) for t in top]; o.tube(tuple(j), tuple(end), .0048, "dark", seg=3, caps=False)
+        if f > .3: t = np.array(pt(u, .99, False)); e = np.array((s_ * .26, 1.42, .10)); j = e + (t - e) * .55 + (s_ * -.12 * (1 - f), 0, 0); o.tube(tuple(t), tuple(j), .0040, "burlap", (.75, .62, .15), 3, caps=False); o.tube(tuple(j), tuple(e), .0046, "burlap", (.75, .62, .15), 3, caps=False)
+    o.grid([[(x, 1.46 + .03 * math.cos(x * 6) * math.cos(z * 12), z) for x in np.linspace(-.29, .29, 7)] for z in np.linspace(-.13, .13, 4)], "burlap", (.12, .13, .15), .4); o.grid([[(x, 1.45 + .03 * math.cos(x * 6) * math.cos(z * 12), z) for x in np.linspace(-.29, .29, 7)] for z in np.linspace(-.13, .13, 4)], "burlap", (.10, .11, .13), .4, flip=True)
+    for s_ in (-1, 1):   # riser at toggle
+        for z in (-.055, .055): Q = [(s_ * .165, .02, z * .3 - .03), (s_ * .20, .45, z * .7), (s_ * .225, 1.42, z)]; [o.grid([[(x - .020, y, z_), (x + .020, y, z_)] for x, y, z_ in Q], "burlap", (.10, .10, .11), .4, flip=fl) for fl in (False, True)]
+        o.box(s_ * .225 - .022, .60, .065, s_ * .225 + .022, .70, .078, "burlap", (.80, .62, .08), .4, .004)
     out("parasyut", o.make("parasyut", False))
+def benda():
+    o = Obj(); w = (.93, .92, .88); o.tube((-.030, 0, 0), (.030, 0, 0), .026, "burlap", w, 18, t=.4); o.tube((-.0305, 0, 0), (.0305, 0, 0), .008, "dark", seg=8); o.grid([[(x, -.026 - .05 * t + .004 * math.sin(t * 5), .006 + .035 * t * t) for x in (-.029, 0, .029)] for t in np.linspace(0, 1, 6)], "burlap", w, .4); o.grid([[(x, -.0265 - .05 * t + .004 * math.sin(t * 5), .006 + .035 * t * t) for x in (-.029, 0, .029)] for t in np.linspace(0, 1, 6)], "burlap", w, .4, flip=True); out("rolyo", o.make("rolyo"))
 
 def body(who):
     """Puntos ng ulo at katawan ng mga tauhan (axes ng laro)"""
@@ -109,6 +127,7 @@ def wear(sex, team):
         for i in range(n): a = (i - (n - 1) / 2) * .36; p = Vector(P3(low + .10, a, .006 + th)); q = Obj(); q.box(-.034, -.062, -.026, .034, .055, .0, "burlap", tuple(x * .92 for x in c), .5, .008); q.box(-.035, .022, -.030, .035, .060, -.0, "burlap", tuple(x * .75 for x in c), .5, .006); ca, sa = math.cos(-a), math.sin(-a); q.v = [(x * ca + z * sa + p.x, y + p.y, -x * sa + z * ca + p.z) for x, y, z in q.v]; k = len(o.v); o.v += q.v; o.f += [tuple(k + i for i in f) for f in q.f]; o.uv += q.uv; o.c += q.c; o.m += q.m; o.sm += q.sm
         # nakasentro sa buto ng dibdib
         o.v = [(x - c0[0], y - c0[1], z - c0[2]) for x, y, z in o.v]; out(f"vest{lv}_{sex}", o.make("vest", False))
+    bag(sex, P3, low, top, sho, c0); balot_benda(sex, D[0])
     # ---- helmet ----
     h = np.array(J["head"]); H = np.concatenate([d[0][(d[1] == "head") & (d[0][:, 1] > h[1] + .06)] for d in D]); mx = H[:, 0].max(); y1 = H[:, 1].max(); z0, z1 = H[H[:, 1] > y1 - .12][:, 2].min(), H[H[:, 1] > y1 - .12][:, 2].max(); cy = y1 - .105; ce = np.array((0, cy, (z0 + z1) / 2)); ex = np.array((mx + .022, y1 - cy + .026, (z1 - z0) / 2 + .026)); print("ulo", sex, ex)
     for lv, c, m in ((1, (.80, .62, .10), "paint"), (2, (.23, .26, .15), "burlap"), (3, (.07, .072, .08), "paint")):
@@ -127,6 +146,26 @@ def wear(sex, team):
         if lv == 3: g = [[(ex[0] * .80 * math.sin(a), ce[1] + y, ce[2] - (ex[2] * 1.05 + (.02 if i == 1 else 0)) * math.cos(a * .9)) for a in np.linspace(-1.05, 1.05, 11)] for i, y in enumerate((.018, .045, .075))]; o.grid(g, "pane"); o.grid([[(x * .97, y, z + .006) for x, y, z in r] for r in g], "dark", flip=True)
         o.v = [(x - h[0], y - h[1], z - h[2]) for x, y, z in o.v]; out(f"helmet{lv}_{sex}", o.make("helmet", False))
 
+def balot_benda(who, D):
+    """Benda sa kaliwang bisig, kasya sa ibabaw ng balat, guwantes o manggas ng tauhang ito. x = 0 sa pulso, 1 sa siko"""
+    P, W, J = D; a, b = np.array(J["hand_l"]), np.array(J["fore_l"]); L = np.linalg.norm(b - a); x = (b - a) / L; T = P[np.isin(W, ["fore_l", "foret_l", "hand_l"])]; t = (T - a) @ x / L; r = np.linalg.norm(T - a - np.outer((T - a) @ x, x), axis=1); w = (.93, .92, .88); n = 40; o = Obj(); Q = []
+    R = lambda u: max((r[np.abs(t - (.10 + .62 * u)) < .05].max() if (np.abs(t - (.10 + .62 * u)) < .05).any() else .04), .03) + .0035
+    f = np.polyfit(np.linspace(0, 1, 9), [R(u) for u in np.linspace(0, 1, 9)], 2); f[-1] += max(0, max(R(u) - np.polyval(f, u) for u in np.linspace(0, 1, 9)))
+    for i in range(n + 1): u = i / n; q = np.polyval(f, u) + .0018 * ((u * 7) % 1); Q.append([(u, q * math.cos(k), q * math.sin(k)) for k in (math.tau * j / 18 for j in range(18))])
+    o.grid([[(0, y * .75, z * .75) for _, y, z in Q[0]]] + Q + [[(1, y * .8, z * .8) for _, y, z in Q[-1]]], "burlap", w, .35, close=True, col=lambda i, j: tuple(x * (.78 if (i / n * 7) % 1 < .14 else 1.) for x in w)); out(f"nakabenda_{who}", o.make("nakabenda"))
+def bag(sex, P3, low, top, sho, c0):
+    """Bag ng parachute: lalagyan sa likod, tirante, at strap sa dibdib"""
+    o = Obj(); c, d = (.17, .19, .15), (.07, .07, .075); p = Vector(P3((low + top) / 2 + .02, math.pi, .012)); z = p.z; y0, y1 = low - .01, top + .035
+    o.box(-.150, y0, z, .150, y1, z + .125, "burlap", c, .5, .030); o.box(-.128, y0 + .05, z + .115, .128, y1 - .05, z + .142, "burlap", tuple(x * 1.25 for x in c), .5, .014)
+    for y in (y0 + .12, y1 - .10): o.box(-.153, y - .012, z + .02, .153, y + .012, z + .146, "burlap", d, .4, .004)
+    o.box(-.020, y0 + .10, z + .140, .020, y0 + .16, z + .152, "burlap", (.75, .08, .06), .4, .004)
+    for s in (-1, 1):
+        f, b = Vector(P3(top - .02, s * .50, .010)), Vector((s * .10, y1 - .03, z + .02)); up = sho[1] + .070; rows = []
+        for i in range(11): t = i / 10; q = f.lerp(b, t); q.x = s * max(.095, abs(f.x) * (1 - t) + abs(b.x) * t); q.y = f.y * (1 - t) + b.y * t + (up - max(f.y, b.y)) * math.sin(t * math.pi) ** .6; rows.append(q)
+        for y in np.linspace(top - .05, low - .02, 5): rows.insert(0, Vector(P3(max(y, low), s * (.50 + .12 * (top - y) / .3), .010)) + Vector((0, min(0, y - low), 0)))
+        for off, fl, k in ((0, False, 1.), (-.006, True, .5)): o.grid([[(q.x - .024, q.y + off, q.z + off * .5), (q.x, q.y + off + .003, q.z + off * .5 - .002), (q.x + .024, q.y + off, q.z + off * .5)] for q in rows], "burlap", tuple(x * k for x in d), .4, flip=fl)
+    y = top - .10; A = np.linspace(-.52, .52, 9); o.grid([[P3(y + e, a, .014) for a in A] for e in (-.014, .014)], "burlap", d, .4, flip=True); q = Vector(P3(y, 0, .018)); o.box(-.022, y - .018, q.z - .008, .022, y + .018, q.z + .004, "dark", bev=.003)
+    o.v = [(x - c0[0], y - c0[1], z - c0[2]) for x, y, z in o.v]; out(f"bag_{sex}", o.make("bag", False))
 def loot():
     for i, (c, r, L) in enumerate((((.10, .30, .12), .0030, .045), ((.60, .16, .06), .0040, .056), ((.80, .62, .10), .0048, .028), ((.70, .06, .05), .0095, .062), ((.10, .16, .42), .0070, .080))):
         o = Obj(); o.box(-.10, 0, -.055, .10, .105, .055, "burlap" if i == 3 else "paint", (.23, .25, .15) if i != 3 else c, .8, .006); o.box(-.103, .092, -.058, .103, .118, .058, "paint", (.20, .22, .13) if i != 3 else tuple(x * .8 for x in c), .8, .005); o.box(-.1015, .028, -.0565, .1015, .070, .0565, "paint", c, .8, .001); o.tube((-.045, .124, 0), (.045, .124, 0), .006, "dark", seg=6); [o.tube((s * .045, .110, 0), (s * .045, .126, 0), .004, "dark", seg=5) for s in (-1, 1)]
@@ -137,6 +176,28 @@ def loot():
     o = Obj(); red = (.72, .045, .04); o.box(-.155, 0, -.055, .155, .22, .055, "paint", red, 1., .018); o.box(-.157, .108, -.057, .157, .114, .057, "dark", bev=.001)
     for s in (-1, 1): o.box(-.050, .064, s * .054, .050, .094, s * .0585, "paint", w, 1., .001); o.box(-.015, .029, s * .054, .015, .129, s * .0585, "paint", w, 1., .001)
     o.tube((-.05, .245, 0), (.05, .245, 0), .009, "dark", seg=8); [o.tube((s * .05, .215, 0), (s * .05, .247, 0), .007, "dark", seg=6) for s in (-1, 1)]; [o.box(s * .09 - .015, .095, .052, s * .09 + .015, .13, .062, "steel", bev=.002) for s in (-1, 1)]; out("l_medkit", o.make("medkit"))
+def tupi():
+    """Vest na nakatupi sa lupa: likod sa ilalim, harap sa ibabaw, nakaikot ang mga strap"""
+    for lv, c in ((1, (.62, .50, .33)), (2, (.24, .27, .16)), (3, (.075, .078, .085))):
+        o = Obj(); th = (.030, .038, .046)[lv - 1]; hx, hz = .170, .150; dk = lambda k: tuple(x * k for x in c)
+        def unan(y0, y1, hx, hz, dx, dz, a, c, seed):
+            # malambot na parihabang unan: lumiliit sa may leeg (-z), nakalaylay ang mga gilid
+            U, V = 14, 12; ca, sa = math.cos(a), math.sin(a)
+            def P(u, v, top):
+                sq = lambda t: math.copysign(1 - (1 - abs(t)) ** 2.6, t); x, z = sq(u / U * 2 - 1), sq(v / V * 2 - 1); e = max(0, 1 - abs(x) ** 12) ** .5 * max(0, 1 - abs(z) ** 12) ** .5; w = hx * (1 - .22 * max(0, -z - .35) ** 1.2); m = (y0 + y1) / 2; h = (y1 - y0) / 2; wave = .003 * math.sin(4.1 * x + seed) * math.cos(3.3 * z + seed * 2); X, Z = x * w, z * hz; return (X * ca + Z * sa + dx, m + (h * e if top else -h * e) + wave * e, -X * sa + Z * ca + dz)
+            o.grid([[P(u, v, True) for u in range(U + 1)] for v in range(V + 1)], "burlap", c, .5, flip=True); o.grid([[P(u, v, False) for u in range(U + 1)] for v in range(V + 1)], "burlap", dk(.7), .5); return P
+        unan(.0, th, hx, hz, 0, 0, .0, dk(.86), 1.); T = unan(th + .004, th * 2 + .010, hx * .97, hz * .95, .006, .004, .06, c, 2.5); top = th * 2 + .010
+        for s_ in (-1, 1):   # tirante: galing sa ilalim, paikot sa tupi, nakalapat sa ibabaw
+            x = s_ * .088; Q = [(.012, -.10), (.006, -hz + .004)] + [(top / 2 - math.cos(t) * (top / 2 + .004), -hz + .006 - math.sin(t) * .034) for t in np.linspace(.15, math.pi - .15, 8)] + [(top + .006, -hz + .03), (top + .008, -.06), (top + .005, .02 + .012 * s_)]
+            for d, m, k in ((.0, "burlap", .92), (-.007, "burlap", .5)): o.grid([[(x - .029 + .010 * s_ * i / 13, y + (d if y > top / 2 else -d), z), (x + .010 * s_ * i / 13, y + d * 1 + .003, z), (x + .029 + .010 * s_ * i / 13, y + (d if y > top / 2 else -d), z)] for i, (y, z) in enumerate(Q)], m, dk(k), .5, flip=d < 0)
+            o.box(x + s_ * .008 - .022, top + .006, -.012, x + s_ * .008 + .022, top + .016, .014, "dark", bev=.003)
+        for z in ((.085,) if lv < 3 else (.075, .118)):   # strap sa tagiliran, nakapulupot
+            w = .019; R = [(-hx * .99 - .004, .006), (-hx - .010, top / 2), (-hx * .97, top + .002), (-.06, top + .010), (.06, top + .010), (hx * .98, top + .002), (hx + .010, top / 2), (hx * .99 + .004, .006)]
+            o.grid([[(x, y, z - w), (x, y + .002, z), (x, y, z + w)] for x, y in R], "burlap", dk(.62) if lv > 1 else (.12, .11, .10), .4, flip=True); o.box(-.030, top + .008, z - w - .004, .030, top + .021, z + w + .004, "dark", bev=.004)
+        for i in range((0, 3, 4)[lv - 1]):   # bulsa
+            n = (0, 3, 4)[lv - 1]; x = (i - (n - 1) / 2) * .074; z = -.035 if lv == 2 else -.045; o.box(x - .032, top - .004, z - .055, x + .032, top + .030, z + .055, "burlap", dk(.92), .5, .009); o.box(x - .033, top + .006, z + .012, x + .033, top + .034, z + .058, "burlap", dk(.74), .5, .007)
+        if lv > 1: o.box(-.045, top + .004, .118 if lv == 2 else .135, .045, top + .009, .142 if lv == 2 else .149, "burlap", dk(1.5), .3, .001)
+        out(f"vest{lv}_tupi", o.make("vest", False))
 def sulat(o, s, at, h, yaw=0., c=(.85, .84, .76), m="paint"):
     """Stencil sa gilid; yaw 0 = nakaharap sa +z"""
     cu = bpy.data.curves.new("t", "FONT"); cu.body = s; cu.size = h * 1.4; cu.resolution_u = 2; cu.align_x = "CENTER"; cu.align_y = "CENTER"; cu.font = bpy.data.fonts.load(ROOT + "/assets/fonts/display.ttf"); q = bpy.data.objects.new("t", cu); bpy.context.scene.collection.objects.link(q); bpy.context.view_layer.update(); me = bpy.data.meshes.new_from_object(q.evaluated_get(bpy.context.evaluated_depsgraph_get())); b = len(o.v); ca, sa = math.cos(yaw), math.sin(yaw)
@@ -193,9 +254,11 @@ def krates():
     for sx in (-1, 1):
         for sz in (-1, 1): o.tube((sx * .10, 2.9, sz * .10), (sx * .70, 1.16, sz * .52), .016, "burlap", (.62, .07, .05), 5, caps=False)
     o.tube((0, 2.82, 0), (0, 2.98, 0), .16, "steel", K, 12); out("krate_p", o.make("chute", False))
-reset(); A = sys.argv[1:] or ["plane", "chute", "wear", "loot", "krates"]
+reset(); A = sys.argv[1:] or ["plane", "chute", "benda", "wear", "loot", "tupi", "krates"]
 if "plane" in A: plane()
 if "chute" in A: chute()
-if "wear" in A: wear("m", ["lakan", "dagitab", "bantay", "panday"]); wear("f", ["tala", "amihan", "liwayway", "bituin"])
+if "benda" in A: benda()
+if "wear" in A: [wear(n, [n]) for n in ([x[5:] for x in A if x.startswith("wear=")] or ["lakan", "dagitab", "bantay", "panday", "tala", "amihan", "liwayway", "bituin", "kidlat", "sinag"])]
 if "loot" in A: loot()
+if "tupi" in A: tupi()
 if "krates" in A: krates()

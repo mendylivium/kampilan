@@ -177,6 +177,8 @@ pub struct Trip {
     pub tanke: bool,
     pub wasak: bool,
     pub lipad: bool,
+    /// `--demo-galaw`: granada, talon, benda, at upuan ng pasahero.
+    pub galaw: bool,
     burst: u32,
     pub third: bool,
 }
@@ -190,6 +192,11 @@ enum Do {
     /// Bigyan ng drone, at isuot o hubarin ang goggles.
     Drone,
     Lipad(bool),
+    /// Benda at granada; 3rd person o sariling mata; gumamit ng benda.
+    Gamit,
+    Likod(bool),
+    Gamot,
+    Sandata(u8),
 }
 /// Pangalan ng larawan (o wala), tagal, pindot, tingin (kaugnay ng sasakyan), at gagawin sa simula.
 const TRIP: &[(&str, f32, u16, (f32, f32), Do)] = &[
@@ -262,6 +269,31 @@ const WASAK: &[(&str, f32, u16, (f32, f32), Do)] = &[
     ("wd_lipad", 0.5, 0, (8.0, 0.20), Do::Nothing),
     ("we_bagsak", 2.2, 0, (8.0, 0.04), Do::Nothing),
 ];
+const GALAW: &[(&str, f32, u16, (f32, f32), Do)] = &[
+    ("", 0.8, 0, (1.9, 0.0), Do::Give(WeaponId::Ar4)),
+    ("", 1.0, 0, (9.0, -0.05), Do::Board),
+    ("gb_pasahero", 1.2, 0, (0.4, -0.10), Do::Shift(1)),
+    ("gc_tutok", 0.8, btn::AIM, (0.4, -0.05), Do::Nothing),
+    ("gd_lipat", 0.9, 0, (0.4, -0.05), Do::Nothing),
+    ("", 0.8, 0, (0.0, 0.0), Do::Leave),
+    ("", 0.8, 0, (1.9, 0.0), Do::Give(WeaponId::Ar4)),
+    ("", 0.3, 0, (1.9, 0.0), Do::Gamit),
+    ("", 0.8, 0, (1.9, 0.20), Do::Sandata(4)),
+    ("g1_guhit", 0.9, btn::FIRE, (1.9, 0.20), Do::Nothing),
+    ("g2_talon", 0.18, btn::FIRE | btn::JUMP, (1.9, 0.20), Do::Nothing),
+    ("g3_bitaw", 0.10, 0, (1.9, 0.20), Do::Nothing),
+    ("", 1.6, 0, (1.9, 0.20), Do::Likod(false)),
+    ("g4_mata", 0.9, btn::FIRE, (1.9, 0.12), Do::Nothing),
+    ("", 1.2, 0, (1.9, 0.12), Do::Sandata(0)),
+    ("g5_benda", 1.6, 0, (1.9, -0.05), Do::Gamot),
+    ("", 1.8, 0, (1.9, -0.05), Do::Likod(true)),
+    ("g6_benda", 1.2, 0, (1.9, -0.05), Do::Gamot),
+    ("", 2.2, 0, (1.9, -0.05), Do::Nothing),
+    ("g7_kanan", 0.7, btn::RIGHT, (1.9, -0.05), Do::Nothing),
+    ("g8_takbo", 0.9, btn::FWD | btn::SPRINT, (1.9, -0.05), Do::Nothing),
+    ("g9_ere", 0.35, btn::FWD | btn::JUMP, (1.9, -0.05), Do::Nothing),
+    ("ga_pihit", 1.2, 0, (0.3, -0.05), Do::Nothing),
+];
 const ARMAS: &[(&str, f32, u16, (f32, f32), Do)] = &[
     ("", 1.6, 0, (1.9, -0.02), Do::Give(WeaponId::Lr7)),
     ("s1_scope", 1.0, btn::AIM, (1.9, 0.0), Do::Nothing),
@@ -279,8 +311,8 @@ const ARMAS: &[(&str, f32, u16, (f32, f32), Do)] = &[
 ];
 #[allow(clippy::too_many_arguments)]
 pub fn trip(
-    mut out: MessageWriter<crate::session::GameMsg>,
-    mut d: ResMut<Demo>, mut p: ResMut<Trip>, bodies: Query<&crate::cars::CarBody>, mut menu: ResMut<crate::menu::Menu>, mut notice: ResMut<crate::session::Notice>, time: Res<Time>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, mut commands: Commands, mut wish: ResMut<Wish>, session: Option<ResMut<Session>>, mut next: ResMut<NextState<Screen>>, mut exit: MessageWriter<AppExit>, mut cam: Query<&mut Camera, With<crate::view::MainCam>>,
+    mut ayos: (ResMut<crate::settings::Settings>, ResMut<crate::menu::Menu>), mut out: MessageWriter<crate::session::GameMsg>,
+    mut d: ResMut<Demo>, mut p: ResMut<Trip>, bodies: Query<&crate::cars::CarBody>, mut notice: ResMut<crate::session::Notice>, time: Res<Time>, lib: Res<Library>, kits: Res<Kits>, isla: Res<Isla>, mut commands: Commands, mut wish: ResMut<Wish>, session: Option<ResMut<Session>>, mut next: ResMut<NextState<Screen>>, mut exit: MessageWriter<AppExit>, mut cam: Query<&mut Camera, With<crate::view::MainCam>>,
 ) {
     if let Ok(mut c) = cam.single_mut() {
         c.is_active = p.hot > 0;
@@ -292,7 +324,7 @@ pub fn trip(
         }
         d.step += 1;
         if d.step == 4 {
-            menu.page = crate::menu::Page::Settings;
+            ayos.1.page = crate::menu::Page::Settings;
             notice.set_changed();
         }
         if d.step == 23 {
@@ -314,7 +346,7 @@ pub fn trip(
     }
     let Some(mut s) = session else { return };
     let Some(me) = s.me.filter(|_| s.phase != net::Phase::Lobby) else { return };
-    let list = if p.lipad { LIPAD } else if p.wasak { WASAK } else if p.tanke { TANKE } else if p.armas { ARMAS } else { TRIP };
+    let list = if p.galaw { GALAW } else if p.lipad { LIPAD } else if p.wasak { WASAK } else if p.tanke { TANKE } else if p.armas { ARMAS } else { TRIP };
     let Some((name, long, press, look, what)) = list.get(p.i) else {
         p.t += time.delta_secs();
         if p.t > 2.0 {
@@ -335,6 +367,10 @@ pub fn trip(
             Do::Drone => game_server::GIFT.store(99, std::sync::atomic::Ordering::Relaxed),
             Do::Lipad(on) => s.send(net::ClientMsg::Fly(*on)),
             Do::Eksena(n) => game_server::EKSENA.store(*n, std::sync::atomic::Ordering::Relaxed),
+            Do::Gamit => game_server::GIFT.store(98, std::sync::atomic::Ordering::Relaxed),
+            Do::Likod(on) => ayos.0.third = *on,
+            Do::Gamot => wish.slot = 10,
+            Do::Sandata(k) => wish.slot = *k,
             Do::Nothing => {}
         }
     }
@@ -440,10 +476,15 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
     ("loob", Vec3::new(20.6, 1.75, 82.6), Vec3::new(16.0, 1.2, 80.0), 78.0),
     ("bukid", Vec3::new(-250.0, 6.0, 230.0), Vec3::new(-350.0, 0.0, 120.0), 70.0),
     ("bundok", Vec3::new(-205.0, 14.0, -190.0), Vec3::new(-478.0, 10.0, -402.0), 60.0),
-    ("tao", Vec3::new(0.0, 1.25, 6.3), Vec3::new(0.0, 0.98, 0.0), 72.0),
+    ("tao", Vec3::new(0.0, 1.30, 7.5), Vec3::new(0.0, 0.98, 0.0), 72.0),
     ("mukha", Vec3::new(-0.2, 1.62, 1.5), Vec3::new(-0.25, 1.50, 0.0), 52.0),
     ("barilan", Vec3::new(-3.0, 1.5, 13.4), Vec3::new(-0.6, 1.0, 9.6), 60.0),
     ("kamay", Vec3::new(6.35, 1.55, 1.35), Vec3::new(6.05, 1.36, 0.0), 40.0),
+    ("sisid", Vec3::new(-4.2, 61.6, 26.5), Vec3::new(0.0, 60.0, 21.0), 62.0),
+    ("chute1", Vec3::new(-5.4, 24.4, 13.4), Vec3::new(-2.0, 28.0, 6.0), 78.0),
+    ("chute2", Vec3::new(-3.4, 24.6, 3.4), Vec3::new(-2.0, 25.1, 6.0), 50.0),
+    ("benda_fp", Vec3::new(-2.0, 260.0, 24.0), Vec3::new(9.0, 266.0, 10.0), 62.0),
+    ("benda", Vec3::new(-3.6, 1.55, -22.0), Vec3::new(-4.6, 1.05, -20.0), 50.0),
     ("malayo", Vec3::new(0.0, 1.7, 17.0), Vec3::new(0.0, 1.0, 0.0), 40.0),
     ("chute", Vec3::new(-14.0, 21.0, 24.0), Vec3::new(0.0, 25.5, 8.0), 60.0),
     ("jeep", Vec3::new(-5.6, 1.9, -13.4), Vec3::new(-0.6, 1.15, -20.0), 62.0),
@@ -548,6 +589,7 @@ fn puno(w: &shared::World, t: Tibay) -> Option<(u16, Marupok)> {
 }
 /// Mga larawang nakabase sa mapa mismo, hindi sa SPOT.
 const PLACES: &[(&str, Vec3, Vec3, f32)] = &[
+    ("granada", Vec3::new(-448.6, 2.3, 687.2), Vec3::new(-463.0, 0.9, 685.6), 74.0),
     ("gawaan", Vec3::new(92.0, 2.6, 99.0), Vec3::new(112.0, 0.8, 89.0), 74.0),
     ("karatula", Vec3::new(91.5, 1.8, 100.5), Vec3::new(96.5, 2.0, 95.4), 62.0),
     ("kable", Vec3::new(82.0, 2.0, 250.0), Vec3::new(84.0, 5.5, 200.0), 74.0),
@@ -595,6 +637,11 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
         put(14, 6, -2.0, 6.0, 0.6, 0b0101, PoseIn { act: Act::Chute, ..b }, 24.0);
         put(15, 2, 5.0, 4.0, 0.3, 0b1010, PoseIn { act: Act::Chute, side: 0.5, ..b }, 19.0);
         put(16, 0, 2.5, 12.0, 0.8, 0b0101, PoseIn { act: Act::Fall, ..b }, 28.0);
+        for (k, (look, x, y, z, p)) in [(4, 0.0, 60.0, 21.0, PoseIn { ..b }), (0, 1.9, 60.5, 19.6, PoseIn { side: 0.8, time: 2.0, ..b }), (5, -1.7, 59.4, 19.8, PoseIn { time: 3.0, ..b }), (2, 1.0, 58.4, 23.0, PoseIn { pitch: -1.2, ..b })].into_iter().enumerate() {
+            put(50 + k, look, x, z, 0.7, 0, PoseIn { act: Act::Fall, ..p }, y);
+        }
+        put(55, 1, -452.0 - SPOT.x, 688.0 - SPOT.z, 1.35, 0, PoseIn { weapon: W::Frag, wind: 1.0, pitch: 0.3, ..b }, 0.0);
+        put(56, 4, -4.6, -20.0, 0.45, 0, PoseIn { heal: true, time: 0.6, ..b }, 0.0);
         // dapa at tawid
         put(17, 0, -4.6, -6.4, 0.3, 0b0101, PoseIn { prone: 1.0, crouch: 1.0, weapon: W::Ar4, ..b }, 0.0);
         put(18, 4, -3.4, -6.0, 0.1, 0b1010, PoseIn { prone: 1.0, crouch: 1.0, weapon: W::Lr7, ..b }, 0.0);
@@ -700,8 +747,8 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
         kit("krate0", up(SPOT + Vec3::new(-1.5, 0.0, 29.4)), y(-0.4));
         kit("krate1_b", up(SPOT + Vec3::new(-0.6, 0.0, 35.2)), y(0.4));
         kit("krate0_b", up(SPOT + Vec3::new(1.4, 0.0, 35.9)), y(-0.3));
-        for (n, x, z, r) in [("rpg_lo", 0.2, 36.5, 0.4), ("rocket", 0.7, 36.7, 1.1), ("rocket", 0.8, 36.95, 1.3), ("mortar_lo", -1.3, 36.4, -0.7), ("bala81", -1.6, 36.8, 0.4), ("bala81", -1.45, 36.95, 0.9), ("vest3_m", -2.1, 35.9, 0.3)] {
-            kit(n, up(SPOT + Vec3::new(x, 0.0, z)) + Vec3::Y * if n.starts_with("vest") { 0.17 } else { 0.055 }, y(r) * if n.starts_with("vest") { Quat::from_rotation_x(-1.45) } else if n.ends_with("_lo") { Quat::from_rotation_z(1.5708) } else { Quat::IDENTITY });
+        for (n, x, z, r) in [("rpg_lo", 0.2, 36.5, 0.4), ("rocket", 0.7, 36.7, 1.1), ("rocket", 0.8, 36.95, 1.3), ("mortar_lo", -1.3, 36.4, -0.7), ("bala81", -1.6, 36.8, 0.4), ("bala81", -1.45, 36.95, 0.9), ("vest3_tupi", -2.1, 35.9, 0.3)] {
+            kit(n, up(SPOT + Vec3::new(x, 0.0, z)) + Vec3::Y * if n.starts_with("vest") { 0.0 } else { 0.055 }, y(r) * if n.starts_with("vest") { Quat::IDENTITY } else if n.ends_with("_lo") { Quat::from_rotation_z(1.5708) } else { Quat::IDENTITY });
         }
         for h in ["krate1", "krate_p"] { kit(h, up(SPOT + Vec3::new(0.0, 0.0, 24.0)) + Vec3::Y * 12.0, y(0.3)); }
         let fly = kit("rocket", up(SPOT + Vec3::new(3.0, 0.0, 56.0)) + Vec3::Y * 2.6, Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::new(1.0, 0.03, -0.25).normalize()));
@@ -736,6 +783,19 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
             m.mount = Some(64);
         }
         commands.insert_resource(crate::view::FpShow(m));
+    }
+    if PHOTOS.get(p.i).is_some_and(|x| x.0 == "benda_fp") {
+        let mut m = PlayerSim::spawn(SPOT, Vec3::ZERO, Mode::Walk);
+        m.heal = 1.1;
+        commands.insert_resource(crate::view::FpShow(m));
+    } else if hands.is_none() {
+        commands.remove_resource::<crate::view::FpShow>();
+    }
+    if p.i.checked_sub(PHOTOS.len()).and_then(|k| PLACES.get(k)).is_some_and(|x| x.0 == "granada") {
+        let at = up(Vec3::new(-452.0, 0.0, 688.0));
+        commands.insert_resource(crate::hagis::Subok(WeaponId::Frag, at + Vec3::Y * 1.6, look_dir(1.35, 0.42) * 15.5, at + Quat::from_rotation_y(1.35) * Vec3::new(0.34, 1.75, 0.05)));
+    } else {
+        commands.remove_resource::<crate::hagis::Subok>();
     }
     let all: Vec<_> = PHOTOS.iter().chain(PLACES).map(|x| (x.0, x.1, x.2, x.3)).chain(PREFABS.iter().map(|x| {
         // ang pinakamalapit sa bayan na gusali ng ganitong uri

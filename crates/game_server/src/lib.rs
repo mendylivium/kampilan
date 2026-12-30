@@ -1250,6 +1250,11 @@ impl Game {
         if live && gift != 255 {
             GIFT.store(255, Ordering::Relaxed);
             for p in self.players.iter_mut().flatten().filter(|p| p.client.is_some() && p.alive) {
+                if gift == 98 {
+                    (p.sim.frags, p.sim.heals) = (3, [3, 1]);
+                    p.sim.sort_throw();
+                    continue;
+                }
                 let Some(w) = WeaponId::ALL.get(gift as usize).copied() else { p.sim.drones = MAX_DRONE; continue };
                 (p.sim.slots[0], p.sim.slot, p.sim.cooldown) = (None, 0, 0.0);
                 p.sim.take(Item::Gun(w), w.stats().mag);

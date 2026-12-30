@@ -72,6 +72,12 @@ pub struct Feel {
     tulak_v: f32,
     /// Lipat mula 3rd person papuntang spanutok: natitirang ikot para manatili sa tinututukan.
     owe: Vec2,
+    /// Nagbebenda o tumutulong: nakababa na ang baril at kamay na lang (0-1), gaano na, at oras.
+    benda: f32,
+    benda_k: f32,
+    tulong: bool,
+    /// Nakasakay: sariling mata sa halip na 3rd person (B habang nakasakay).
+    pub sa_loob: bool,
     /// Huling ibinato, habang tinatapos ang hagis.
     thrown: Option<WeaponId>,
 }
@@ -326,8 +332,10 @@ pub fn controls(
             return;
         }
     }
+    let riding = s.me.is_some_and(|m| m.mode == Mode::Ride);
+    feel.sa_loob &= riding;
     if keys.just_pressed(KeyCode::KeyB) {
-        set.third = !set.third;
+        if riding { feel.sa_loob = !feel.sa_loob } else { set.third = !set.third }
     }
     if keys.just_pressed(KeyCode::KeyP) && s.phase == net::Phase::Lobby && s.room.as_ref().is_some_and(|r| r.host) {
         s.send(net::ClientMsg::Room(net::RoomReq::Start));
@@ -422,6 +430,17 @@ pub fn controls(
 fn gun_melee(w: WeaponId) -> bool {
     w.melee() || w.throwable()
 }
+/// Taas at layo ng camera sa likod ng sasakyan.
+fn habol(k: Option<Ride>) -> (f32, Vec3) {
+    match k {
+        Some(Ride::Tank) => (3.0, Vec3::new(0.0, 0.5, 9.6)),
+        Some(Ride::Hukay) => (3.2, Vec3::new(2.3, 0.9, 10.2)),
+        Some(Ride::Dozer) => (2.8, Vec3::new(0.0, 0.5, 8.8)),
+        Some(Ride::Jeep) => (2.15, Vec3::new(0.0, 0.25, 8.8)),
+        Some(Ride::Motor | Ride::Scoot) => (1.35, Vec3::new(0.0, 0.15, 3.9)),
+        _ => (1.45, Vec3::new(0.0, 0.2, 5.4)),
+    }
+}
 pub fn camera(
     session: Option<Res<Session>>, mut wish: ResMut<Wish>, eye: Res<Eye>, set: Res<Settings>, time: Res<Time>, mut feel: ResMut<Feel>, isla: Res<Isla>, fpv: Res<crate::fpv::Goggles>,
     mut cam: Query<(&mut Transform, &mut Projection), With<MainCam>>, mut pivot: Query<&mut Transform, (With<GunPivot>, Without<MainCam>)>, win: Query<&Window, With<PrimaryWindow>>, demo: Option<Res<crate::demo::Demo>>, mut follow: Local<(Vec3, f32)>,
@@ -450,7 +469,9 @@ pub fn camera(
     let over = session.as_ref().and_then(|s| s.me).is_some_and(|m| {
         // pagtutok: unang-taong view para magamit ang spanutok ng baril
         let sight = m.aim > 0.02 && !gun_melee(m.weapon());
-        set.third && !sight && m.drone.is_none() && !fpv.on() && (m.mode == Mode::Walk || m.mode == Mode::Ride && m.car.is_none())
+        // kusang 3rd person kapag nakasakay
+        let ride = m.mode == Mode::Ride && m.car.is_none();
+        !sight && m.drone.is_none() && !fpv.on() && (set.third && m.mode == Mode::Walk || ride && !feel.sa_loob)
     });
     let peek = session.as_ref().and_then(|s| s.me).is_some_and(|m| m.car.is_some_and(|c| c.kind.armor())) && wish.buttons & btn::AIM != 0;
     feel.silip = if peek { (feel.silip + dt / 0.26).min(1.0) } else { (feel.silip - dt / 0.20).max(0.0) };
@@ -520,14 +541,7 @@ pub fn camera(
                     }
                     Mode::Ride => {
                         let c = m.seat.and_then(|x| s.cars.get(&x.car)).map_or(eye.pos, |c| c.now.pos);
-                        let (up, off) = match m.car.map(|c| c.kind) {
-                            Some(Ride::Tank) => (3.0, Vec3::new(0.0, 0.5, 9.6)),
-                            Some(Ride::Hukay) => (3.2, Vec3::new(2.3, 0.9, 10.2)),
-                            Some(Ride::Dozer) => (2.8, Vec3::new(0.0, 0.5, 8.8)),
-                            Some(Ride::Jeep) => (2.15, Vec3::new(0.0, 0.25, 8.8)),
-                            Some(Ride::Motor | Ride::Scoot) => (1.35, Vec3::new(0.0, 0.15, 3.9)),
-                            _ => (1.45, Vec3::new(0.0, 0.2, 5.4)),
-                        };
+                        let (up, off) = habol(m.car.map(|c| c.kind));
                         let pull = m.car.map_or(0.0, |c| c.speed.abs()) * 0.035;
                         // sumasabay nang kaunti ang tanaw sa hilig ng motor
                         let roll = m.car.filter(|c| c.kind.bike()).map_or(0.0, |c| c.roll);
@@ -560,7 +574,8 @@ pub fn camera(
                     let k = smooth(feel.back);
                     let near = smooth(m.aim);
                     let rider = m.mode == Mode::Ride;
-                    let off = Vec3::new(0.52, 0.20 - 0.05 * near + 0.25 * m.prone, 2.45).lerp(Vec3::new(0.46, 0.10 + 0.25 * m.prone, 1.30), near) + if rider { Vec3::new(0.0, 0.35, 1.2) } else { Vec3::ZERO };
+                    let seat = m.seat.and_then(|x| s.cars.get(&x.car)).map(|c| c.now);
+                    let off = Vec3::new(0.52, 0.20 - 0.05 * near + 0.25 * m.prone, 2.45).lerp(Vec3::new(0.46, 0.10 + 0.25 * m.prone, 1.30), near);
                     let eye_at = t.translation;
                     // una pakanan, saka paurong: hindi lumulusot sa pader sa tabi
                     // hindi rin lumulusot sa mga sasakyan (maliban sa sinasakyan)
@@ -569,7 +584,14 @@ pub fn camera(
                         let k = s.cars.iter().filter(|c| m.seat.is_none_or(|x| x.car != *c.0)).filter_map(|c| c.1.now.ray(a, d, len + 0.3)).fold(len + 0.3, f32::min);
                         a + d * (k - 0.3).max(0.0)
                     };
-                    let side = clear(eye_at, behind(eye_at, t.rotation, Vec3::new(off.x, off.y, 0.0) * k + Vec3::Z * 0.01));
+                    let mut side = clear(eye_at, behind(eye_at, t.rotation, Vec3::new(off.x, off.y, 0.0) * k + Vec3::Z * 0.01));
+                    let mut off = off;
+                    if let Some(c) = seat.filter(|_| rider) {
+                        // pasahero: mula sa likod ng buong sasakyan, gaya ng sa driver
+                        let (up, o) = habol(Some(c.kind));
+                        side = eye_at.lerp(c.pos + Vec3::Y * (up + o.y), k);
+                        off = Vec3::Z * (o.z + c.speed.abs() * 0.035);
+                    }
                     let back = clear(side, behind(side, t.rotation, Vec3::new(0.0, 0.0, off.z * k)));
                     feel.tight = back.distance(eye_at) < 0.80;
                     t.translation = back;
@@ -674,10 +696,35 @@ pub fn index_nodes(
     }
 }
 
+fn wala() -> FpIn {
+    FpIn { gun: Transform::IDENTITY, gamot: None, mag: 0.0, mag_at: Vec3::ZERO, bolt: 0.0, slide: Vec3::ZERO, free: Vec3::ZERO, climb: None }
+}
+/// Rolyo ng benda (0) at nakabalot sa bisig (1) sa unang-taong view.
+#[derive(Component)]
+pub struct Benda(usize, u8);
+pub fn spawn_benda(mut commands: Commands, lib: Res<Library>, kits: Res<crate::isla::Kits>, pivot: Query<Entity, With<GunPivot>>, arms: Query<&Arms>, q: Query<(Entity, &Benda)>) {
+    let Ok(p) = pivot.single() else { return };
+    let Some(look) = arms.iter().next().map(|a| a.look) else { return };
+    if !kits.ready() || q.iter().any(|b| b.1.1 == look) {
+        return;
+    }
+    for (e, _) in &q {
+        commands.entity(e).despawn();
+    }
+    for (i, n) in ["rolyo".to_string(), format!("nakabenda_{}", LOOKS[look as usize].0)].into_iter().enumerate() {
+        let e = commands.spawn((ViewModelRoot, Benda(i, look), Transform::from_scale(Vec3::splat(0.0001)), Visibility::Inherited, ChildOf(p))).id();
+        if let Some(k) = kits.all.get(&n) {
+            for (m, mat) in &k.lod[0] {
+                commands.spawn((Mesh3d(m.clone()), MeshMaterial3d(lib.tinted(mat, 0)), crate::assets::InHand, bevy::light::NotShadowCaster, bevy::camera::visibility::NoFrustumCulling, bevy::camera::visibility::RenderLayers::layer(crate::ganda::HAND_LAYER), Transform::default(), ChildOf(e)));
+            }
+        }
+    }
+}
+
 pub fn viewmodel(
     session: Option<Res<Session>>, eye: Res<Eye>, time: Res<Time>, mut feel: ResMut<Feel>, grips: Res<Grips>, mut q: Query<(&ViewModel, &mut Visibility, &mut Transform), (Without<MuzzleLight>, Without<Arms>)>, mut arms: Query<(&Arms, &mut Visibility), Without<ViewModel>>,
-    mut nodes: Query<&mut Transform, (Without<ViewModel>, Without<MuzzleLight>, Without<MainCam>)>, cam: Query<&Transform, (With<MainCam>, Without<ViewModel>)>, mut light: Query<(&mut PointLight, &mut Transform), (With<MuzzleLight>, Without<ViewModel>, Without<MainCam>)>,
-    demo: Option<Res<crate::demo::Demo>>, show: Option<Res<FpShow>>,
+    mut nodes: Query<&mut Transform, (Without<ViewModel>, Without<MuzzleLight>, Without<MainCam>, Without<Benda>)>, cam: Query<&Transform, (With<MainCam>, Without<ViewModel>)>, mut light: Query<(&mut PointLight, &mut Transform), (With<MuzzleLight>, Without<ViewModel>, Without<MainCam>)>,
+    demo: Option<Res<crate::demo::Demo>>, show: Option<Res<FpShow>>, mut benda: Query<(&Benda, &mut Transform), (Without<ViewModel>, Without<Arms>, Without<MuzzleLight>, Without<MainCam>)>,
 ) {
     let dt = time.delta_secs().min(0.05);
     let f = &mut *feel;
@@ -695,11 +742,13 @@ pub fn viewmodel(
         l.intensity = if f.flash > 0.0 { 16_000.0 } else { 0.0 };
     }
     let hide = demo.as_ref().is_some_and(|d| d.camera.is_some()) || f.back > 0.35;
-    let me = session.as_ref().and_then(|s| s.me).filter(|m| !hide && !m.down && session.as_ref().is_none_or(|s| s.helping().is_none()) && (m.mode == Mode::Walk && !m.swimming() || m.mode == Mode::Ride && m.car.is_none()));
+    let help = session.as_ref().is_some_and(|s| s.helping().is_some());
+    let me = session.as_ref().and_then(|s| s.me).filter(|m| !hide && !m.down && (m.mode == Mode::Walk && !m.swimming() || m.mode == Mode::Ride && m.car.is_none()));
     let me = me.filter(|m| m.drone.is_none_or(|_| f.drop < 0.97));
     let me = show.as_ref().map(|s| s.0).or(me);
     if let Some(s) = &show {
         (f.drop, f.kick, f.sprint) = (0.0, 0.0, s.0.sprint);
+        f.benda = if s.0.heal > 0.0 { 1.0 } else { 0.0 };
     }
     if let Some(m) = &me {
         f.bob += dt * eye.speed * 1.75;
@@ -711,8 +760,17 @@ pub fn viewmodel(
         if f.drop > 0.0 {
             f.drop = f.drop.min(drawing.clamp(0.0, 1.0));
         }
+        // una munang ibinababa ang baril, saka umaangat ang mga kamay; pabaligtad pagkatapos
+        let busy = m.heal > 0.0 || help;
         if m.heal > 0.0 {
-            f.drop = (f.drop + dt * 5.0).min(0.85);
+            f.benda_k = 1.0 - m.heal / HEALS[m.heal_kind.min(1) as usize].0;
+        }
+        if busy {
+            f.tulong = help;
+        }
+        f.benda = if busy { (f.benda + dt / 0.36).min(1.0) } else { (f.benda - dt / 0.30).max(0.0) };
+        if f.benda > 0.0 {
+            f.drop = f.drop.max((f.benda * 2.0).min(1.0));
         }
         if m.drone.is_some() {
             f.drop = (f.drop + dt * 4.0).min(1.0);
@@ -727,15 +785,33 @@ pub fn viewmodel(
     if let Some(t) = climb {
         for (arm, mut av) in &mut arms {
             let Some(b) = &arm.bones else { continue };
-            let female = LOOKS[arm.look as usize].1;
-            let i = FpIn { gun: Transform::IDENTITY, mag: 0.0, mag_at: Vec3::ZERO, bolt: 0.0, slide: Vec3::ZERO, free: Vec3::ZERO, climb: Some(t) };
-            b.apply(&first_person(&b.rest, &crate::rig::Hold::default(), &grips.get(female, WeaponId::Ar4), &i), &mut nodes);
+            let i = FpIn { climb: Some(t), ..wala() };
+            b.apply(&first_person(&b.rest, &grips.get(arm.look, WeaponId::Ar4), &i), &mut nodes);
             av.set_if_neq(Visibility::Inherited);
             shown = true;
         }
         f.drop = 1.0;
     }
     let me = me.filter(|_| climb.is_none());
+    let gamot = me.is_some() && f.benda > 0.5;
+    let mut wraps = [Transform::from_scale(Vec3::splat(0.0001)); 2];
+    if gamot {
+        for (arm, mut av) in &mut arms {
+            let Some(b) = &arm.bones else { continue };
+            let i = FpIn { gamot: Some((f.tulong, time.elapsed_secs(), smooth((f.benda - 0.5) * 2.0))), ..wala() };
+            let pose = first_person(&b.rest, &grips.get(arm.look, WeaponId::Ar4), &i);
+            b.apply(&pose, &mut nodes);
+            if !f.tulong {
+                wraps = crate::rig::benda(&b.rest, &pose, f.benda_k);
+            }
+            av.set_if_neq(Visibility::Inherited);
+            shown = true;
+        }
+    }
+    for (b, mut t) in &mut benda {
+        *t = wraps[b.0];
+    }
+    let me = me.filter(|_| !gamot);
     for (v, mut vis, mut t) in &mut q {
         let Some(m) = me.filter(|m| f.thrown.unwrap_or(m.weapon()) == v.w) else {
             vis.set_if_neq(Visibility::Hidden);
@@ -799,7 +875,7 @@ pub fn viewmodel(
         if v.w == WeaponId::Mortar {
             p += Vec3::new(0.0, -0.30, 0.05) * smooth(m.aim / 0.35);
         }
-        let mut i = FpIn { gun: Transform::IDENTITY, mag: 0.0, mag_at: Vec3::ZERO, bolt: 0.0, slide: Vec3::ZERO, free: Vec3::new(-0.20, -0.30, -0.26) + Vec3::new(0.0, f.bob.sin() * 0.02 * run, 0.03 * f.bob.cos() * run), climb: None };
+        let mut i = FpIn { free: Vec3::new(-0.20, -0.30, -0.26) + Vec3::new(0.0, f.bob.sin() * 0.02 * run, 0.03 * f.bob.cos() * run), ..wala() };
         if m.reload > 0.0 {
             let x = 1.0 - m.reload / st.reload;
             let tilt = pulse(x, 0.0, 0.18, 0.8, 1.0);
@@ -909,8 +985,7 @@ pub fn viewmodel(
         }
         for (arm, mut av) in &mut arms {
             let Some(b) = &arm.bones else { continue };
-            let female = LOOKS[arm.look as usize].1;
-            let pose = first_person(&b.rest, &grips.get(female, v.w), &grips.get(female, WeaponId::Ar4), &i);
+            let pose = first_person(&b.rest, &grips.get(arm.look, v.w), &i);
             b.apply(&pose, &mut nodes);
             av.set_if_neq(if scoped { Visibility::Hidden } else { Visibility::Inherited });
             shown = true;
