@@ -1,5 +1,10 @@
 Shown on the game's update card. One section per version: "## version", then lines starting with "- ".
 
+## 0.4.7
+- Tank: the shell now lands where the center of the screen points, near or far, in third person and in the scope
+- Tank: the turret turns and lifts faster, and stays on target while you steer or drive on a slope
+- Battle Royale: electric posts and lamp posts fall when a car, truck or tank hits them, and the wires come down too
+
 ## 0.4.6
 - Four new modes: Team Deathmatch, Free for All, Capture Points (A, B, C) and Bomb Site
 - Four small maps for them: Talipapa, Daungan, Kuta and Baryo

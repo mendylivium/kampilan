@@ -246,6 +246,23 @@ impl Car {
         let pivot = self.at(TORE.x, TORE.y, TORE.z) + self.rot() * glam::Quat::from_rotation_y(self.turret) * Vec3::new(0.0, 0.0, -KANYON.0);
         (pivot + q * Vec3::new(0.0, 0.0, -KANYON.1), q * Vec3::NEG_Z)
     }
+    /// Ikot ng turret at angat ng kanyon para tumuro ang bunganga sa direksyong ito ng mundo, kahit nakahilig ang katawan.
+    pub fn tutok(&self, dir: Vec3) -> (f32, f32) {
+        let l = self.rot().inverse() * dir;
+        ((-l.x).atan2(-l.z), l.y.clamp(-1.0, 1.0).asin())
+    }
+    /// Tinging (yaw, pitch) kailangan ng kanyon para tumama sa puntong ito, kasama na ang bagsak ng bala.
+    pub fn asinta(&self, to: Vec3) -> (f32, f32) {
+        let mid = self.at(TORE.x, TORE.y, TORE.z);
+        let mut d = (to - mid).normalize_or(self.muzzle().1);
+        for _ in 0..4 {
+            let hinge = mid + self.rot() * glam::Quat::from_rotation_y(self.tutok(d).0) * Vec3::new(0.0, 0.0, -KANYON.0);
+            let v = to - hinge;
+            let drop = crate::WeaponId::Kanyon.flight((v.length() - KANYON.1).max(0.0)).1;
+            d = (v + Vec3::Y * drop).normalize_or(d);
+        }
+        ((-d.x).atan2(-d.z), d.y.clamp(-1.0, 1.0).asin())
+    }
     /// Backhoe: anggulo ng bisig, siko at pala mula sa pahalang, ayon sa `gun`.
     pub fn arm(&self) -> [f32; 3] {
         let g = self.gun.clamp(-1.0, 1.0);

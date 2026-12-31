@@ -600,11 +600,31 @@ fn mix_car(a: &Car, b: &Car, f: f32) -> Car {
     }
 }
 
+/// Tanke: ang tinititigan sa gitna ng screen ang dapat tamaan. Nasa ibang lugar ang camera kaysa sa kanyon at bumabagsak ang bala,
+/// kaya ang ipinapadala ay ang tinging kailangan ng kanyon, hindi ang sa camera.
+fn asinta(s: &Session, car: &Car, cam: Vec3, yaw: f32, pitch: f32) -> (f32, f32) {
+    let dir = look_dir(yaw, pitch);
+    let mid = car.at(TORE.x, TORE.y, TORE.z);
+    // lampas sa sariling tanke magsimula
+    let skip = ((mid - cam).dot(dir) + 3.2).max(0.0);
+    let from = cam + dir * skip;
+    let id = s.me.and_then(|m| m.seat).map(|x| x.car);
+    let wall = s.world.raycast(from, dir, 700.0, true).map_or(700.0, |h| h.t);
+    let far = s.cars.iter().filter(|c| Some(*c.0) != id).filter_map(|c| c.1.now.ray(from, dir, wall)).fold(wall, f32::min);
+    let to = from + dir * far;
+    // sobrang lapit: direksyon lang ng tingin
+    if (to - mid).with_y(0.0).length() < 7.0 { (yaw, pitch) } else { car.asinta(to) }
+}
+
 /// Patakbuhin ang sariling player kaagad, bago pa sumagot ang server.
-pub fn predict(session: Option<ResMut<Session>>, time: Res<Time<Real>>, mut wish: ResMut<Wish>, mut out: MessageWriter<GameMsg>, mut eye: ResMut<Eye>, set: Res<Settings>) {
+pub fn predict(session: Option<ResMut<Session>>, time: Res<Time<Real>>, mut wish: ResMut<Wish>, mut out: MessageWriter<GameMsg>, mut eye: ResMut<Eye>, set: Res<Settings>, cam: Query<&GlobalTransform, With<crate::view::MainCam>>) {
     let Some(mut s) = session else { return };
     let s = &mut *s;
     let dt = time.delta_secs();
+    let mut look = (wish.yaw + wish.shift.x, wish.pitch + wish.shift.y);
+    if let (Some(car), Ok(c)) = (s.me.and_then(|m| m.car).filter(|c| c.kind.armor()), cam.single()) {
+        look = asinta(s, &car, c.translation(), look.0, look.1);
+    }
     s.acc = (s.acc + dt).min(0.2);
     s.dead_for = if s.me.is_some() { 0.0 } else { s.dead_for + dt };
     if s.me.is_none() {
@@ -618,8 +638,8 @@ pub fn predict(session: Option<ResMut<Session>>, time: Res<Time<Real>>, mut wish
             seq: s.seq,
             buttons: if s.laban.frozen(s.tick.unwrap_or(0.0)) && s.phase == Phase::Playing { wish.buttons & (btn::RELOAD | btn::CROUCH) } else { wish.buttons },
             slot: wish.slot,
-            yaw: wish.yaw + wish.shift.x,
-            pitch: wish.pitch + wish.shift.y,
+            yaw: look.0,
+            pitch: look.1,
             view_tick: s.tick.unwrap_or(0.0) - INTERP,
         };
         s.pending.push_back(i);

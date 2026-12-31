@@ -1233,6 +1233,7 @@ pub fn tags(win: Query<&Window>, session: Option<Res<Session>>, scale: Res<UiSca
 pub fn kanyon(win: Query<&Window>, session: Option<Res<Session>>, scale: Res<UiScale>, cam: Query<(&Camera, &GlobalTransform), With<MainCam>>, mut q: Query<(&mut Node, &mut Visibility, &mut BorderColor), With<Kanyon>>) {
     let (Some(s), Ok((c, ct)), Ok((mut n, mut v, mut b))) = (session, cam.single(), q.single_mut()) else { return };
     let car = s.me.and_then(|m| m.car).filter(|c| c.kind.armor());
+    let id = s.me.and_then(|m| m.seat).map(|x| x.car);
     let at = car.and_then(|k| {
         let (from, dir) = k.muzzle();
         // lipad ng bala hanggang tumama
@@ -1243,6 +1244,10 @@ pub fn kanyon(win: Query<&Window>, session: Option<Res<Session>>, scale: Res<UiS
             hit = p + d * len;
             if let Some(h) = s.world.raycast(p, d, len, true) {
                 hit = p + d * h.t;
+                break;
+            }
+            if let Some(t) = s.cars.iter().filter(|c| Some(*c.0) != id).filter_map(|c| c.1.now.ray(p, d, len)).reduce(f32::min) {
+                hit = p + d * t;
                 break;
             }
         }

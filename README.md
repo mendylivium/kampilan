@@ -219,13 +219,15 @@ Vehicles take damage from bullets, grenades and crashes. A burning one explodes 
 
 Vehicles can drive through trees, huts, wooden fences, crates and barrels. Each one costs speed: a jeepney, pickup or truck needs about 9 km/h for a coconut tree and 18 km/h for a mango tree, tricycles can only take the thin ones, and motorcycles only banana plants. The tank, backhoe and bulldozer barely slow down.
 
+Electric posts and lamp posts fall too, and pull their wires down. A jeepney, pickup or truck needs about 18 km/h; tricycles and motorcycles just crash into them.
+
 The tank, backhoe and bulldozer drive straight through houses and leave a hole behind. A jeepney, pickup or truck at 22 km/h or more breaks through concrete fences. A house wall stops it, but above about 30 km/h the crash still knocks a hole in the wall, damages the vehicle and hurts everyone inside.
 
 Jeepneys, pickups, trucks, tricycles and the e-bike can roll over. Full steering near top speed does it, and so does hitting something at an angle or a blast close by. An overturned vehicle cannot drive: get out and press F next to it to set it upright.
 
 Motorcycles lean into turns, and the faster you go, the wider they turn.
 
-**The tank** has one driver, who also fires the cannon. WASD drives, the mouse turns the turret, and Mouse 1 fires. The turret is heavy: it takes about 7 seconds to turn halfway around, so face the tank toward trouble. Hold Mouse 2 for the scope, which zooms in and shows the distance. The circle on the screen shows where the shell will land; it is red while reloading. Firing rocks the whole tank. The driver is safe from bullets, but the squad mates riding on the back are not. Bullets do nothing to the tank. It takes about three direct RPG hits to destroy it; mortars, molotovs and grenades also hurt it.
+**The tank** has one driver, who also fires the cannon. WASD drives, the mouse turns the turret, and Mouse 1 fires. The turret is heavy: it takes about 4 seconds to turn halfway around, so face the tank toward trouble. It stays on target while the tank turns under it. Hold Mouse 2 for the scope, which zooms in and shows the distance. The cannon aims at whatever is in the center of the screen and allows for the drop of the shell. The circle shows where the shell would land right now, so fire when it reaches the center; it is red while reloading. Firing rocks the whole tank. The driver is safe from bullets, but the squad mates riding on the back are not. Bullets do nothing to the tank. It takes about three direct RPG hits to destroy it; mortars, molotovs and grenades also hurt it.
 
 **The gunner** stands in the hatch on top of the tank and fires the CAL .50 in any direction. It turns with the turret, never runs out of ammo, and needs 5 seconds for a new belt after 100 rounds. Mouse 1 fires, Mouse 2 aims and R changes the belt. Only the lower body is covered by the tank, so the gunner can be shot. The other two seats are for passengers, who use their own guns. Press E to change seats.
 

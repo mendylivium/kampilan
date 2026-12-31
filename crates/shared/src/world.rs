@@ -115,10 +115,12 @@ pub enum Tibay {
     Kubo,
     /// Bakod, mesa, kahon at bariles.
     Gamit,
+    /// Poste ng kuryente at ng ilaw: natutumba nang buo, kasama ang mga kable.
+    Poste,
 }
 impl Tibay {
     pub fn tree(self) -> bool {
-        !matches!(self, Tibay::Kubo | Tibay::Gamit)
+        !matches!(self, Tibay::Kubo | Tibay::Gamit | Tibay::Poste)
     }
     /// Pinakamababang bilis (m/s) para masira ng sasakyang ito, at gaanong bahagi ng bilis ang nawawala. None = hindi kaya.
     pub fn banggain(self, k: crate::Ride) -> Option<(f32, f32)> {
@@ -133,10 +135,11 @@ impl Tibay {
             (Jeep | Pickup | Trak, Tibay::Kawayan) => (3.0, 0.28),
             (Jeep | Pickup | Trak, Tibay::Kubo) => (3.0, 0.36),
             (Jeep | Pickup | Trak, Tibay::Malaki) => (5.0, 0.48),
+            (Jeep | Pickup | Trak, Tibay::Poste) => (5.0, 0.40),
             (Trike | Ebike, Tibay::Saging | Tibay::Gamit) => (1.5, 0.22),
             (Trike | Ebike, Tibay::Niyog | Tibay::Kawayan) => (5.0, 0.55),
             (Trike | Ebike, Tibay::Kubo) => (6.0, 0.65),
-            (Trike | Ebike, Tibay::Malaki) => return None,
+            (Trike | Ebike, Tibay::Malaki | Tibay::Poste) => return None,
             (_, Tibay::Saging) => (3.0, 0.32),
             _ => return None,
         })
@@ -237,6 +240,7 @@ impl World {
             let tibay = match p.as_str() {
                 "kubo" | "sarisari1" | "sarisari2" => Some(Tibay::Kubo),
                 "bakod" | "mesa" | "kahon" | "kahon2" | "bariles" | "bariles2" => Some(Tibay::Gamit),
+                "kuryente" | "kuryente2" | "poste" => Some(Tibay::Poste),
                 _ => None,
             };
             if let Some(t) = tibay {

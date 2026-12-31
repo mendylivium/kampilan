@@ -400,7 +400,9 @@ pub fn controls(
     // sakay: sumusunod ang tingin sa liko ng sasakyan; E para lumipat ng upuan
     let seat = s.me.and_then(|m| m.seat);
     let yaw = seat.and_then(|x| s.cars.get(&x.car)).map(|c| c.now.yaw);
-    if let (Some(a), Some(b)) = (feel.car_yaw, yaw) {
+    // tanke: nakapirme sa mundo ang tingin ng driver, para hindi nadadala ng liko ang asinta
+    let pirmi = s.me.and_then(|m| m.car).is_some_and(|c| c.kind.armor());
+    if let (Some(a), Some(b), false) = (feel.car_yaw, yaw, pirmi) {
         let d = b - a;
         wish.yaw += d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU;
     }

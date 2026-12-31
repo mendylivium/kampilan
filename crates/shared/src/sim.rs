@@ -46,14 +46,16 @@ pub const PRONE_H: f32 = 0.55;
 /// Segundo ng bwelo bago mabitawan ang granada.
 pub const WINDUP: f32 = 0.30;
 /// Turret ng tanke: pinakamabilis na ikot (radians bawat segundo) at gaano kabilis itong bumibilis o humihinto.
-pub const TURRET_V: f32 = 0.52;
-const TURRET_A: f32 = 0.80;
+pub const TURRET_V: f32 = 0.90;
+const TURRET_A: f32 = 2.6;
 /// Ganoon din sa taas-baba ng kanyon.
-const ANGAT: (f32, f32) = (0.20, 0.55);
+const ANGAT: (f32, f32) = (0.50, 2.0);
+/// Pinakamababa at pinakamataas na angat ng kanyon sa katawan.
+pub const TAAS: (f32, f32) = (-0.14, 0.36);
 /// Mabigat na bagay na humahabol sa `gap`: dahan-dahan ang simula, at nagpepreno bago dumating.
 fn bigat(v: f32, gap: f32, top: f32, acc: f32) -> f32 {
     let want = (gap.signum() * (2.0 * acc * 0.8 * gap.abs()).sqrt()).clamp(-top, top);
-    let want = if gap.abs() < 0.03 { want.clamp(-6.0 * gap.abs(), 6.0 * gap.abs()) } else { want };
+    let want = if gap.abs() < 0.03 { want.clamp(-12.0 * gap.abs(), 12.0 * gap.abs()) } else { want };
     v + (want - v).clamp(-acc * DT, acc * DT)
 }
 const TUCK_H: f32 = 0.78;
@@ -548,17 +550,19 @@ impl PlayerSim {
             ev.push(SimEvent::Crash(hit));
         }
         if c.kind == Ride::Tank {
-            // turret: sinusundan ang tingin, may bigat
+            // nakapirme sa mundo ang tutok: hindi ito nadadala ng liko o hilig ng katawan
             let t = std::f32::consts::TAU;
-            let d = self.yaw - c.yaw - c.turret;
+            let g;
+            (c.turret, g) = c.tutok(was.muzzle().1);
+            c.gun = g.clamp(TAAS.0, TAAS.1);
+            // turret: sinusundan ang tingin, may bigat. Ang nais ay sa mundo, kaya isinasalin sa hilig ng katawan
+            let (yaw, up) = c.tutok(look_dir(self.yaw, self.pitch));
+            let d = yaw - c.turret;
             let d = d - (d / t).round() * t;
             c.tv = bigat(c.tv, d, TURRET_V, TURRET_A);
             c.turret += c.tv * DT;
             c.turret -= (c.turret / t).round() * t;
-            let (sy, cy) = c.turret.sin_cos();
-            // hilig ng lupa: ang nais na angat ay sa mundo, hindi sa katawan
-            let want = (self.pitch - c.pitch * cy - c.roll * sy).clamp(-0.14, 0.36);
-            c.gv = bigat(c.gv, want - c.gun, ANGAT.0, ANGAT.1);
+            c.gv = bigat(c.gv, up.clamp(TAAS.0, TAAS.1) - c.gun, ANGAT.0, ANGAT.1);
             c.gun += c.gv * DT;
             if i.has(btn::FIRE) && !self.trigger && c.rev <= 0.0 {
                 c.rev = WeaponId::Kanyon.stats().reload;

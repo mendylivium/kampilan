@@ -283,6 +283,11 @@ const WASAK: &[(&str, f32, u16, (f32, f32), Do)] = &[
     ("w1_puno", 2.55, btn::FWD, (0.35, -0.06), Do::Nothing),
     ("w2_tumba", 0.5, btn::FWD, (0.35, -0.04), Do::Nothing),
     ("w3_bagsak", 1.7, btn::JUMP, (2.6, -0.10), Do::Nothing),
+    ("", 1.0, 0, (8.0, -0.05), Do::Eksena(7)),
+    ("", 0.8, 0, (8.0, -0.05), Do::Board),
+    ("w3a_poste", 2.55, btn::FWD, (0.35, 0.02), Do::Nothing),
+    ("w3b_poste", 0.6, btn::FWD, (0.35, 0.02), Do::Nothing),
+    ("w3c_poste", 1.9, btn::JUMP, (2.6, -0.06), Do::Nothing),
     ("", 1.0, 0, (8.0, -0.05), Do::Eksena(2)),
     ("", 0.8, 0, (8.0, -0.05), Do::Board),
     ("w4_kubo", 2.35, btn::FWD, (0.35, -0.08), Do::Nothing),
@@ -443,13 +448,13 @@ pub fn trip(
         return;
     }
     p.t += time.delta_secs().min(0.1);
-    if matches!(*name, "w1_puno" | "w4_kubo") {
+    if matches!(*name, "w1_puno" | "w3a_poste" | "w4_kubo") {
         // hintayin ang mismong bangga
         let n = (0..isla.0.marupok.len() as u16).filter(|i| isla.0.is_gone(*i)).count() as u32;
         if p.burst == 0 { p.burst = n + 1; }
         if n < p.burst && p.t < 9.0 { p.t = p.t.min(8.0).max(0.1); return; }
         if p.t < 20.0 { p.t = 20.0; return; }
-        if p.t < 20.0 + if *name == "w1_puno" { 0.45 } else { 0.16 } { return; }
+        if p.t < 20.0 + if *name != "w4_kubo" { 0.45 } else { 0.16 } { return; }
     } else {
         p.burst = 0;
     }
@@ -635,11 +640,13 @@ const PREFABS: &[(&str, &str, Vec3, Vec3, f32)] = &[
     ("tindahan", "tindahan", Vec3::new(-4.0, 1.7, 7.4), Vec3::new(0.0, 1.4, 0.0), 66.0),
 ];
 /// Mga punong binali: uri, at kung nakabagsak na.
-const PUNO: &[(&str, Tibay, bool)] = &[("puno_mangga", Tibay::Malaki, true), ("puno_niyog", Tibay::Niyog, true), ("puno_saging", Tibay::Saging, true), ("puno_kawayan", Tibay::Kawayan, true)];
+const PUNO: &[(&str, Tibay, bool)] = &[("puno_mangga", Tibay::Malaki, true), ("puno_niyog", Tibay::Niyog, true), ("puno_saging", Tibay::Saging, true), ("puno_kawayan", Tibay::Kawayan, true), ("puno_poste", Tibay::Poste, true)];
 /// Puno ng uring ito sa patag at bukas na lugar.
 fn puno(w: &shared::World, t: Tibay) -> Option<(u16, Marupok)> {
     let flat = |m: &Marupok| { let c = (m.min + m.max) * 0.5; let h = w.height(c.x, c.z); h > 2.0 && (0..12).all(|k| { let p = c + look_dir(k as f32 * 0.52, 0.0) * 9.0; (w.height(p.x, p.z) - h).abs() < 0.7 && !w.overlaps(p.with_y(h) - Vec3::new(2.2, 0.0, 2.2), p.with_y(h + 2.0) + Vec3::new(2.2, 0.0, 2.2)) }) };
-    w.marupok.iter().enumerate().find(|m| m.1.tibay == t && flat(m.1)).map(|m| (m.0 as u16, *m.1))
+    // poste: ang may kable sa magkabilang panig
+    let kable = |m: &Marupok| t != Tibay::Poste || w.wires.iter().filter(|k| k.2 == 0 && (k.0 == m.of || k.1 == m.of)).count() == 2;
+    w.marupok.iter().enumerate().find(|m| m.1.tibay == t && kable(m.1) && flat(m.1)).map(|m| (m.0 as u16, *m.1))
 }
 /// Mga larawang nakabase sa mapa mismo, hindi sa SPOT.
 const PLACES: &[(&str, Vec3, Vec3, f32)] = &[

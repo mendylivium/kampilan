@@ -417,6 +417,8 @@ struct Piece {
     frail: u16,
     /// Gusaling nawawasak kada parte, kung ganoon.
     gusa: Option<crate::gusali::Gusa>,
+    /// Nagbabago ang hugis nito kapag may natumbang poste.
+    kable: bool,
 }
 impl Piece {
     fn spawn(&self, c: &mut Commands, q: Quality, w: &World) -> Entity {
@@ -428,6 +430,9 @@ impl Piece {
         };
         if self.frail != WALA {
             e.insert((crate::sira::Buo(self.frail), if w.is_gone(self.frail) { Visibility::Hidden } else { Visibility::Inherited }));
+        }
+        if self.kable {
+            e.insert(bevy::camera::visibility::NoFrustumCulling);
         }
         if let Some(g) = self.gusa {
             e.insert(g);
@@ -484,7 +489,7 @@ fn build(mut commands: Commands, mut kits: ResMut<Kits>, lib: Res<Library>, isla
                     Some(base) => Skin::Worn(aged.entry(m.id()).or_insert_with(|| dumi.add(DumiMat { base: base.clone(), extension: DumiExt { k: Vec4::ZERO } })).clone()),
                     None => Skin::Plain(m),
                 };
-                all.push(Piece { mesh: mesh.clone(), skin, t, r, light: if l == 0 { k.light.clone() } else { None }, frail: of_object.get(&(oi as u32)).copied().unwrap_or(WALA), gusa: of_gusali.get(&(oi as u32)).map(|g| crate::gusali::Gusa(*g, crate::gusali::loob(mat))) });
+                all.push(Piece { mesh: mesh.clone(), skin, t, r, light: if l == 0 { k.light.clone() } else { None }, frail: of_object.get(&(oi as u32)).copied().unwrap_or(WALA), gusa: of_gusali.get(&(oi as u32)).map(|g| crate::gusali::Gusa(*g, crate::gusali::loob(mat))), kable: false });
             }
         }
     }
@@ -496,16 +501,20 @@ fn build(mut commands: Commands, mut kits: ResMut<Kits>, lib: Res<Library>, isla
             let r = Reach { from: if l == 0 { 0.0 } else { reach[l - 1] }, to: reach[l], fade: 0.12 };
             for (mesh, mat) in parts {
                 let skin = if mat == "foliage" && l < 2 { Skin::Wind(lib.leaves.clone()) } else { Skin::Plain(lib.tinted(mat, 0)) };
-                all.push(Piece { mesh: mesh.clone(), skin, t, r, light: None, frail: of_plant.get(&(pi as u32)).copied().unwrap_or(WALA), gusa: None });
+                all.push(Piece { mesh: mesh.clone(), skin, t, r, light: None, frail: of_plant.get(&(pi as u32)).copied().unwrap_or(WALA), gusa: None, kable: false });
             }
         }
     }
     // mas makapal ang kable sa malayo para hindi maging putol-putol na tuldok
-    for (k, from, to) in [(1.0, 0.0, 70.0), (2.4, 70.0, 230.0)] {
-        for (m, at) in wires(&isla.0, k) {
-            all.push(Piece { mesh: meshes.add(m), skin: Skin::Plain(lib.tinted("dark", 0)), t: Transform::from_translation(at), r: Reach { from, to, fade: 0.12 }, light: None, frail: WALA, gusa: None });
+    let mut lines = wires(&isla.0);
+    for i in 0..lines.cells.len() {
+        for (k, from, to) in [(1.0, 0.0, 70.0), (2.4, 70.0, 230.0)] {
+            let mesh = meshes.add(lines.hugis(&isla.0, &lines.cells[i], k));
+            all.push(Piece { mesh: mesh.clone(), skin: Skin::Plain(lib.tinted("dark", 0)), t: Transform::from_translation(lines.cells[i].base), r: Reach { from, to, fade: 0.12 }, light: None, frail: WALA, gusa: None, kable: true });
+            lines.cells[i].mesh.push((mesh, k));
         }
     }
+    commands.insert_resource(lines);
     let total = all.len();
     let (mut stream, mut kept) = (Stream::default(), 0);
     for p in all {
@@ -553,28 +562,62 @@ fn stream(mut commands: Commands, isla: Res<Isla>, st: Option<ResMut<Stream>>, s
     }
 }
 
-/// Mga kable ng kuryente at telepono, nakalaylay sa pagitan ng mga poste, pinagsama bawat 45 m.
-fn wires(w: &World, thick: f32) -> Vec<(Mesh, Vec3)> {
+/// Isang dulo ng kable: nakakabit sa poste (puwesto sa `objects`, at saan sa poste), o nakapirme sa dingding ng bahay.
+#[derive(Clone, Copy)]
+enum Dulo {
+    Poste(u32, Vec3),
+    Pader(Vec3),
+}
+#[derive(Clone, Copy)]
+struct Hibla {
+    a: Dulo,
+    b: Dulo,
+    /// Haba noong nakatayo pa ang lahat, laylay, at kapal.
+    len: f32,
+    sag: f32,
+    r: f32,
+}
+/// Mga kable sa loob ng isang 45 m na parisukat, at ang mesh nito sa malapit at sa malayo.
+struct Tali {
+    base: Vec3,
+    list: Vec<Hibla>,
+    mesh: Vec<(Handle<Mesh>, f32)>,
+}
+/// Mga kable ng kuryente at telepono. Kapag may natumbang poste, muling ginuguhit ang mga nakakabit dito.
+#[derive(Resource, Default)]
+pub struct Kable {
+    cells: Vec<Tali>,
+    of: HashMap<u32, Vec<usize>>,
+    /// Lagay ng mga natumbang poste; None = wala na ang labi nito, kaya wala na rin ang kable.
+    now: HashMap<u32, Option<Transform>>,
+}
+
+/// Hatiin ang mga kable bawat 45 m.
+fn wires(w: &World) -> Kable {
     const ARM: [Vec3; 3] = [Vec3::new(-0.95, 8.3, 0.0), Vec3::new(0.0, 8.95, 0.0), Vec3::new(0.95, 8.3, 0.0)];
     const LOW: [f32; 2] = [6.35, 6.6];
-    let mut runs: Vec<(Vec3, Vec3, f32, f32)> = vec![];
-    for (a, b, kind) in &w.wires {
-        let (Some(a), Some(b)) = (w.objects.get(*a as usize), w.objects.get(*b as usize)) else { continue };
-        let at = |o: &Object, v: Vec3| o.pos + Quat::from_rotation_y(o.rot as f32 * std::f32::consts::FRAC_PI_2) * v;
+    let spot = |i: u32, v: Vec3| tayo(w, i).transform_point(v);
+    let mut runs: Vec<(Vec3, Hibla)> = vec![];
+    let mut add = |a: Dulo, b: Dulo, sag: f32, r: f32| {
+        let at = |d: Dulo| match d { Dulo::Poste(i, v) => spot(i, v), Dulo::Pader(p) => p };
+        runs.push(((at(a) + at(b)) * 0.5, Hibla { a, b, len: at(a).distance(at(b)), sag, r }));
+    };
+    for (ia, ib, kind) in &w.wires {
+        let (Some(a), Some(b)) = (w.objects.get(*ia as usize), w.objects.get(*ib as usize)) else { continue };
         if *kind == 0 {
             // huwag magkrus ang mga kable kung magkaiba ang ikot ng dalawang poste
             let side = (b.pos - a.pos).with_y(0.0).normalize_or(Vec3::X).cross(Vec3::Y);
-            let sort = |o: &Object| {
-                let mut p = ARM.map(|v| at(o, v));
-                if (p[2] - p[0]).dot(side) < 0.0 { p.swap(0, 2) }
+            let sort = |i: u32| {
+                let mut p = ARM;
+                if (spot(i, p[2]) - spot(i, p[0])).dot(side) < 0.0 { p.swap(0, 2) }
                 p
             };
-            for (p, q) in sort(a).into_iter().zip(sort(b)) {
-                runs.push((p, q, 0.028, 0.016));
+            for (p, q) in sort(*ia).into_iter().zip(sort(*ib)) {
+                add(Dulo::Poste(*ia, p), Dulo::Poste(*ib, q), 0.028, 0.016);
             }
             for (k, y) in LOW.into_iter().enumerate() {
                 let v = Vec3::new(0.0, y, 0.0);
-                runs.push((a.pos + v, b.pos + v, 0.036 + 0.012 * k as f32, [0.026, 0.018][k]));
+                add(Dulo::Poste(*ia, v), Dulo::Poste(*ib, v), 0.036 + 0.012 * k as f32, [0.026, 0.018][k]);
             }
         } else {
             // papunta sa dingding ng bahay
@@ -583,25 +626,53 @@ fn wires(w: &World, thick: f32) -> Vec<(Mesh, Vec3)> {
             let d = to - from;
             let len = d.length();
             let hit = w.raycast(from, d / len, len, false).map_or(to, |h| from + d / len * h.t);
-            runs.push((from, hit, 0.045, 0.014));
+            add(Dulo::Poste(*ia, Vec3::Y * 6.5), Dulo::Pader(hit), 0.045, 0.014);
         }
     }
-    let mut cells: HashMap<(i32, i32), Vec<(Vec3, Vec3, f32, f32)>> = HashMap::new();
-    for r in runs {
-        let m = (r.0 + r.1) * 0.5;
-        cells.entry(((m.x / 45.0).floor() as i32, (m.z / 45.0).floor() as i32)).or_default().push(r);
+    let mut cells: HashMap<(i32, i32), Vec<Hibla>> = HashMap::new();
+    for (m, h) in runs {
+        cells.entry(((m.x / 45.0).floor() as i32, (m.z / 45.0).floor() as i32)).or_default().push(h);
     }
-    cells.into_iter().map(|((cx, cz), list)| {
-        let base = Vec3::new((cx as f32 + 0.5) * 45.0, 8.0, (cz as f32 + 0.5) * 45.0);
+    let mut k = Kable::default();
+    for ((cx, cz), list) in cells {
+        let i = k.cells.len();
+        for d in list.iter().flat_map(|h| [h.a, h.b]) {
+            if let Dulo::Poste(p, _) = d {
+                let v = k.of.entry(p).or_default();
+                if !v.contains(&i) { v.push(i); }
+            }
+        }
+        k.cells.push(Tali { base: Vec3::new((cx as f32 + 0.5) * 45.0, 8.0, (cz as f32 + 0.5) * 45.0), list, mesh: vec![] });
+    }
+    k
+}
+/// Nakatayong lagay ng bagay na ito.
+fn tayo(w: &World, i: u32) -> Transform {
+    let o = &w.objects[i as usize];
+    Transform::from_translation(o.pos).with_rotation(Quat::from_rotation_y(o.rot as f32 * std::f32::consts::FRAC_PI_2))
+}
+impl Kable {
+    fn hugis(&self, w: &World, c: &Tali, thick: f32) -> Mesh {
+        let base = c.base;
         let (mut p, mut n, mut uv, mut ix) = (vec![], vec![], vec![], vec![]);
-        for (a, b, sag, r) in list {
-            let r = r * thick;
+        let at = |d: Dulo| match d {
+            Dulo::Poste(i, v) => match self.now.get(&i) { Some(t) => t.map(|t| t.transform_point(v)), None => Some(tayo(w, i).transform_point(v)) },
+            Dulo::Pader(p) => Some(p),
+        };
+        let bagsak = |d: Dulo| matches!(d, Dulo::Poste(i, _) if self.now.contains_key(&i));
+        for h in &c.list {
+            let (Some(a), Some(b)) = (at(h.a), at(h.b)) else { continue };
+            let r = h.r * thick;
             let len = a.distance(b);
-            let seg = ((len / 4.0) as usize).clamp(4, 12);
+            let down = bagsak(h.a) || bagsak(h.b);
+            let seg = ((len / 4.0) as usize).clamp(4, 12) * if down { 2 } else { 1 };
             let side = (b - a).with_y(0.0).normalize_or(Vec3::X).cross(Vec3::Y);
+            // lumuluwag ang kable kapag naglapit ang mga dulo nito
+            let sag = h.sag * len * 0.5 + (0.375 * len * (h.len - len).max(0.0)).sqrt();
             for s in 0..=seg {
                 let t = s as f32 / seg as f32;
-                let c = a.lerp(b, t) - Vec3::Y * sag * len * 4.0 * t * (1.0 - t) * 0.5;
+                let mut c = a.lerp(b, t) - Vec3::Y * sag * 4.0 * t * (1.0 - t);
+                if down { c.y = c.y.max(w.height(c.x, c.z) + r + 0.02); }
                 let i = p.len() as u32;
                 for k in 0..3 {
                     let (sn, cs) = (k as f32 * std::f32::consts::TAU / 3.0).sin_cos();
@@ -618,8 +689,30 @@ fn wires(w: &World, thick: f32) -> Vec<(Mesh, Vec3)> {
                 }
             }
         }
-        (Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, p).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, n).with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv).with_inserted_indices(Indices::U32(ix)), base)
-    }).collect()
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, p).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, n).with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv).with_inserted_indices(Indices::U32(ix))
+    }
+}
+/// Isunod ang mga kable sa mga posteng natutumba, at ibalik kapag buo na ulit ang mga ito.
+pub fn kable(k: Option<ResMut<Kable>>, isla: Res<Isla>, q: Query<(&crate::sira::Tumba, &Transform)>, mut meshes: ResMut<Assets<Mesh>>) {
+    let Some(mut k) = k else { return };
+    let w = &isla.0;
+    let mut now: HashMap<u32, Option<Transform>> = w.marupok.iter().enumerate().filter(|(i, m)| m.tibay == Tibay::Poste && w.is_gone(*i as u16)).map(|(_, m)| (m.of, None)).collect();
+    for (f, t) in &q {
+        if let Some(i) = f.poste { now.insert(i, Some(*t)); }
+    }
+    if now == k.now {
+        return;
+    }
+    let mut redo: Vec<usize> = now.keys().chain(k.now.keys()).filter(|i| now.get(*i) != k.now.get(*i)).filter_map(|i| k.of.get(i)).flatten().copied().collect();
+    redo.sort();
+    redo.dedup();
+    k.now = now;
+    for i in redo {
+        let c = &k.cells[i];
+        for (h, thick) in &c.mesh {
+            meshes.insert(h.id(), k.hugis(w, c, *thick)).ok();
+        }
+    }
 }
 
 // ---------------------------------------------------------------- damo

@@ -1945,11 +1945,11 @@ impl Game {
 
     fn eksena(&mut self, n: u8) {
         let Some(id) = self.players.iter().position(|p| p.as_ref().is_some_and(|p| p.client.is_some() && p.alive)) else { return };
-        let want = match n { 1 => Tibay::Niyog, 5 => Tibay::Malaki, _ => Tibay::Kubo };
+        let want = match n { 1 => Tibay::Niyog, 5 => Tibay::Malaki, 7 => Tibay::Poste, _ => Tibay::Kubo };
         let near = Vec3::new(82.0, 0.0, 220.0);
         let mut list: Vec<usize> = (0..self.world.marupok.len()).filter(|i| self.world.marupok[*i].tibay == want && !self.world.is_gone(*i as u16)).collect();
         list.sort_by(|a, b| self.world.marupok[*a].min.distance(near).total_cmp(&self.world.marupok[*b].min.distance(near)));
-        let far = if n >= 3 && n != 5 { 13.0 } else { 17.0 };
+        let far = if n >= 3 && n != 5 && n != 7 { 13.0 } else { 17.0 };
         let Some((k, at, yaw)) = list.into_iter().find_map(|i| approach(self, &self.world.marupok[i], far).map(|x| (i as u16, x.0, x.1))) else { return };
         TINGIN.store(yaw.to_bits(), Ordering::Relaxed);
         self.alight(id, true);
@@ -2109,7 +2109,7 @@ impl Game {
             match m.tibay {
                 Tibay::Kubo if big && d < 1.0 => self.wasakin(id, yaw, false),
                 Tibay::Kubo => self.sindihan(id, by),
-                Tibay::Malaki if d > if big { 1.6 * z } else { -1.0 } => {}
+                Tibay::Malaki | Tibay::Poste if d > if big { 1.6 * z } else { -1.0 } => {}
                 Tibay::Niyog | Tibay::Kawayan if !big && d > 0.8 => {}
                 _ if d < reach => self.wasakin(id, yaw, false),
                 _ => {}
@@ -3186,7 +3186,7 @@ mod tests {
         hold(&mut g, a, 0, 60);
         top = top.max(turret(&g));
         println!("turret: 1.2 rad sa {:.1} s, pinakamalayo {top:.3}", n_ticks as f32 / 60.0);
-        assert!((150..300).contains(&n_ticks) && top < 1.215 && (turret(&g) - 1.2).abs() < 0.01, "turret {n_ticks} {top}");
+        assert!((80..170).contains(&n_ticks) && top < 1.215 && (turret(&g) - 1.2).abs() < 0.01, "turret {n_ticks} {top}");
         // ang bala ay puwedeng tumama agad sa malapit na bagay, kaya ang kanyon mismo ang tinitingnan
         hold(&mut g, a, btn::FIRE, 2);
         assert!(g.players[a].as_ref().unwrap().sim.car.unwrap().rev > 3.5, "hindi pumutok ang kanyon");
@@ -3198,6 +3198,76 @@ mod tests {
         println!("tanke: {hits} tama ng RPG bago sumabog");
         assert!((3..=4).contains(&hits));
         assert!(!g.players[a].as_ref().unwrap().alive || g.players[a].as_ref().unwrap().sim.down);
+    }
+    /// Tumutok sa mga puntong malapit at malayo mula sa patag at sa gilid ng burol, habang nakahinto at habang lumiliko.
+    #[test]
+    fn tank_aim_holds_on_slopes_and_turns() {
+        let (mut g, a, _) = two_people();
+        g.zone = Zone { from: (Vec2::ZERO, 2000.0), to: (Vec2::ZERO, 2000.0), start: u32::MAX - 9, end: u32::MAX, stage: 1, dps: 0.0 };
+        // pinakamalapit na patag at gilid ng burol na walang sagabal
+        let find = |g: &Game, lo: f32, hi: f32| (0..160_000).map(|k| Vec3::new((k % 400) as f32 * 4.0 - 800.0, 0.0, (k / 400) as f32 * 4.0 - 800.0)).find(|p| {
+            let h = g.world.height(p.x, p.z);
+            let c = Car::park(Ride::Tank, p.x, p.z, 0.0, &g.world);
+            h > 3.0 && (lo..hi).contains(&c.roll.abs()) && c.pitch.abs() < 0.05 && g.world.push_but(p.with_y(h), 9.0, h + 0.8, h + 4.0, &[]).0 == Vec2::ZERO
+        }).expect("lugar");
+        for (lo, hi) in [(0.0, 0.02), (0.14, 0.24)] {
+            let at = find(&g, lo, hi);
+            g.cars.clear();
+            g.cars.push(Parked { car: Car::park(Ride::Tank, at.x, at.z, 0.0, &g.world), paint: 0, hp: Ride::Tank.stats().hp, seats: [None; SEATS], awake: 0, by: None, burn: None, crash: 0, belt: WeaponId::Kal50.stats().mag });
+            let door = g.cars[0].car.exit(0, &g.world).expect("pinto");
+            stand(&mut g, a, door);
+            g.message(1, ClientMsg::Board(0));
+            let car = |g: &Game| g.players[a].as_ref().unwrap().sim.car.expect("sakay");
+            // gaano kalayo sa target dumaan ang bala
+            let miss = |g: &Game, to: Vec3| {
+                let (from, dir) = car(g).muzzle();
+                let mut b = Bala::new(WeaponId::Kanyon, from, dir);
+                (0..240).map(|_| { let (p, d, len) = b.step(); (p + d * (to - p).dot(d).clamp(0.0, len)).distance(to) }).fold(f32::MAX, f32::min)
+            };
+            for (turn, far) in [(0.0f32, 40.0f32), (1.4, 120.0), (-1.4, 120.0), (3.0, 300.0)] {
+                let mid = car(&g).at(TORE.x, TORE.y, TORE.z);
+                // sa loob ng abot ng kanyon: kasabay ng hilig ng katawan
+                let to = mid + car(&g).rot() * (look_dir(turn, 0.0) * far + Vec3::Y * far * 0.03);
+                for _ in 0..360 {
+                    let c = car(&g);
+                    let s = &mut g.players[a].as_mut().unwrap().sim;
+                    (s.yaw, s.pitch) = c.asinta(to);
+                    hold(&mut g, a, 0, 1);
+                }
+                let still = miss(&g, to);
+                let was = car(&g).yaw;
+                let mut worst = 0.0f32;
+                for _ in 0..40 {
+                    let c = car(&g);
+                    let s = &mut g.players[a].as_mut().unwrap().sim;
+                    (s.yaw, s.pitch) = c.asinta(to);
+                    hold(&mut g, a, btn::LEFT, 1);
+                    worst = worst.max(miss(&g, to));
+                }
+                println!("roll {:.2} ikot {turn:.1} layo {far:.0}: {still:.2} m; habang lumiliko ng {:.2} rad {worst:.2} m", car(&g).roll, car(&g).yaw - was);
+                assert!(still < 0.25, "nakahinto {still}");
+                assert!((car(&g).yaw - was).abs() > 0.15 && worst < 0.5 + far * 0.012, "lumiliko {worst}");
+            }
+            g.alight(a, true);
+        }
+    }
+    /// Ang poste ay natutumba sa jeep at tanke, pero kaya nitong pigilan ang tricycle at motor; ang granada ay hindi sapat.
+    #[test]
+    fn poles_fall_to_heavy_vehicles_only() {
+        let n = shared::World::isla().marupok.iter().filter(|m| m.tibay == Tibay::Poste).count();
+        println!("poste: {n}");
+        assert!(n > 150);
+        for k in [Ride::Tank, Ride::Hukay, Ride::Dozer] { assert_eq!(Tibay::Poste.banggain(k).unwrap().0, 0.0); }
+        for k in [Ride::Jeep, Ride::Pickup, Ride::Trak] { assert!(Tibay::Poste.banggain(k).unwrap().0 > 4.0); }
+        for k in [Ride::Trike, Ride::Ebike, Ride::Motor, Ride::Scoot] { assert!(Tibay::Poste.banggain(k).is_none()); }
+        let (mut g, a, _) = two_people();
+        let id = (0..g.world.marupok.len() as u16).find(|i| g.world.marupok[*i as usize].tibay == Tibay::Poste).unwrap();
+        let m = g.world.marupok[id as usize];
+        let at = Vec3::new(m.max.x + 0.4, m.min.y + 0.6, (m.min.z + m.max.z) * 0.5);
+        g.explode(a, at, WeaponId::Frag);
+        assert!(!g.world.is_gone(id));
+        g.explode(a, at, WeaponId::Rpg);
+        assert!(g.world.is_gone(id) && !g.world.fork().is_gone(id));
     }
     #[test]
     fn tank_seats_a_gunner_and_two_passengers() {
@@ -3319,7 +3389,7 @@ mod tests {
         for m in &g.world.marupok { *n.entry(format!("{:?}", m.tibay)).or_default() += 1; }
         println!("nasisira: {n:?}");
         // jeep at tanke sa bawat uri: nababali, at tuloy ang takbo
-        for (kind, tibay, keep) in [(Ride::Jeep, Tibay::Niyog, 0.55), (Ride::Jeep, Tibay::Malaki, 0.35), (Ride::Jeep, Tibay::Kubo, 0.4), (Ride::Tank, Tibay::Malaki, 0.6), (Ride::Tank, Tibay::Kubo, 0.6)] {
+        for (kind, tibay, keep) in [(Ride::Jeep, Tibay::Niyog, 0.55), (Ride::Jeep, Tibay::Malaki, 0.35), (Ride::Jeep, Tibay::Kubo, 0.4), (Ride::Tank, Tibay::Malaki, 0.6), (Ride::Tank, Tibay::Kubo, 0.6), (Ride::Jeep, Tibay::Poste, 0.45), (Ride::Tank, Tibay::Poste, 0.8)] {
             let (id, at, yaw) = (0..g.world.marupok.len()).filter(|i| g.world.marupok[*i].tibay == tibay && !g.world.is_gone(*i as u16)).find_map(|i| approach(&g, &g.world.marupok[i], 16.0).map(|x| (i as u16, x.0, x.1))).expect("lugar");
             let k = g.cars.iter().position(|c| c.car.kind == kind).unwrap_or_else(|| { g.cars.push(Parked { car: Car::park(kind, at.x, at.z, yaw, &g.world), paint: 0, hp: kind.stats().hp, seats: [None; SEATS], awake: 0, by: None, burn: None, crash: 0, belt: WeaponId::Kal50.stats().mag }); g.cars.len() - 1 });
             g.cars[k].car = Car::park(kind, at.x, at.z, yaw, &g.world);

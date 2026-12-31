@@ -65,6 +65,8 @@ pub struct Tumba {
     rest: f32,
     hits: u8,
     leaf: bool,
+    /// Poste ng kuryente: puwesto nito sa `World::objects`.
+    pub poste: Option<u32>,
 }
 /// Tipak na nahuhulog mula sa kubo.
 #[derive(Component)]
@@ -312,6 +314,13 @@ impl Gamit<'_, '_> {
         if mat == "foliage" { e.insert(MeshMaterial3d(self.lib.leaves.clone())); } else { e.insert(MeshMaterial3d(self.lib.tinted(mat, tint))); }
         e.id()
     }
+    fn tuod(&mut self) -> [Handle<Mesh>; 2] {
+        if self.st.stump.is_none() {
+            let [a, b] = tuod();
+            self.st.stump = Some([self.meshes.add(a), self.meshes.add(b)]);
+        }
+        self.st.stump.clone().unwrap()
+    }
     fn tipak(&mut self, name: &str) {
         if self.st.kits.contains_key(name) {
             return;
@@ -442,7 +451,7 @@ pub fn update(
             let slope = ((p.pos.y + cut - w.height(end.x, end.z)) / reach).atan();
             let prop = match m.tibay { Tibay::Malaki => 0.24, Tibay::Kawayan => 0.16, Tibay::Saging => 0.07, _ => 0.05 };
             let rest = (std::f32::consts::FRAC_PI_2 + slope - prop).clamp(0.6, 2.1);
-            let f = Tumba { base: p.pos, dir, turn: Quat::from_rotation_y(p.yaw), scale: p.scale, cut, tall, angle: if done { rest } else { 0.02 }, speed: if blast { 1.5 } else { 0.75 }, rest, hits: if done { 9 } else { 0 }, leaf: true };
+            let f = Tumba { base: p.pos, dir, turn: Quat::from_rotation_y(p.yaw), scale: p.scale, cut, tall, angle: if done { rest } else { 0.02 }, speed: if blast { 1.5 } else { 0.75 }, rest, hits: if done { 9 } else { 0 }, leaf: true, poste: None };
             let t = f.lagay();
             let root = g.commands.spawn((f, t, Visibility::default())).id();
             let lods = g.kits.all.get(&format!("h_{kind}")).map(|k| k.lod.clone()).unwrap_or_default();
@@ -456,11 +465,7 @@ pub fn update(
                 }
             }
             l.parts.push(root);
-            if g.st.stump.is_none() {
-                let [a, b] = tuod();
-                g.st.stump = Some([g.meshes.add(a), g.meshes.add(b)]);
-            }
-            let mesh = g.st.stump.clone().unwrap();
+            let mesh = g.tuod();
             let soft = matches!(m.tibay, Tibay::Saging | Tibay::Kawayan);
             for (mesh, mat) in mesh.into_iter().zip(if soft { ["foliage_stem", "foliage_stem"] } else { ["bark", "wood"] }) {
                 let r = r * p.scale * 0.98;
@@ -470,6 +475,41 @@ pub fn update(
                 sfx.far(if soft { "kaluskos" } else { "bali" }, 1.1, p.pos + Vec3::Y, 26.0);
                 fx.splinters(p.pos + Vec3::Y * cut, dir, if soft { Vec3::new(0.10, 0.16, 0.04) } else { Vec3::new(0.34, 0.24, 0.13) });
                 fx.leaves(p.pos + Vec3::Y * tall * 0.85, tall * 0.22);
+            }
+        } else if m.tibay == Tibay::Poste {
+            // buong poste ang natutumba, mula sa bali malapit sa lupa
+            let o = &w.objects[m.of as usize];
+            let turn = Quat::from_rotation_y(o.rot as f32 * std::f32::consts::FRAC_PI_2);
+            let (cut, tall) = (0.22, m.max.y - m.min.y);
+            let end = o.pos + dir * tall * 0.8;
+            let slope = ((o.pos.y + cut - w.height(end.x, end.z)) / (tall * 0.8)).atan();
+            let rest = (std::f32::consts::FRAC_PI_2 + slope - 0.035).clamp(0.6, 2.1);
+            let f = Tumba { base: o.pos, dir, turn, scale: 1.0, cut, tall, angle: if done { rest } else { 0.02 }, speed: if blast { 1.3 } else { 0.8 }, rest, hits: if done { 9 } else { 0 }, leaf: true, poste: Some(m.of) };
+            let t = f.lagay();
+            let root = g.commands.spawn((f, t, Visibility::default())).id();
+            let lods = g.kits.all.get(&format!("i_{}", o.prefab)).map(|k| k.lod.clone()).unwrap_or_default();
+            let n = lods.len();
+            for (i, parts) in lods.iter().enumerate() {
+                let v = |a: f32| if a <= 0.0 { 0.0..0.0 } else { a..a * 1.12 };
+                let range = VisibilityRange { start_margin: v(if i == 0 { 0.0 } else { 60.0 }), end_margin: v(if i + 1 == n { 520.0 } else { 60.0 }), use_aabb: false };
+                for (mesh, mat) in parts {
+                    // patay na ang ilaw
+                    let e = g.piece(mesh.clone(), if mat == "lampglow" { "dark" } else { mat }, o.tint, Transform::IDENTITY, range.clone());
+                    g.commands.entity(root).add_child(e);
+                }
+            }
+            l.parts.push(root);
+            let metal = o.prefab == "poste";
+            if !metal {
+                let mesh = g.tuod();
+                for mesh in mesh {
+                    l.parts.push(g.piece(mesh, "concrete", 0, Transform::from_translation(o.pos).with_rotation(turn).with_scale(Vec3::new(0.17, cut, 0.17)), VisibilityRange { start_margin: 0.0..0.0, end_margin: 90.0..110.0, use_aabb: false }));
+                }
+            }
+            if !done && far < 400.0 {
+                sfx.far("bali", 1.2, o.pos + Vec3::Y, 30.0);
+                fx.splinters(o.pos + Vec3::Y * 0.4, dir, Vec3::new(0.50, 0.49, 0.46));
+                fx.thud(o.pos + Vec3::Y * 0.2, 0.7);
             }
         } else {
             if let Some(e) = l.fire.take() { g.commands.entity(e).try_despawn(); }
@@ -606,7 +646,9 @@ pub fn galaw(mut commands: Commands, time: Res<Time>, mut trees: Query<(&mut Tum
                 let top = f.base + f.dir * f.tall * 0.75 + Vec3::Y * 0.3;
                 let d = top.distance(eye);
                 sfx.far("bagsak", 1.0, top, 30.0);
-                if d < 300.0 {
+                if d < 300.0 && f.poste.is_some() {
+                    fx.thud(top, 1.6);
+                } else if d < 300.0 {
                     fx.leaves(top + Vec3::Y * 0.6, f.tall * 0.2);
                     fx.thud(top, f.tall * 0.28);
                 }
