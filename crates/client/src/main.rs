@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 mod assets;
+mod buhok;
 mod bc;
 mod cars;
 mod demo;
@@ -88,7 +89,7 @@ fn main() {
         if let Some(f) = opt("--fx") {
             // --fx soft,ao,grade : ito lang ang bukas; --fx wala: sarado lahat
             settings.fx = settings::Effects::of(settings::Quality::Low);
-            for (i, n) in ["soft", "ao", "sss", "reflect", "gpu", "volume", "blur", "grade", "bloom", "shock"].iter().enumerate() {
+            for (i, n) in ["soft", "ao", "sss", "reflect", "gpu", "volume", "blur", "grade", "bloom", "shock", "hair"].iter().enumerate() {
                 *settings.fx.at(i) = f.split(',').any(|x| x == *n || x == "lahat");
             }
         }
@@ -140,7 +141,7 @@ fn main() {
             (menu::pause, menu::keyboard.run_if(menu_open), menu::clicks, menu::replies, menu::hover, hud::chat).chain(),
             (view::controls, session::predict).chain(),
             (cars::sync, cars::index, cars::animate, yupi::damage, yupi::debris, yupi::show, cars::sounds, voice::update).chain(),
-            (lambot::listen, soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::own, soldiers::dummies, soldiers::blobs, soldiers::loot).chain(),
+            (lambot::listen, soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::own, soldiers::dummies, buhok::galaw, soldiers::blobs, soldiers::loot).chain(),
             ((fpv::look, view::camera, fpv::drones).chain(), view::index_nodes, view::spawn_benda, view::viewmodel, hagis::iguhit, view::own_effects, view::own_steps, soldiers::events, lipad::fly, lipad::aim, lipad::tubes, krate::sync, fx::alon, fx::pelikula, fx::frags, fx::fires, fx::wicks).chain(),
             (sira::update, sira::galaw, sira::sigaan).chain(),
             (hud::events, hud::whizzes, hud::expire, hud::texts, hud::marks, hud::mils, hud::maps, hud::tags, hud::kanyon, hud::silip, hud::board, hud_visible).chain(),

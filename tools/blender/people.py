@@ -82,27 +82,27 @@ def bagay_lakan(c): return sinturon(c.co, c.waist, "tela#39382c", "goma#1c1c1c",
 def bagay_dagitab(c): return headset_leeg(c.h, "goma#1d1d20", "tela#a03a2c", c.B), sinturon(c.co, c.waist, "tela#6b5a3c", "bakal#8a8680", c.B, w=.026, bulsa=((-1.6, .13, .11, .055, "tela#26303a"),)), braso(c.body, c.B, "goma#151517", "l", .80, .93, .004)
 def bagay_bantay(c): return sinturon(c.co, c.waist, "balat#2a1c12", "bakal#a89868", c.B, bulsa=((1.3, .06, .085, .03, "balat#2a1c12"), (-1.3, .07, .12, .035, "goma#1b1b1c"))), guwantes(c.body, c.B, "balat#1d1b1a"), holster(c.pants, c.B, "tela#26272a", "goma#161617")
 def bagay_panday(c): return guwantes(c.body, c.B, "balat#8a5a2e", False, .075), sinturon(c.co, c.waist, "balat#4a2e18", "bakal#9a8a60", c.B, w=.044, bulsa=((1.2, .12, .14, .05, "balat#5a381e"), (-1.25, .10, .16, .05, "balat#5a381e"), (.72, .05, .10, .03, "balat#4a2e18"))), bupanda(c.h, "tela#8c3f2e", c.B, .52, 2)
-def bagay_tala(c): return sinturon(c.co, c.waist, "tela#6e6048", "goma#2a2825", c.B, bulsa=((1.3, .11, .13, .055, "tela#7d6f52"), (-1.3, .11, .13, .055, "tela#7d6f52"), (2.5, .12, .10, .05, "tela#6e6048"))), tuhuran(c.pants, c.B, "tela#4d4636", "goma#2e2c28"), guwantes(c.body, c.B, "tela#2c3b52"), braso(c.body, c.B, "tela#e6e2d8", "l", -.62, -.38, .008)
+def bagay_tala(c): return sinturon(c.co, c.waist, "tela#6e6048", "goma#2a2825", c.B, bulsa=((1.3, .11, .13, .055, "tela#7d6f52"), (-1.3, .11, .13, .055, "tela#7d6f52"), (2.5, .12, .10, .05, "tela#6e6048"))), tuhuran(c.binti, c.B, "tela#4d4636", "goma#2e2c28"), guwantes(c.body, c.B, "tela#2c3b52"), braso(c.body, c.B, "tela#e6e2d8", "l", -.62, -.38, .008)
 def bagay_amihan(c): return bupanda(c.h, "shemagh#2b2a2c#8c8576", c.B, 1., 3, False), sinturon(c.co, c.waist, "tela#1f1f22", "goma#111112", c.B, bulsa=((1.25, .08, .12, .04, "tela#28282b"), (-1.25, .08, .12, .04, "tela#28282b"))), guwantes(c.body, c.B, "balat#191717"), holster(c.pants, c.B, "tela#232326", "goma#141415")
-def bagay_liwayway(c): return sinturon(c.co, c.waist, "inabel#9c2f26#e7d9b4", None, c.B, w=.05, bulsa=((-1.3, .12, .13, .05, "balat#5b3a20"),)), guwantes(c.body, c.B, "tela#4c3b2a"), strap(c.top, c.B, "balat#5b3a20", .014)
-def bagay_bituin(c): return tuhuran(c.pants, c.B, "tela#1b1b1e", "goma#b04a70", "r"), sinturon(c.co, c.waist, "balat#141416", "bakal#b8b8bc", c.B, w=.030, bulsa=((-1.4, .09, .10, .045, "tela#4a3f63"),)), guwantes(c.body, c.B, "balat#161517"), braso(c.body, c.B, "tela#4a3f63", "r", .02, .74, .003), [balot(c.body, lambda q: .006 - abs(q.z - (c.B["neck"][0].z + .055 - .25 * (q.y - c.B["neck"][0].y))) if abs(q.x) < .085 else -1., .002, "balat#121214", "choker")]
+def bagay_liwayway(c): return sinturon(c.co, c.waist, "balat#4a2e18", "bakal#9a8a60", c.B, w=.036, bulsa=((-1.3, .12, .13, .05, "balat#5b3a20"),)), guwantes(c.body, c.B, "tela#4c3b2a"), strap(c.top, c.B, "balat#5b3a20", .014)
+def bagay_bituin(c): return tuhuran(c.binti, c.B, "tela#1b1b1e", "goma#b04a70", "r"), sinturon(c.co, c.waist, "balat#141416", "bakal#b8b8bc", c.B, w=.030, bulsa=((-1.4, .09, .10, .045, "tela#4a3f63"),)), guwantes(c.body, c.B, "balat#161517"), braso(c.body, c.B, "tela#4a3f63", "r", .02, .74, .003), [balot(c.body, lambda q: .006 - abs(q.z - (c.B["neck"][0].z + .055 - .25 * (q.y - c.B["neck"][0].y))) if abs(q.x) < .085 else -1., .002, "balat#121214", "choker")]
 def bagay_kidlat(c): return sombrero(c.U, "band", "tela#17171a", .006), braso(c.body, c.B, "tela#141416", "r", -.55, .90, .0018), braso(c.body, c.B, "tela#ece9e2", "l", .74, .95, .004), sinturon(c.co, c.waist, "tela#26251f", "goma#151514", c.B, bulsa=((-1.35, .09, .12, .045, "tela#2d2c26"),))
-def bagay_sinag(c): return braso(c.body, c.B, "tela#ece9e2", "lr", .76, .95, .004), tuhuran(c.pants, c.B, "tela#17171a", "goma#e0dcd2"), sinturon(c.co, c.waist, "tela#26251f", "goma#151514", c.B, bulsa=((1.35, .09, .12, .045, "tela#2d2c26"),)), guwantes(c.body, c.B, "tela#1a1a1c")
+def bagay_sinag(c): return braso(c.body, c.B, "tela#ece9e2", "lr", .76, .95, .004), tuhuran(c.binti, c.B, "tela#17171a", "goma#e0dcd2"), sinturon(c.co, c.waist, "tela#26251f", "goma#151514", c.B, bulsa=((1.35, .09, .12, .045, "tela#2d2c26"),)), guwantes(c.body, c.B, "tela#1a1a1c")
 WHO = dict(
     lakan=dict(mukha="m1", buhok="ponytail", dye=(36, 26, 27), kinang=(104, 80, 78), tali="tela#2a2a26", outfit="male_casualsuit05", tex=lambda: hue(C05, "lakan.png", jacket((92, 96, 72), (44, 44, 42))), pants=("camo", "#6a6248", "#3d4329", "#2a241b"), shoes="shoes04", shoe="#4a3624", gear=bagay_lakan),
     dagitab=dict(mukha="m2", buhok="gulo", dye=(36, 26, 27), kinang=(104, 80, 78), outfit="male_casualsuit04", tex=lambda: tee(C04, TEE_M, (226, 222, 210), (30, 32, 38), "dagitab.png", tatak="kidlat"), pants=("plain", "#7a6a4c", .8), shoes="shoes06", shoe="#4a4a50", gear=bagay_dagitab),
-    bantay=dict(mukha="m5", buhok="gulo_tulis", dye=(168, 168, 178), kinang=(250, 250, 255), outfit="male_casualsuit06", top=("#1b1c1f", 0.), pants=("camo", "#6d6f70", "#46494c", "#232528"), shoes="shoes04", shoe="#1c1b1b", gear=bagay_bantay),
+    bantay=dict(mukha="m5", buhok="gulo_tulis", dye=(138, 138, 148), kinang=(214, 214, 224), outfit="male_casualsuit06", top=("#1b1c1f", 0.), pants=("camo", "#6d6f70", "#46494c", "#232528"), shoes="shoes04", shoe="#1c1b1b", gear=bagay_bantay),
     panday=dict(mukha="m3", buhok="kalahati", dye=(36, 26, 27), kinang=(104, 80, 78), tali="balat#3a2416", outfit="male_worksuit01", tex=lambda: hue("outfit_male_worksuit01.jpg", "panday.png", lambda im, h, x, y: np.where((h[..., 1:2] > 50), im.mean(-1, keepdims=True) * rgb(74, 88, 104) * 1.9, im * rgb(186, 178, 160))), shoes="shoes04", shoe="#5a4228", gear=bagay_panday),
-    tala=dict(mukha="f1", buhok="ponytail", dye=(36, 26, 27), kinang=(104, 80, 78), tali="tela#8f7b5a", outfit="female_casualsuit01", tex=lambda: tee("outfit_female_casualsuit01.jpg", TEE_F, (92, 112, 124), (44, 58, 70), "tala.png"), pants=("plain", "#8f7d5c", .7), shoes="shoes04", shoe="#6b5338", gear=bagay_tala),
+    tala=dict(mukha="f1", buhok="ponytail", dye=(36, 26, 27), kinang=(104, 80, 78), tali="tela#8f7b5a", outfit="female_casualsuit01", tex=lambda: tee("outfit_female_casualsuit01.jpg", TEE_F, (92, 112, 124), (44, 58, 70), "tala.png"), pants=("plain", "#8f7d5c", .7), shoes="shoes04", shoe="#6b5338", shorts=.50, gear=bagay_tala),
     amihan=dict(mukha="f4", buhok="kalahati", dye=(36, 26, 27), kinang=(104, 80, 78), tali="tela#1f1f22", outfit="male_casualsuit05", tex=lambda: hue(C05, "amihan.png", jacket((52, 54, 60), (84, 30, 30))), pants=("plain", "#26272b", .8), shoes="shoes04", shoe="#1d1c1c", gear=bagay_amihan),
-    liwayway=dict(mukha="f2", buhok="kalahati", dye=(36, 26, 27), kinang=(104, 80, 78), tali="inabel#9c2f26#e7d9b4", outfit="male_casualsuit03", tex=lambda: hue(C03, "liwayway.png", stripes((176, 150, 96))), pants=("plain", "#4d4a34", .8), shoes="shoes04", shoe="#50351f", gear=bagay_liwayway),
-    bituin=dict(mukha="f5", buhok="bun", dye=(52, 27, 26), kinang=(124, 78, 70), tali="tela#4a3f63", outfit="female_casualsuit01", tex=lambda: tee("outfit_female_casualsuit01.jpg", TEE_F, (212, 158, 46), (40, 36, 48), "bituin.png", tatak="araw"), pants=("plain", "#1d1e24", 1.4), shoes="shoes06", shoe="#c9c4ba", gear=bagay_bituin),
+    liwayway=dict(mukha="f2", buhok="kalahati", dye=(36, 26, 27), kinang=(104, 80, 78), tali="inabel#9c2f26#e7d9b4", outfit="male_casualsuit03", tex=lambda: hue(C03, "liwayway.png", stripes((176, 150, 96))), pants=("plain", "#4d4a34", .8), shoes="shoes04", shoe="#50351f", tube=("inabel#9c2f26#e7d9b4", .125, .082, "tela#e7d9b4"), gear=bagay_liwayway),
+    bituin=dict(mukha="f5", buhok="bun", dye=(52, 27, 26), kinang=(124, 78, 70), tali="tela#4a3f63", outfit="female_casualsuit01", tex=lambda: tee("outfit_female_casualsuit01.jpg", TEE_F, (212, 158, 46), (40, 36, 48), "bituin.png", tatak="araw"), pants=("plain", "#46607e", 1.2), shorts=.40, tube=("tela#d49e2e", .150, .082), shoes="shoes06", shoe="#c9c4ba", gear=bagay_bituin),
 )
 # ---- jersey: itim, may habing gilid, pangalan at numero sa likod
 APELYIDO, NUMERO = "MENDIOLA", "27"
 WHO |= dict(
     kidlat=dict(mukha="m4", buhok="gulo_mahaba", dye=(36, 26, 27), kinang=(104, 80, 78), outfit="male_casualsuit04", jersey=True, tex=lambda: tee(C04, TEE_M, (30, 30, 32), (30, 30, 32), "kidlat.png"), pants=("plain", "#2d2c2a", .8), shoes="shoes06", gear=bagay_kidlat),
-    sinag=dict(mukha="f3", buhok="ponytail_bangs", dye=(36, 26, 27), kinang=(104, 80, 78), tali="tela#a8322a", outfit="male_casualsuit04", jersey=True, tex=lambda: tee(C04, TEE_M, (30, 30, 32), (30, 30, 32), "sinag.png"), pants=("plain", "#2d2c2a", .8), shoes="shoes05", gear=bagay_sinag),
+    sinag=dict(mukha="f3", buhok="ponytail_bangs", dye=(36, 26, 27), kinang=(104, 80, 78), tali="tela#a8322a", outfit="male_casualsuit04", jersey=True, tex=lambda: tee(C04, TEE_M, (30, 30, 32), (30, 30, 32), "sinag.png"), pants=("plain", "#1b1b1e", .8), shorts=.66, luwag=.20, shoes="shoes05", gear=bagay_sinag),
 )
 def hiwa(h):
     """Mga hiwa ng jersey: (d ng braso, d ng leeg); positibo = labas, walang tela"""
@@ -137,6 +137,11 @@ def jersey(o, h):
 def balat(h, dele):
     """Ibalik ang balat na hindi na natatakpan"""
     (c, s_, d, zb), (ky, kz, dn) = hiwa(h); X = h.co; a = (np.abs(X[:, 0]) * c + X[:, 2] * s_ - d > -.022) & (X[:, 2] > zb - .01); b = (X[:, 2] + ky * X[:, 1] - kz * X[:, 0] ** 2 - dn > -.022) & (np.abs(X[:, 0]) < .14) & (X[:, 2] > zb); return {i for i in dele if not (a[i] or b[i])}
+def ikli(h, w, dele):
+    """Ibalik ang balat sa ibaba ng shorts at sa labas ng tube"""
+    B = skeleton(h); X = h.co; lo = -9.
+    if w.get("shorts"): a, b = B["thigh_r"][0].z, B["shin_r"][0].z; lo = a - (a - b) * w["shorts"] + .055
+    hi = B["thigh_r"][0].z + .070 if w.get("tube") else 9.; return {i for i in dele if lo < X[i, 2] < hi}
 def larawan(name):
     """Harap (kaliwa) at likod (kanan) ng jersey, 0.66 m bawat panig; may habing disenyo na halos kakulay ng tela"""
     import cairocffi as C; S = 2048; H = S // 2; u = H / .66; sf = C.ImageSurface(C.FORMAT_RGB24, S, H); c = C.Context(sf); K, W_ = (.022, .022, .025), (.93, .93, .92); c.set_source_rgb(*K); c.paint(); G = (.050, .050, .056)
@@ -278,7 +283,7 @@ for w in WHO.values(): w.update(KATAWAN[w["mukha"][0]])
 def assemble(name):
     w = WHO[name]; K = KATAWAN[w["mukha"][0]]; h = Human(K["t"], K["h"]); h.co = h.co + np.load(MUKHA + w["mukha"] + ".npz")["usog"].astype(float)
     dele = set(); P = []
-    for part, kind in (("outfit", "outfits"), ("shoes", "shoes")): o, d = fit(h, item(kind, w[part])["file"], part, part); dele |= balat(h, d) if w.get("jersey") and part == "outfit" else d; P.append(o)
+    for part, kind in (("outfit", "outfits"), ("shoes", "shoes")): o, d = fit(h, item(kind, w[part])["file"], part, part); dele |= ikli(h, w, balat(h, d) if w.get("jersey") else d) if part == "outfit" else d; P.append(o)
     if w.get("jersey"): jersey(P[0], h)
     # talampakan sa z=0
     z = min(v.co.z for v in P[1].data.vertices); h.co[:, 2] -= z; h.bones = {n: (a - np.array([0, 0, z]), b - np.array([0, 0, z]), p) for n, (a, b, p) in h.bones.items()}; [o.data.transform(Matrix.Translation((0, 0, -z))) for o in P]
@@ -288,17 +293,33 @@ def assemble(name):
     s = P[0].modifiers.new("s", "SUBSURF"); s.levels = 1; bpy.context.view_layer.objects.active = P[0]; bpy.ops.object.modifier_apply(modifier="s"); full = P[0]; hati(P[0], w["h"]); pants = piraso(P[0], "pants"); top = piraso(P[0], "outfit"); hair = []
     o, _ = fit(h, item("eyelashes", "eyelashes02")["file"], "eyelashes", "hair")
     for l in o.data.uv_layers[0].data: u, v = l.uv; l.uv = (.75 + min(max(u, 0), 1) * .25, 1 - .25 - (1 - min(max(v, 0), 1)) * .25)
-    B = skeleton(h); U = Ulo(h, b); hr, tali, _ = ayos(w["buhok"], h, b, w["mukha"][0], sum(map(ord, w["mukha"])), w.get("tali")); w["O"] = _.O; hair += [hr, o]
+    B = skeleton(h); U = Ulo(h, b); hr, tali, _ = ayos(w["buhok"], h, b, w["mukha"][0], sum(map(ord, w["mukha"])), w.get("tali")); w["O"], w["K"] = _.O, _.K; o.data.color_attributes.new("Color", "FLOAT_COLOR", "POINT").data.foreach_set("color", [1.] * (4 * len(o.data.vertices))); hair += [hr, o]
     class c: pass
-    c.h, c.body, c.top, c.pants, c.B, c.U, c.hair, c.co, c.waist = h, b, top, pants, B, U, hr, walang_braso([top, pants]), B["thigh_r"][0].z + .085
-    gear = list(tali); [setattr(o, 'name', 'hat_tali') for o in tali]; q = [w["gear"](c)] if w.get("gear") else []
+    takip = []; c.binti = pants; c.cut = 0
+    if w.get("tube"):
+        m, lo, hi, *m2 = w["tube"]; bpy.data.objects.remove(top); (top, *hem), f = tube(h, B, m, B["thigh_r"][0].z + lo, B["arm_r"][0].z - hi, *m2); takip += hem; n0 = len(b.data.polygons); trim(b, lambda q: not all(f(v.co) > .012 for v in q.verts)); assert n0 - len(b.data.polygons) > 150, "walang natakpan"
+    if w.get("shorts"):
+        c.cut = shorts(pants, B, w["shorts"], w.get("luwag", .10)); takip.append(laylayan(pants, c.cut))
+        c.binti = dup(b); m = c.binti.modifiers.new('s', 'SUBSURF'); m.levels = 1; bpy.context.view_layer.objects.active = c.binti; bpy.ops.object.modifier_apply(modifier='s'); trim(c.binti, lambda q: q.calc_center_median().z < c.cut + .05)
+        for v in b.data.vertices:   # ang hita sa loob ng shorts ay mas maliit nang kaunti para hindi tumagos
+            t = max(0., min(1., (v.co.z - c.cut + .012) / .03)) if v.co.z < B["thigh_r"][0].z + .08 and abs(v.co.x) < .30 else 0
+            if t > 0: q = V3((v.normal.x, v.normal.y, 0)); v.co = v.co - q * .007 * t
+    if w.get("tube"):
+        A_ = {}; [A_.__setitem__(k, max(A_.get(k, 0), v.co.z)) for v in pants.data.vertices for k in (int((math.atan2(v.co.x, v.co.y) + math.pi) / math.tau * 23.99),)]; zt = min(A_.values()); print("baywang ng pantalon %.3f-%.3f" % (zt, max(A_.values())))
+        for v in b.data.vertices:   # tiyan sa loob ng pantalon at sinturon
+            zk = A_.get(int((math.atan2(v.co.x, v.co.y) + math.pi) / math.tau * 23.99), zt); t = max(0., min(1., (zk + .003 - v.co.z) / .012)) if B["thigh_r"][0].z - .02 < v.co.z < zk + .003 and abs(v.co.x) < .24 else 0
+            if t > 0: v.co = v.co - V3((v.normal.x, v.normal.y, 0)) * .005 * t
+            if -.012 < f(v.co) < .04 and v.co.z > B["thigh_r"][0].z + lo + .06: v.co = v.co - V3((v.normal.x, v.normal.y, 0)) * .009 * min(1., (f(v.co) + .012) / .012)
+    c.h, c.body, c.top, c.pants, c.B, c.U, c.hair, c.co, c.waist = h, b, top, pants, B, U, hr, walang_braso([top, pants]), B["thigh_r"][0].z + .085; c.zs = max(v.co.z for v in P[1].data.vertices)
+    if w.get("tube"): c.waist = zt - .008
+    gear = list(tali) + takip; [setattr(o, 'name', 'hat_tali') for o in tali]; q = [w["gear"](c)] if w.get("gear") else []
     while q: k = q.pop(); (q.extend(k) if isinstance(k, (list, tuple)) else gear.append(k))
     [bigkis(o, {"head": 1.}) for o in gear if not o.vertex_groups]; big = sum(tris(o) for o in gear); [dec(o, max(60, int(tris(o) * min(1, 8000 / big)))) for o in gear if tris(o) > 260]
     # balat sa ilalim ng pantalon: hindi na kailangan, at sumisilip lang sa manipis na tela
     lo, hi = min(v.co.z for v in pants.data.vertices) + .035, B["shin_r"][0].z + .12; lo < .28 and min(v.co.z for v in pants.data.vertices) < .25 and (trim(b, lambda f: not all(lo < v.co.z < hi for v in f.verts)), trim(P[1], lambda f: not all(v.co.z > lo - .010 for v in f.verts)))
-    e = U.e
+    e = U.e; c.binti is not pants and bpy.data.objects.remove(c.binti)
     bpy.data.objects.remove(full); dec(top, 6500); dec(pants, 6500); dec(P[1], 2600)
-    return w, h, [b, top, pants, P[1], *eyes], hair, gear
+    print("pantalon z %.3f-%.3f sinturon %.3f top %.3f-%.3f singit %.3f" % (*(g(v.co.z for v in pants.data.vertices) for g in (min, max)), c.waist, *(g(v.co.z for v in top.data.vertices) for g in (min, max)), B["thigh_r"][0].z)); return w, h, [b, top, pants, P[1], *eyes], hair, gear
 def bibig(b, z):
     """Alisin ang loob ng bibig, dila at ngipin: nakasara ang labi"""
     uv = b.data.uv_layers[0].data; inn = lambda u, v: (u < .155 and .53 < v < .645) or (u > .745 and v < .145) or (.25 < u < .445 and .165 < v < .365); bad = {p.index for p in b.data.polygons if p.center.z > z and abs(p.center.x) < .06 and all(inn(*uv[i].uv) for i in p.loop_indices)}; bm = bmesh.new(); bm.from_mesh(b.data); bm.faces.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.faces[i] for i in bad], context="FACES"); bm.to_mesh(b.data); bm.free()
@@ -322,7 +343,7 @@ def piraso(o, name):
     for f in bm.faces: f.material_index = 0
     bm.to_mesh(q.data); bm.free(); q.data.materials.clear(); q.data.materials.append(mat(name)); q.name = name; return q
 def build(name, res=4096, do_bake=True):
-    t0 = time.time(); reset(); w, h, body, hair, gear = assemble(name); [regroup(o) for o in body + hair + gear if not all(g.name in BONES for g in o.vertex_groups)]; B = skeleton(h)
+    t0 = time.time(); reset(); w, h, body, hair, gear = assemble(name); [regroup(o) for o in body + hair + gear if not all(g.name in BONES or g.name.startswith("buhok_") for g in o.vertex_groups)]; B = skeleton(h)
     for o in body + gear: a = o.data.attributes.new("hat", "INT", "FACE"); a.data.foreach_set("value", [int(o.name.startswith("hat"))] * len(o.data.polygons))
     helm = sukat_ulo(body[0], B)
     one = join(body + gear, "body"); hr = join(hair, "hair")
@@ -333,6 +354,7 @@ def build(name, res=4096, do_bake=True):
     itagong_balat(one, names); do_bake and (hairtex(w, name), paliitin(name)); one.data.uv_layers.remove(one.data.uv_layers["UVMap"]); one.data.uv_layers[0].name = "UVMap"; one.data.materials.clear(); one.data.materials.append(mat(name)); [setattr(p, "material_index", 0) for p in one.data.polygons]; hr.data.materials.clear(); hr.data.materials.append(mat(name + "_hair"))
     arm = bpy.data.armatures.new("rig"); rig = bpy.data.objects.new("rig", arm); bpy.context.scene.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode="EDIT")
     for n in BONES: p0, p1, p = B[n]; eb = arm.edit_bones.new(n); eb.head, eb.tail = p0, p1; p and setattr(eb, "parent", arm.edit_bones[p])
+    buto_buhok(arm, hr, w["K"])
     bpy.ops.object.mode_set(mode="OBJECT"); out = []
     def add(o, nm): o.name = o.data.name = nm; o.parent = rig; m = o.modifiers.new("arm", "ARMATURE"); m.object = rig; out.append(o); return o
     hat = dup(one); hati_hat(hat, 1); hati_hat(one, 0); hats = [hat, dec(dup(hat), 700), dec(dup(hat), 220)] if len(hat.data.polygons) else bpy.data.objects.remove(hat) or []
@@ -353,12 +375,21 @@ def itagong_balat(o, names):
     for i in near - out: me.vertices[i].co = V[i] - N0[i] * .006   # ipasok nang kaunti ang natitira sa ilalim ng gilid
     for _ in range(1): bad = {j for p in sk for j in p.vertices if any(k not in hid for k in p.vertices)}; hid -= bad
     dele = {p.index for p in sk if all(i in hid for i in p.vertices)}; bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.faces[i] for i in dele], context="FACES"); bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS"); bm.to_mesh(me); bm.free(); print("itagong balat", len(dele), "ng", len(sk), flush=True)
+def buto_buhok(arm, hr, K):
+    """Mga butong gumagalaw ng buhok, anak ng ulo: buhok_KADENA_BILANG_HABA(mm)"""
+    for nm, P in K.items():
+        up = "head"
+        for i in range(len(P) - 1):
+            n = f"buhok_{nm}_{i}"; q = f"{n}_{round((P[i + 1] - P[i]).length * 1000)}"; eb = arm.edit_bones.new(q); eb.head, eb.tail = P[i], P[i + 1]; eb.parent = arm.edit_bones[up]; up = q; g = hr.vertex_groups.get(n)
+            if g: g.name = q
+            else: hr.vertex_groups.new(name=q)
 def buhok_lang(name, out):
     """Buhok lang ng tapos nang tauhan (hindi ginagalaw ang katawan at mga larawan)"""
-    reset(); w, h, body, hair, gear = assemble(name); [regroup(o) for o in hair]; B = skeleton(h); helm = sukat_ulo(body[0], B); hr = join(hair, "hair"); [bpy.data.objects.remove(o) for o in body + gear]
+    reset(); w, h, body, hair, gear = assemble(name); [regroup(o) for o in hair if not all(g.name in BONES or g.name.startswith("buhok_") for g in o.vertex_groups)]; B = skeleton(h); helm = sukat_ulo(body[0], B); hr = join(hair, "hair"); [bpy.data.objects.remove(o) for o in body + gear]
     bm = bmesh.new(); bm.from_mesh(hr.data); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(hr.data); bm.free(); shade_(hr); hr.data.uv_layers[0].name = "UVMap"; hr.data.materials.clear(); hr.data.materials.append(mat(name + "_hair"))
     arm = bpy.data.armatures.new("rig"); rig = bpy.data.objects.new("rig", arm); bpy.context.scene.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode="EDIT")
     for n in BONES: p0, p1, p = B[n]; eb = arm.edit_bones.new(n); eb.head, eb.tail = p0, p1; p and setattr(eb, "parent", arm.edit_bones[p])
+    buto_buhok(arm, hr, w["K"])
     bpy.ops.object.mode_set(mode="OBJECT"); L = bahagi_buhok(hr, *helm, w["O"])
     for n, o in L: o.name = o.data.name = n; o.parent = rig; o.modifiers.new("arm", "ARMATURE").object = rig
     export(out, [rig, *(o for _, o in L)], export_apply=False); print("buhok", name, [(n, tris(o)) for n, o in L])

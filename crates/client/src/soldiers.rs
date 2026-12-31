@@ -55,6 +55,10 @@ pub struct Soldier {
     /// Rolyo ng benda sa kamay at ang nakabalot sa bisig.
     benda: Option<[Entity; 2]>,
     healt: f32,
+    pub buhok: Vec<crate::buhok::Kadena>,
+    pub katawan: crate::buhok::Katawan,
+    /// Dagdag na hangin (para sa mga nakatayong modelo na kunwari'y tumatakbo).
+    pub ihip: Vec3,
     galaw: Galaw,
     rag: Option<Box<Rag>>,
     pub head: Vec3,
@@ -88,8 +92,16 @@ impl Soldier {
     fn new(id: u8, look: u8, at: Vec3) -> Soldier {
         Soldier {
             id, look, bones: None, phase: id as f32, vel: Vec3::ZERO, last: at, dead: 0.0, kick: 0.0, alive: false, crouch: 0.0, prone: 0.0, vault: 0.0, climb: 0.0, ledge: Vec3::ZERO, wind: 0.0, toss: 1.0, aim: 0.0, sprint: 0.0, reload: 0.0, chute: 0.0, step: 0.0, gun: None, gear: [(0, None); 2], canopy: None, bag: None, salamin: None, hair: vec![], laylay: vec![], hat: vec![], benda: None, healt: 0.0, galaw: Galaw::default(), rag: None,
+            buhok: vec![], katawan: [(Vec3::ZERO, Quat::IDENTITY); 5], ihip: Vec3::ZERO,
             head: at, muzzle: at,
         }
+    }
+    /// Vest o bag sa likod: mas malayo ang bagsak ng buhok.
+    pub fn kapal_ng_likod(&self) -> f32 {
+        if self.bag.is_some() { 0.15 } else if self.gear[0].0 > 0 { 0.02 } else { 0.0 }
+    }
+    pub fn helmet(&self) -> bool {
+        self.gear[1].0 > 0
     }
     fn female(&self) -> bool {
         LOOKS[self.look as usize].1
@@ -150,6 +162,8 @@ pub fn index(mut q: Query<(Entity, &mut Soldier)>, kids: Query<&Children>, data:
                 s.hat.push(d);
             }
         }
+        s.buhok = crate::buhok::hanapin(root, &kids, &data, &b.rest);
+        s.katawan = crate::buhok::katawan(&b.rest.0, &b.rest);
         s.bones = Some(b);
     }
 }
@@ -230,8 +244,9 @@ fn equip(commands: &mut Commands, lib: &Library, kits: &Kits, root: Entity, c: &
     }
 }
 
-fn put(c: &Soldier, pose: &rig::Joints, gun: Transform, nodes: &mut Query<&mut Transform, Without<Soldier>>) {
+fn put(c: &mut Soldier, pose: &rig::Joints, gun: Transform, nodes: &mut Query<&mut Transform, Without<Soldier>>) {
     let Some(b) = &c.bones else { return };
+    c.katawan = crate::buhok::katawan(pose, &b.rest);
     b.apply(pose, nodes);
     if let Some(g) = &c.gun && let Ok(mut n) = nodes.get_mut(g.1) {
         *n = gun;
@@ -690,6 +705,7 @@ pub fn dummies(mut commands: Commands, lib: Res<Library>, kits: Res<Kits>, grips
         c.chute = 1.0;
         equip(&mut commands, &lib, &kits, root, c, d.0.weapon, d.1, d.0.act == Act::Chute, d.0.heal, matches!(d.0.act, Act::Fall | Act::Chute));
         c.healt = 0.7;
+        c.ihip = if d.0.act == Act::Fall { Vec3::Y * 9.0 } else if d.0.act == Act::Chute { Vec3::Y * 3.0 } else { t.rotation * Vec3::new(-d.0.side, 0.0, d.0.fwd).clamp_length_max(8.0) };
         let live = squad.contains(root);
         let p = PoseIn { time: if live { time.elapsed_secs() + c.id as f32 * 1.9 } else { d.0.time }, ..d.0 };
         let (at, rot) = (t.translation, t.rotation);

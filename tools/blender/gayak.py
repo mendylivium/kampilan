@@ -230,3 +230,55 @@ def headset_leeg(h, m, m2, B):
 def strap(top, B, m, w=.022, s=1, off=.004, buckle=None):
     """Pahilis na strap sa dibdib at likod, mula balikat hanggang balakang"""
     a = B[f"sho_{'l' if s > 0 else 'r'}"][0]; hp = B["pelvis"][0]; nk = B["neck"][0]; sx = 1 if a.x > 0 else -1; p0 = V3((sx * (abs(a.x) * .62), 0, nk.z - .01)); p1 = V3((-sx * .15, 0, hp.z + .05)); d = (p1 - p0).normalized(); n = V3((d.z, 0, -d.x)); f = lambda c: w - abs((V3((c.x, 0, c.z)) - p0).dot(n)) if -.03 < (V3((c.x, 0, c.z)) - p0).dot(d) < (p1 - p0).length else -1.; return [balot(top, f, off, m, "strap", relax=4)]
+
+# ---- maiikling kasuotan
+def pinakamalaki(o):
+    """Itira lang ang pirasong nasa gitna ng katawan (tanggal ang naputol na braso)"""
+    bm = bmesh.new(); bm.from_mesh(o.data); seen = set(); L = []
+    for v0 in bm.verts:
+        if v0 in seen: continue
+        q, st = [v0], [v0]; seen.add(v0)
+        while st:
+            for e in st.pop().link_edges:
+                for v in e.verts:
+                    if v not in seen: seen.add(v); st.append(v); q.append(v)
+        L.append(q)
+    L.sort(key=lambda q: abs(sum(v.co.x for v in q) / len(q)) - len(q) * 1e-6); bmesh.ops.delete(bm, geom=[v for q in L[1:] for v in q], context="VERTS"); bm.to_mesh(o.data); bm.free(); return o
+def tube(h, B, m, lo, hi, m2=None):
+    """Tube top: makinis at nakaunat na tela sa paligid ng katawan. -> (mga piraso, f(co) > 0 kung natatakpan ang balat)"""
+    from mathutils.kdtree import KDTree
+    bb = h.mesh("body", "skin", "skin"); f = lambda c: min(hi + .03 - c.z, c.z - lo + .03) if abs(c.x) < .26 else -1.
+    o = pinakamalaki(balot(bb, f, 0., m, "tube", rim=False)); gb = {x.index for x in o.vertex_groups if x.name.startswith(('upperarm', 'lowerarm', 'shoulder'))}; V = np.array([v.co[:] for v in o.data.vertices]); VT = V[[sum(x.weight for x in v.groups if x.group in gb) < .30 for v in o.data.vertices]]; V_ = VT; cy = (V[:, 1].min() + V[:, 1].max()) / 2; NA, NZ = 88, 34; Z = np.linspace(lo, hi, NZ); R = np.zeros((NZ, NA)); aa = np.linspace(-math.pi, math.pi, NA, endpoint=False)
+    for i, z in enumerate(Z):   # balot (hull) ng katawan sa bawat taas
+        P = V_[np.abs(V_[:, 2] - z) < .016][:, :2] - (0, cy); H = cv2.convexHull(P.astype(np.float32))[:, 0]
+        for j, a in enumerate(aa): d = np.array((math.sin(a), math.cos(a))); n_ = np.roll(H, -1, 0) - H; N_ = np.stack((n_[:, 1], -n_[:, 0]), 1); c_ = (N_ * H).sum(1); N_ = N_ * np.sign(c_)[:, None]; c_ = np.abs(c_); q = N_ @ d; R[i, j] = (c_[q > 1e-9] / q[q > 1e-9]).min()
+    W3 = np.concatenate([R] * 3, 1); S_ = cv2.GaussianBlur(W3, (0, 0), 4., borderType=cv2.BORDER_REPLICATE)[:, NA:2 * NA]; R = S_ + .006
+    # hanay ng tela: tupi sa loob, laylayan, katawan, laylayan, tupi sa loob
+    low = lambda a: .012 * max(0, -math.cos(a)); at = lambda k, z, e: [V3((math.sin(a) * (R[k, j] + e), cy + math.cos(a) * (R[k, j] + e), z - low(a) * (z - lo) / (hi - lo))) for j, a in enumerate(aa)]; rip = lambda j, z: 0
+    hemw = .014; body = [at(0, lo + .006, -.009), at(0, lo, -.002), at(0, lo + .002, .001), at(0, lo + hemw, .001), at(0, lo + hemw + .002, -.0005)] + [at(i, Z[i], -.0005) for i in range(NZ) if lo + hemw + .004 < Z[i] < hi - hemw - .004] + [at(NZ - 1, hi - hemw - .002, -.0005), at(NZ - 1, hi - hemw, .001), at(NZ - 1, hi - .002, .001), at(NZ - 1, hi, -.002), at(NZ - 1, hi - .006, -.009)]
+    def gawa(G_, mm, nm): return bigkis(grid(G_, mm, nm, close_v=True), W)
+    g = {x.index: x.name for x in o.vertex_groups}; T = KDTree(len(V)); [T.insert(v.co, i) for i, v in enumerate(o.data.vertices)]; T.balance()
+    def W(c):
+        d = {}
+        for q, i, r in T.find_n(c, 8):
+            for x in o.data.vertices[i].groups: d[g[x.group]] = d.get(g[x.group], 0) + x.weight / (r + .004)
+        t = sum(d.values()); return {k: x / t for k, x in d.items() if x / t > .02}
+    out = [gawa(body, m, "tube")] if not m2 else [gawa(body[4:-4], m, "tube"), gawa(body[:5], m2, "tahi"), gawa(body[-5:], m2, "tahi")]
+    for q in out:   # palabas ang mga mukha
+        if sum((p.center - V3((0, cy, p.center.z))).dot(p.normal) for p in q.data.polygons) < 0: q.data.flip_normals()
+    [bpy.data.objects.remove(q) for q in (bb, o)]
+    def takip(c):
+        a = math.atan2(c.x, c.y - cy); j = int(round((a + math.pi) / TAU * NA)) % NA; k = min(max(int(round((c.z - lo) / (hi - lo) * (NZ - 1))), 0), NZ - 1); return min(hi - low(a) - c.z, c.z - lo) if math.hypot(c.x, c.y - cy) < R[k, j] + .016 and hi + .02 > c.z else -1.
+    return out, takip
+def shorts(pants, B, k, luwag=.10):
+    """Putulin ang pantalon sa k ng hita (0 = singit, 1 = tuhod), luwagan ang laylayan, at itupi papasok"""
+    ax = {s: biyas(B, f"thigh_{s}", f"shin_{s}") for s in "rl"}; cut = ax["r"][0].z - (ax["r"][0].z - B["shin_r"][0].z) * k; z0 = ax["r"][0].z - .06; bm = bmesh.new(); bm.from_mesh(pants.data); isocut(bm, lambda c: c.z - cut - .06 * abs(c.x) + .010)
+    def gitna(c): p, d, l = ax["r" if c.x * ax["r"][0].x > 0 else "l"]; return p + d * ((c.z - p.z) / d.z)
+    for v in bm.verts:
+        t = max(0., min(1., (z0 - v.co.z) / max(.03, z0 - cut)))
+        if t > 0: g = gitna(v.co); d = V3((v.co.x - g.x, v.co.y - g.y, 0)); v.co += d * luwag * t ** 1.3 * (1 if d.x * v.co.x > 0 else .35)
+    r = bmesh.ops.extrude_edge_only(bm, edges=[e for e in bm.edges if e.is_boundary and max(v.co.z for v in e.verts) < cut + .05])["geom"]
+    for v in [v for v in r if isinstance(v, bmesh.types.BMVert)]: g = gitna(v.co); d = V3((v.co.x - g.x, v.co.y - g.y, 0)); v.co = v.co - d * (luwag / (1 + luwag) + .05) + V3((0, 0, .010))
+    for q in bm.faces: q.smooth = True
+    bm.to_mesh(pants.data); bm.free(); return cut
+def laylayan(pants, cut, w=.022, m="pants"): return balot(pants, lambda c: min(cut + .06 * abs(c.x) - .010 + w - c.z, 1.) if c.z < cut + .06 else -1., .0022, m, "laylayan")

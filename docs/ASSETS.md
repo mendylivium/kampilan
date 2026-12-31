@@ -36,8 +36,8 @@ python3 tools/mocap/gait.py $KMP_SRC/cmu-mocap   # walk and run cycles, writes c
 
 - `people.py` starts from two shared MakeHuman bodies, one for women and one for men (`KATAWAN`), adds each face, fits the clothes and shoes, then bakes everything into one texture set per character, with three levels of detail. Characters are listed in `WHO` at the top of the file. If you add one, also add it to the list in `crates/shared/src/lib.rs`.
 - `mukha/` holds the ten faces: `.npz` is how far each head point moves from the shared body, and `.jpg` is the skin colour.
-- `buhok.py` builds the hair from strips and paints its texture: ponytail, half-up, bun and messy cuts. The hair below the helmet rim is its own part (`laylay`), so it stays visible with a helmet on.
-- `gayak.py` holds the gear: gloves, knee pads, belts, scarves. Cloth gear is copied from the clothes or skin under it, so it bends with the body.
+- `buhok.py` builds the hair from strips and paints its texture: ponytail, half-up, bun and messy cuts. The hair below the helmet rim is its own part (`laylay`), so it stays visible with a helmet on. It also makes the chains of hair bones (`buhok_*`) that `crates/client/src/buhok.rs` swings in the game.
+- `gayak.py` holds shorts, tube tops and the gear: gloves, knee pads, belts, scarves. Cloth gear is copied from the clothes or skin under it, so it bends with the body.
 - `grips.py` closes each finger until the skin touches the weapon model, for each character's own hands. Run it again if you change a weapon or a body. Name a character or a weapon to do only that one.
 - After changing a body, also run `gamit.py wear=NAME`: vests, helmets, the parachute bag and the bandage are fitted to each character.
 - The game poses the 59 bones in code, in `crates/client/src/rig.rs`. There are no animation files.

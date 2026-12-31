@@ -1,5 +1,10 @@
 Mga nakikita sa update card ng laro. Isang bahagi bawat bersyon: "## bersyon", tapos mga linyang may "- ".
 
+## 0.4.2
+- Bagong damit ng mga babae: shorts, tube top, at jersey na may shorts
+- Mas makatotohanang buhok, may pinong hibla at kintab
+- Gumagalaw na ang buhok sa takbo, talon, skydive at hangin
+
 ## 0.4.1
 - Bagong mukha at buhok ng lahat ng sampung tauhan
 - Pare-pareho na ang sukat ng katawan: isa sa babae, isa sa lalaki

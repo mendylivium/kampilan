@@ -45,6 +45,18 @@ impl MaterialExtension for BalatExt {
 }
 pub type BalatMat = ExtendedMaterial<StandardMaterial, BalatExt>;
 
+#[derive(Asset, AsBindGroup, TypePath, Clone)]
+pub struct BuhokExt {
+    #[uniform(100)]
+    pub k: Vec4,
+}
+impl MaterialExtension for BuhokExt {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/buhok.wesl".into()
+    }
+}
+pub type BuhokMat = ExtendedMaterial<StandardMaterial, BuhokExt>;
+
 // ---------------------------------------------------------------- huling kulay
 
 #[derive(Component, ExtractComponent, ShaderType, Clone, Copy, Default)]
@@ -307,7 +319,7 @@ pub struct GandaPlugin;
 impl Plugin for GandaPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(bevy::render::error_handler::RenderErrorHandler(refused));
-        app.add_plugins((MaterialPlugin::<BalatMat>::default(), MaterialPlugin::<ButilMat>::default(), FullscreenMaterialPlugin::<Kulay>::default(), FullscreenMaterialPlugin::<Linis>::default(), crate::shockwave::ShockwavePlugin))
+        app.add_plugins((MaterialPlugin::<BalatMat>::default(), MaterialPlugin::<BuhokMat>::default(), MaterialPlugin::<ButilMat>::default(), FullscreenMaterialPlugin::<Kulay>::default(), FullscreenMaterialPlugin::<Linis>::default(), crate::shockwave::ShockwavePlugin))
             .add_systems(Startup, begin.after(crate::assets::load))
             .add_systems(Update, (apply, grade, dust))
             .add_systems(PostUpdate, alon.after(TransformSystems::Propagate))
@@ -358,7 +370,7 @@ fn begin(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut images: R
 
 /// Ikabit o tanggalin ang bawat epekto ayon sa Settings.
 #[allow(clippy::type_complexity)]
-fn apply(mut commands: Commands, s: Res<Settings>, cams: Query<Entity, With<MainCam>>, added: Query<(), Added<Camera3d>>, mut sun: Query<(Entity, &mut DirectionalLight), With<Sun>>, mut skin: ResMut<Assets<BalatMat>>, mut last: Local<Option<(Effects, Quality)>>) {
+fn apply(mut commands: Commands, s: Res<Settings>, cams: Query<Entity, With<MainCam>>, added: Query<(), Added<Camera3d>>, mut sun: Query<(Entity, &mut DirectionalLight), With<Sun>>, mut skin: ResMut<Assets<BalatMat>>, mut hair: ResMut<Assets<BuhokMat>>, mut last: Local<Option<(Effects, Quality)>>) {
     if *last == Some((s.fx, s.quality)) && added.is_empty() {
         return;
     }
@@ -412,6 +424,12 @@ fn apply(mut commands: Commands, s: Res<Settings>, cams: Query<Entity, With<Main
     for i in ids {
         if let Some(mut m) = skin.get_mut(i) {
             m.extension.k.x = f.sss as i32 as f32;
+        }
+    }
+    let ids: Vec<_> = hair.ids().collect();
+    for i in ids {
+        if let Some(mut m) = hair.get_mut(i) {
+            m.extension.k.x = f.hair as i32 as f32;
         }
     }
 }

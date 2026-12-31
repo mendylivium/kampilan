@@ -1398,6 +1398,7 @@ impl Bones {
     }
 }
 pub const CHEST: usize = 2;
+pub const NECK: usize = 3;
 pub const HEAD: usize = 4;
 
 #[cfg(test)]

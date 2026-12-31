@@ -8,6 +8,21 @@ pub enum Kind {
     Color,
     Normal,
     Data,
+    /// Buhok: kulay na may manipis na hibla sa alpha; pinapanatili ang kapal nito sa bawat mip.
+    Hibla,
+}
+/// Pinakamababang alpha na iginuguhit sa buhok (0.38).
+const HIWA: f32 = 97.0;
+fn kapal(l: &[u8], k: f32) -> f32 {
+    l.iter().skip(3).step_by(4).filter(|a| **a as f32 * k > HIWA).count() as f32 / (l.len() / 4) as f32
+}
+fn itugma(l: &mut [u8], dapat: f32) {
+    let (mut lo, mut hi) = (0.5, 6.0);
+    for _ in 0..12 {
+        let m = (lo + hi) * 0.5;
+        if kapal(l, m) < dapat { lo = m } else { hi = m }
+    }
+    l.iter_mut().skip(3).step_by(4).for_each(|a| *a = (*a as f32 * hi).min(255.0) as u8);
 }
 
 fn shrink(src: &[u8], w: usize, h: usize, kind: Kind) -> Vec<u8> {
@@ -31,6 +46,12 @@ fn shrink(src: &[u8], w: usize, h: usize, kind: Kind) -> Vec<u8> {
                     // panatilihing makapal ang mga dahon sa malayo
                     out.push((px(3).iter().sum::<f32>() / 4.0 * 1.08).min(255.0) as u8);
                 }
+                Kind::Hibla => {
+                    // ang kulay ay galing sa mismong hibla, hindi sa paligid nito
+                    let (a, t) = (px(3), px(3).iter().sum::<f32>().max(1.0));
+                    out.extend([0, 1, 2].map(|c| (px(c).iter().zip(&a).map(|(v, a)| v * v * a).sum::<f32>() / t).sqrt() as u8));
+                    out.push((t / 4.0 + 0.5) as u8);
+                }
                 Kind::Data => out.extend([0, 1, 2, 3].map(|c| (px(c).iter().sum::<f32>() / 4.0 + 0.5) as u8)),
             }
         }
@@ -45,9 +66,11 @@ pub fn process(im: &mut Image, kind: Kind, bc: bool, half: bool) {
         im.data = Some(level);
         return;
     }
+    let dapat = if kind == Kind::Hibla { kapal(&level, 1.0) } else { 0.0 };
     if half && w > 1024 {
         level = shrink(&level, w, h, kind);
         (w, h) = (w / 2, h / 2);
+        if kind == Kind::Hibla { itugma(&mut level, dapat) }
     }
     let size = Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 };
     let mut data = Vec::with_capacity(level.len() * 4 / 3);
@@ -61,12 +84,13 @@ pub fn process(im: &mut Image, kind: Kind, bc: bool, half: bool) {
         }
         level = shrink(&level, w, h, kind);
         (w, h) = (w / 2, h / 2);
+        if kind == Kind::Hibla { itugma(&mut level, dapat) }
     }
     im.texture_descriptor.size = size;
     im.texture_descriptor.mip_level_count = n;
     if bc {
         im.texture_descriptor.format = match kind {
-            Kind::Color => TextureFormat::Bc7RgbaUnormSrgb,
+            Kind::Color | Kind::Hibla => TextureFormat::Bc7RgbaUnormSrgb,
             Kind::Normal => TextureFormat::Bc5RgUnorm,
             Kind::Data => TextureFormat::Bc7RgbaUnorm,
         };

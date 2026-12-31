@@ -73,7 +73,7 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Server-authoritative** movement, hits and loot, with client prediction and lag compensation
 - **Accounts, EXP and a server list** through a master server
 - **Small installer and in-game updates** that download only what changed
-- **Golden hour light and ten effects you can switch on or off**, with four presets, a render scale and an FPS cap, from old PCs to powerful GPUs
+- **Golden hour light and eleven effects you can switch on or off**, with four presets, a render scale and an FPS cap, from old PCs to powerful GPUs
 
 A match lasts about 7 to 8 minutes with 40 players.
 
@@ -247,7 +247,8 @@ Under **Settings > Mga epekto** (effects) you can switch each of these on or off
 | Motion blur | blur when you turn or things move fast | High |
 | Color grade | warm light, cool shadows, slight film grain | Medium |
 | Bloom | glow around bright light | Medium |
-| Shockwave | explosions bend the view and flatten nearby grass | Medium |
+| Shockwave | explosions bend the view and flatten nearby grass | Mediu
+| Moving hair | hair swings with running, jumps and wind, with a strand-like shine | Low |m |
 
 The ones marked * are the heaviest. Turn those off first if the game is slow.
 

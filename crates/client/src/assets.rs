@@ -7,7 +7,7 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::gltf::GltfMaterialName;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, NotShadowCaster};
-use crate::ganda::{BalatExt, BalatMat};
+use crate::ganda::{BalatExt, BalatMat, BuhokExt, BuhokMat};
 use bevy::prelude::*;
 use bevy::render::render_resource::WgpuFeatures;
 use bevy::render::renderer::RenderDevice;
@@ -34,6 +34,7 @@ pub struct Library {
     pub leaves: Handle<HanginMat>,
     /// Balat at damit ng mga tauhan, may subsurface scattering.
     pub skins: HashMap<String, Handle<BalatMat>>,
+    pub hairs: HashMap<String, Handle<BuhokMat>>,
     pub display: Handle<Font>,
     pub body: Handle<Font>,
     pub flash: Handle<StandardMaterial>,
@@ -109,17 +110,17 @@ pub fn linear_image(server: &AssetServer, f: &str) -> Handle<Image> {
     server.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(f.to_string())
 }
 
-pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<Assets<StandardMaterial>>, mut windy: ResMut<Assets<HanginMat>>, mut balat: ResMut<Assets<BalatMat>>, images: Res<Assets<Image>>) {
+pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<Assets<StandardMaterial>>, mut windy: ResMut<Assets<HanginMat>>, mut balat: ResMut<Assets<BalatMat>>, mut buhok: ResMut<Assets<BuhokMat>>, images: Res<Assets<Image>>) {
     let mut need_mips = vec![];
     // reserved muna ang handle; ilan-ilan lang ang aktwal na nilo-load para hindi lumobo ang memory
     let mut img = |file: String, srgb: bool| -> Handle<Image> {
         let h = images.reserve_handle();
-        let kind = if file.ends_with("_n.jpg") { Kind::Normal } else if srgb { Kind::Color } else { Kind::Data };
+        let kind = if file.ends_with("_n.jpg") { Kind::Normal } else if file.ends_with("_hair.webp") { Kind::Hibla } else if srgb { Kind::Color } else { Kind::Data };
         need_mips.push(Pending { file, srgb, kind, target: h.clone(), raw: None });
         h
     };
     let mut materials = HashMap::new();
-    let mut skins = HashMap::new();
+    let (mut skins, mut hairs) = (HashMap::new(), HashMap::new());
     let names: Vec<String> = [
         "asphalt", "floor", "concrete", "container0", "container1", "container2", "container3", "metal", "steel", "bark", "rail", "wood", "burlap", "paint", "wallin", "hollow", "bamboo", "roof", "yero", "tiles", "planks", "pawid", "bato1", "bato2",
         "k30_acc", "trapal", "graba", "tinda", "korte", "rocket", "bala81", "mortar_t", "sunog", "tatak", "paninda",
@@ -217,7 +218,8 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     materials.insert("signs".into(), mats.add(StandardMaterial { base_color_texture: Some(img("signs.webp".into(), true)), perceptual_roughness: 0.6, lightmap_exposure: lm, ..default() }));
     materials.insert("chute".into(), mats.add(StandardMaterial { perceptual_roughness: 0.8, reflectance: 0.2, double_sided: true, cull_mode: None, diffuse_transmission: 0.45, ..default() }));
     for (n, _) in LOOKS {
-        let m = StandardMaterial { base_color_texture: Some(img(format!("{n}_hair.webp"), true)), perceptual_roughness: 0.62, reflectance: 0.28, alpha_mode: AlphaMode::Mask(0.38), double_sided: true, cull_mode: None, ..default() };
+        let m = StandardMaterial { base_color_texture: Some(img(format!("{n}_hair.webp"), true)), perceptual_roughness: 0.78, reflectance: 0.16, alpha_mode: AlphaMode::Mask(0.38), double_sided: true, cull_mode: None, ..default() };
+        hairs.insert(format!("{n}_hair"), buhok.add(BuhokMat { base: m.clone(), extension: BuhokExt { k: Vec4::X } }));
         materials.insert(format!("{n}_hair"), mats.add(m));
     }
     materials.insert("brass".into(), mats.add(plain(0.8, 0.62, 0.3, 0.35, 1.0)));
@@ -245,6 +247,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
         arms: LOOKS.iter().map(|l| scene(format!("{}_fp", l.0))).collect(),
         leaves,
         skins,
+        hairs,
         display: server.load("fonts/display.ttf"),
         body: server.load("fonts/body.ttf"),
         flash,
@@ -307,7 +310,7 @@ pub fn mipmaps(mut lib: ResMut<Library>, mut images: ResMut<Assets<Image>>, serv
                     && let Some(im) = images.remove(h)
                 {
                     // buong laki ang apoy ng pagsabog: maliit na ang bawat isa sa 64 na larawan nito
-                    work.push((p.target.clone(), p.kind, im, half && !p.file.starts_with("sabog")));
+                    work.push((p.target.clone(), p.kind, im, half && !p.file.starts_with("sabog") && (p.kind != Kind::Hibla || s.quality == Quality::Low)));
                 }
             }
         }
@@ -342,6 +345,7 @@ pub fn dress(mut commands: Commands, q: Query<(Entity, &GltfMaterialName), Added
         let mut ec = commands.entity(e);
         match lib.skins.get(name.0.as_str()) {
             Some(h) => { ec.remove::<MeshMaterial3d<StandardMaterial>>().insert(MeshMaterial3d(h.clone())); }
+            None if lib.hairs.contains_key(name.0.as_str()) => { ec.remove::<MeshMaterial3d<StandardMaterial>>().insert(MeshMaterial3d(lib.hairs[name.0.as_str()].clone())); }
             None => { ec.insert(MeshMaterial3d(lib.tinted(&name.0, 0))); }
         }
         if parents.iter_ancestors(e).any(|a| vm.contains(a)) {
