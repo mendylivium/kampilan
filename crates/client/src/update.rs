@@ -95,7 +95,7 @@ impl Update {
             Stage::Found | Stage::Failed(_) => {
                 let Some((m, p)) = s.found.lock().unwrap().clone() else { return false };
                 if !patch::writable(&s.dir) {
-                    s.set(Stage::Failed("Hindi makasulat sa folder ng laro. Ilipat ang laro sa ibang folder (huwag sa Program Files).".into()));
+                    s.set(Stage::Failed("Cannot write to the game folder. Move the game to another folder (not Program Files).".into()));
                     return false;
                 }
                 s.p.stop.store(false, Ordering::Relaxed);
@@ -146,7 +146,7 @@ pub fn card(p: &mut ChildSpawnerCommands, u: &Update, lib: &Library) {
     }
     let Some((m, plan)) = s.found.lock().unwrap().clone() else { return };
     p.spawn((Card, Node { right: px(36), bottom: px(44), width: px(390), flex_direction: FlexDirection::Column, row_gap: px(9), padding: UiRect::all(px(18)), border: UiRect::left(px(3)), ..abs() }, BackgroundColor(INK.with_alpha(0.86)), BorderColor::all(GOLD))).with_children(|p| {
-        p.spawn((Text::new(format!("BAGONG BERSYON  {}", m.version)), lib.title(25.0), TextColor(PAPER)));
+        p.spawn((Text::new(format!("NEW VERSION  {}", m.version)), lib.title(25.0), TextColor(PAPER)));
         for n in m.notes.iter().take(5) {
             text(p, format!("- {n}"), 14.0, DIM);
         }
@@ -167,20 +167,20 @@ pub fn card(p: &mut ChildSpawnerCommands, u: &Update, lib: &Library) {
         match stage {
             Stage::Checking | Stage::None => bar(p),
             Stage::Found => {
-                text(p, if plan.bytes == 0 { "Na-download na. Ikakabit na lang.".into() } else { format!("Ang mga nagbago lang ang ida-download: {}.", mb(plan.bytes)) }, 15.0, PAPER);
-                button(p, format!("I-UPDATE  ({})", mb(plan.bytes)), true);
+                text(p, if plan.bytes == 0 { "Already downloaded. Ready to install.".into() } else { format!("Only the changed files are downloaded: {}.", mb(plan.bytes)) }, 15.0, PAPER);
+                button(p, format!("UPDATE  ({})", mb(plan.bytes)), true);
             }
             Stage::Loading => {
                 bar(p);
-                button(p, "Kanselahin".into(), false);
+                button(p, "Cancel".into(), false);
             }
             Stage::Ready => {
-                text(p, "Handa na ang update.".into(), 15.0, PAPER);
-                button(p, "I-RESTART ANG LARO".into(), true);
+                text(p, "The update is ready.".into(), 15.0, PAPER);
+                button(p, "RESTART THE GAME".into(), true);
             }
             Stage::Failed(e) => {
                 text(p, e, 15.0, RED);
-                button(p, "Subukan ulit".into(), true);
+                button(p, "Try again".into(), true);
             }
         }
     });
@@ -227,11 +227,11 @@ pub fn show(mut u: ResMut<Update>, mut m: ResMut<Menu>, time: Res<Time<Real>>, s
     }
     if let Ok(mut t) = line.single_mut() {
         let v = match stage {
-            Stage::Checking => format!("Tinitingnan ang mga file...  {:.0}%", part * 100.0),
-            Stage::Loading if done >= all => "Tinatapos...".into(),
+            Stage::Checking => format!("Checking files...  {:.0}%", part * 100.0),
+            Stage::Loading if done >= all => "Finishing...".into(),
             Stage::Loading => {
                 let left = all.saturating_sub(done) as f32 / u.speed.max(1.0);
-                let left = if u.speed < 1000.0 || left > 5999.0 { String::new() } else if left >= 60.0 { format!("    {:.0} min pa", (left / 60.0).ceil()) } else { format!("    {:.0} seg pa", left.ceil()) };
+                let left = if u.speed < 1000.0 || left > 5999.0 { String::new() } else if left >= 60.0 { format!("    {:.0} min left", (left / 60.0).ceil()) } else { format!("    {:.0} s left", left.ceil()) };
                 format!("{:.0}%    {} / {}    {}/s{left}", part * 100.0, mb(done), mb(all), mb(u.speed as u64))
             }
             _ => String::new(),

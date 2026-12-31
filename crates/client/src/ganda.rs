@@ -294,7 +294,7 @@ fn refused(e: &bevy::render::error_handler::RenderError, main: &mut World, _: &m
     if let Some(mut s) = main.get_resource_mut::<Settings>() {
         let off = Effects::of(Quality::Low);
         if s.fx != off {
-            note += &format!("\n\nMga epektong bukas noon: {:?}\nIsinara muna ang lahat ng epekto. Buksan ulit ang laro, tapos isa-isang i-ON sa Settings > Mga epekto.", s.fx);
+            note += &format!("\n\nEffects that were on: {:?}\nAll effects were turned off. Start the game again, then turn them back on one by one in Settings > Effects.", s.fx);
             s.fx = off;
             if main.get_resource::<crate::demo::Still>().is_none() {
                 main.resource::<Settings>().write();

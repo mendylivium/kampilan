@@ -102,7 +102,7 @@ pub fn pack(dir: &Path, out: &Path, version: &str, notes: Vec<String>) -> Result
     list.sort();
     for (n, p) in list.iter().filter(|x| x.0.ends_with(".glb")) {
         let mut b = std::fs::read(p).map_err(e)?;
-        round_glb(&mut b).ok_or(format!("hindi mabasa ang {n}"))?;
+        round_glb(&mut b).ok_or(format!("could not read {n}"))?;
         std::fs::write(p, b).map_err(e)?;
     }
     let done: Vec<Mutex<Option<(u64, String, How, Vec<u8>, bool)>>> = list.iter().map(|_| Mutex::new(None)).collect();

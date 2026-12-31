@@ -51,10 +51,22 @@ pub fn drive(s: &mut Session, brain: &mut Brain, wish: &mut Wish) {
     let Some(me) = s.me.filter(|_| s.phase != net::Phase::Lobby) else { return };
     let seen: Vec<Seen> = s.remotes.iter().filter(|(id, _)| Some(**id) != s.id).filter_map(|(id, r)| r.now.map(|v| (*id, v))).filter(|(_, v)| v.flags & net::F_ALIVE != 0)
         .map(|(id, v)| Seen { vel: Vec3::ZERO, id, bot: false, down: v.flags & net::F_DOWN != 0, squad: s.roster.get(&id).map_or(id, |p| p.squad), pos: v.pos, chest: v.pos + Vec3::Y * 1.25, walk: v.flags & (net::F_FALL | net::F_CHUTE) == 0 }).collect();
-    let scene = Scene { others: &seen, world: &w, smokes: &[], zone: s.zone, tick: s.now() };
+    // may dalang bomba o magde-defuse: diretso sa site
+    let busy = s.laban.laro == Laro::Bomba && (s.laban.bomb.carrier == s.id || s.laban.bomb.site.is_some());
+    let scene = Scene { others: if busy { &[] } else { &seen }, world: &w, smokes: &[], zone: s.zone, tick: s.now() };
     if rand::random::<f32>() < 0.06 {
         let loot: Vec<Loot> = s.loot.values().copied().collect();
         brain.0.shop(&me, loot.iter());
+    }
+    if let Some(a) = crate::laro::arena(s) {
+        let l = s.laban;
+        let near = |k: &usize| a.points[*k].distance(me.pos) + if l.points[*k].owner == Some(s.squad()) { 60.0 } else { 0.0 };
+        brain.0.utos = Some(match l.laro {
+            Laro::Abc => (a.points[(0..3).min_by(|x, y| near(x).total_cmp(&near(y))).unwrap()], 4.0, false),
+            Laro::Bomba if l.bomb.site.is_some() => (net::unpack_pos(l.bomb.pos), if s.squad() == l.attack { 6.0 } else { 1.2 }, s.squad() != l.attack),
+            Laro::Bomba => (a.sites[l.round as usize % 2], 1.6, l.bomb.carrier == s.id),
+            _ => (a.points[(s.now() / 900.0) as usize % 3], 4.0, false),
+        });
     }
     let i = brain.0.think(&me, s.id.unwrap_or(0), s.squad(), s.hp as f32, &scene, &mut brain.1, &mut rand::rng());
     (wish.buttons, wish.yaw, wish.pitch) = (i.buttons, i.yaw, i.pitch);
@@ -82,6 +94,21 @@ const SHOTS: &[(&str, Cond, f32, f32)] = &[
     ("13_listahan", |_, _| true, 0.2, 9.0),
     ("14_nood", |s, _| s.me.is_none(), 4.0, 240.0),
     ("15_resulta", |s, _| matches!(s.phase, net::Phase::Ended(_)), 1.0, 700.0),
+];
+
+/// Kapareho, para sa maliliit na mapa (KMP_LARO=1..4).
+const MALIIT: &[(&str, Cond, f32, f32)] = &[
+    ("a_lobby", |s, m| s.phase == net::Phase::Lobby && m.mode == Mode::Walk, 0.6, 20.0),
+    ("b_simula", |s, _| s.phase == net::Phase::Playing, 1.2, 20.0),
+    ("c_laban", |s, m| s.phase == net::Phase::Playing && m.vel.length() > 3.0, 4.0, 20.0),
+    ("d_mapa", |_, _| true, 0.2, 9.0),
+    ("e_tutok", |_, m| m.streak > 0.2, 0.1, 40.0),
+    ("f_agaw", |s, _| s.laban.points.iter().any(|p| p.owner.is_some()) || s.laban.bomb.user == s.id, 0.6, 60.0),
+    ("g_bomba", |s, m| s.laban.bomb.site.is_some() && m.pos.distance(net::unpack_pos(s.laban.bomb.pos)) < 22.0, 0.4, 120.0),
+    ("h_lista", |_, _| true, 0.2, 9.0),
+    ("i_patay", |s, _| s.me.is_none() && s.phase == net::Phase::Playing, 1.2, 60.0),
+    ("j_round", |s, _| s.laban.round > 1, 1.0, 90.0),
+    ("k_tapos", |s, _| matches!(s.phase, net::Phase::Ended(_)), 1.2, 700.0),
 ];
 
 pub fn run(
@@ -117,7 +144,7 @@ pub fn run(
     if !d.joined {
         d.wait += dt;
         if d.wait > 0.8 {
-            let j = d.connect.clone().map_or(Join::Practice { bots: 40, skill: 0.4, squad: crate::knob("SQUAD", 1.0) as usize, lobby: 9.0, sky: None }, Join::Direct);
+            let j = d.connect.clone().map_or(Join::Practice { bots: 40, skill: 0.4, squad: crate::knob("SQUAD", 1.0) as usize, lobby: 9.0, sky: None, laro: Laro::ALL[crate::knob("LARO", 0.0) as usize], arena: crate::knob("MAPA", 255.0) as u8 }, Join::Direct);
             commands.insert_resource(connect(j, isla.0.clone()).expect("connect"));
             next.set(Screen::Playing);
             d.menu = false;
@@ -132,7 +159,8 @@ pub fn run(
     // huminto muna ang server habang iginuguhit ang larawan, dahil segundo ang bawat frame sa CPU
     game_server::PAUSE.store(d.hot > 0, std::sync::atomic::Ordering::Relaxed);
     let i = d.step - 1;
-    let Some(&(name, cond, hold, limit)) = SHOTS.get(i) else {
+    let small = !s.royale();
+    let Some(&(name, cond, hold, limit)) = (if small { MALIIT } else { SHOTS }).get(i) else {
         d.wait += dt;
         if d.wait > 2.0 {
             println!("demo tapos: corrections {} ping {} ms", s.corrections, s.ping());
@@ -140,13 +168,13 @@ pub fn run(
         }
         return;
     };
-    game_server::GOD.store(i < 12, std::sync::atomic::Ordering::Relaxed);
+    game_server::GOD.store(if small { i < 7 } else { i < 12 }, std::sync::atomic::Ordering::Relaxed);
     let me = s.me.unwrap_or(PlayerSim::spawn(Vec3::ZERO, Vec3::ZERO, Mode::Walk));
     let ok = cond(&s, &me);
     d.wait += dt;
     d.held = if ok || d.hot > 0 { d.held + dt } else { 0.0 };
-    d.board = name == "13_listahan";
-    big.0 = name == "07_mapa" && d.hot > 0;
+    d.board = matches!(name, "13_listahan" | "h_lista");
+    big.0 = matches!(name, "07_mapa" | "d_mapa") && d.hot > 0;
     if (d.held > hold && ok) || d.hot > 0 {
         d.hot += 1;
         game_server::PAUSE.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -338,7 +366,7 @@ pub fn trip(
             game_server::NEAR_CAR.store(!p.tanke, std::sync::atomic::Ordering::Relaxed);
             game_server::TANGHAL.store(p.tanke, std::sync::atomic::Ordering::Relaxed);
             game_server::GOD.store(true, std::sync::atomic::Ordering::Relaxed);
-            commands.insert_resource(connect(Join::Practice { bots: 8, skill: 0.0, squad: 1, lobby: 5.0, sky: Some(net::Sky::Araw) }, isla.0.clone()).expect("connect"));
+            commands.insert_resource(connect(Join::Practice { bots: 8, skill: 0.0, squad: 1, lobby: 5.0, sky: Some(net::Sky::Araw), laro: Laro::Royale, arena: ANY_MAP }, isla.0.clone()).expect("connect"));
             next.set(Screen::Playing);
             d.joined = true;
         }
@@ -510,6 +538,8 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
     ("crate_hulog3", Vec3::new(-1.0, 10.0, 46.0), Vec3::new(0.0, 12.6, 24.0), 60.0),
     ("rpg", Vec3::new(-3.6, 1.45, 45.6), Vec3::new(-0.4, 1.25, 42.8), 52.0),
     ("mortar", Vec3::new(3.6, 1.35, 52.4), Vec3::new(0.2, 0.75, 49.6), 52.0),
+    // mga apoy sa dulo ng baril: apat na hanay ng tatlo
+    ("apoy", Vec3::new(0.45, 1.6, 52.9), Vec3::new(0.45, 1.45, 49.6), 48.0),
     ("putok", Vec3::new(-6.5, 1.9, 35.5), Vec3::new(4.5, 2.4, 19.5), 70.0),
     // pagsabog sa iba't ibang edad: sb_<laki x 100>_<milisegundo>
     ("sb_150_30", Vec3::new(14.0, 1.7, 40.0), Vec3::new(0.6, 3.8, 24.5), 75.0),
@@ -946,6 +976,9 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
         let (z, age) = sb.as_ref().map_or((1.0, 0.0), |v| (v[0] / 100.0, (v[1] / 1000.0 - 0.06).max(0.001)));
         commands.insert_resource(crate::krate::Putok(up(SPOT + Vec3::new(1.2, 0.0, 24.5)) + Vec3::Y * 0.12, z, age));
     }
+    if name == "apoy" {
+        commands.insert_resource(crate::krate::Putok(up(SPOT + Vec3::new(-0.9, 0.0, 49.6)) + Vec3::Y * 0.15, 1.0, -1.0));
+    }
     // ang unang larawan ay maghihintay na ma-compile ang mga shader
     if !p.warm {
         p.warm = p.n >= crate::knob("WARM", 26.0) as u32;
@@ -994,7 +1027,7 @@ pub fn pindot(mut p: ResMut<Pindot>, lib: Res<Library>, kits: Res<Kits>, q: Quer
     use Hakbang::*;
     use crate::menu::{Act, Page};
     let list = [
-        Shot("m1_main"), Click(Act::Go(Page::Tauhan)), Click(Act::Pili(6)), Shot("m0_tauhan"), Click(Act::Go(Page::Main)), Click(Act::Go(Page::Settings)), Shot("m2_settings"), Click(Act::Go(Page::Effects)), Shot("m3_epekto"), Click(Act::Go(Page::Settings)), Click(Act::Go(Page::Main)),
+        Shot("m1_main"), Click(Act::Go(Page::Tauhan)), Click(Act::Pili(6)), Shot("m0_tauhan"), Click(Act::Go(Page::Main)), Click(Act::Go(Page::Practice)), Click(Act::Laro(1)), Click(Act::Laro(1)), Click(Act::Laro(1)), Click(Act::Mapa(1)), Shot("m7_mode"), Click(Act::Go(Page::Klase)), Click(Act::Klase(3)), Shot("m8_klase"), Click(Act::Go(Page::Main)), Click(Act::Go(Page::Settings)), Shot("m2_settings"), Click(Act::Go(Page::Effects)), Shot("m3_epekto"), Click(Act::Go(Page::Settings)), Click(Act::Go(Page::Main)),
         Click(Act::Go(Page::Direct)), Click(Act::Direct), Hall, Shot("m4_rooms"), Click(Act::Go(Page::Create)), Click(Act::Private), Shot("m5_gawa"), Click(Act::NewRoom), Room, Pause(true), Shot("m6_room"), Click(Act::Start), Pause(false), Lipad, Shot("m7_lipad"),
     ];
     let ready = !lib.loading() && kits.ready();

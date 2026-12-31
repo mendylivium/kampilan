@@ -40,6 +40,20 @@ struct RawIsla {
     kable: Vec<(u32, u32, u8)>,
     /// Paradahan: uri, x, z, yaw
     cars: Vec<(u8, f32, f32, f32)>,
+    arenas: Vec<RawArena>,
+    /// Unang bagay sa `objects` na nasa maliliit na mapa.
+    una: usize,
+}
+#[derive(Deserialize)]
+struct RawArena {
+    name: String,
+    x: f32,
+    z: f32,
+    r: f32,
+    spawns: [Vec<[f32; 2]>; 2],
+    free: Vec<[f32; 2]>,
+    points: [[f32; 2]; 3],
+    sites: [[f32; 2]; 2],
 }
 
 #[derive(Clone, Debug)]
@@ -136,6 +150,7 @@ pub struct Core {
     pub objects: Vec<Object>,
     pub plants: Vec<Plant>,
     pub pois: Vec<(String, Vec3)>,
+    pub arenas: Vec<crate::Arena>,
     pub loot: Vec<Vec3>,
     pub wires: Vec<(u32, u32, u8)>,
     pub cars: Vec<(crate::Ride, Vec3, f32)>,
@@ -190,7 +205,7 @@ impl World {
             }
         }
         assert_eq!(h.len(), HM * HM);
-        let mut w = Core { name: raw.name, marupok: vec![], owner: vec![], gusali: vec![], bgrid: vec![vec![]; GN * GN], boxes: vec![], objects: vec![], plants: vec![], pois: vec![], loot: vec![], wires: raw.kable, cars: vec![], h, extents: HashMap::new(), grid: vec![vec![]; GN * GN] };
+        let mut w = Core { name: raw.name, marupok: vec![], owner: vec![], gusali: vec![], bgrid: vec![vec![]; GN * GN], boxes: vec![], objects: vec![], plants: vec![], pois: vec![], arenas: vec![], loot: vec![], wires: raw.kable, cars: vec![], h, extents: HashMap::new(), grid: vec![vec![]; GN * GN] };
         for (n, d) in &raw.prefabs {
             let e = d.boxes.iter().fold((Vec3::MAX, Vec3::MIN), |a, b| (a.0.min(Vec3::new(b.0, b.1, b.2)), a.1.max(Vec3::new(b.3, b.4, b.5))));
             w.extents.insert(n.clone(), e);
@@ -217,7 +232,8 @@ impl World {
                 };
                 w.boxes.push(Aabb { min: min + at, max: max + at, shoot_through: b.7, surface });
             }
-            w.loot.extend(d.loot.iter().map(|l| turn_point(Vec3::from(*l), rot) + at));
+            // walang gamit na mapupulot sa maliliit na mapa
+            if w.objects.len() < raw.una { w.loot.extend(d.loot.iter().map(|l| turn_point(Vec3::from(*l), rot) + at)); }
             let tibay = match p.as_str() {
                 "kubo" | "sarisari1" | "sarisari2" => Some(Tibay::Kubo),
                 "bakod" | "mesa" | "kahon" | "kahon2" | "bariles" | "bariles2" => Some(Tibay::Gamit),
@@ -263,6 +279,11 @@ impl World {
             }
             w.plants.push(Plant { kind, pos, scale, yaw: c[6] as f32 / 255.0 * std::f32::consts::TAU });
         }
+        let at = |w: &Core, p: &[f32; 2]| Vec3::new(p[0], w.height(p[0], p[1]), p[1]);
+        w.arenas = raw.arenas.iter().map(|a| crate::Arena {
+            name: a.name.clone(), mid: glam::Vec2::new(a.x, a.z), r: a.r, spawns: [0, 1].map(|k| a.spawns[k].iter().map(|p| at(&w, p)).collect()), free: a.free.iter().map(|p| at(&w, p)).collect(),
+            points: a.points.map(|p| at(&w, &p)), sites: a.sites.map(|p| at(&w, &p)),
+        }).collect();
         w.pois = raw.pois.into_iter().map(|(n, x, y, z)| (n, Vec3::new(x, y, z))).collect();
         w.cars = raw.cars.into_iter().map(|(k, x, z, yaw)| (match k { 0 => crate::Ride::Jeep, 1 => crate::Ride::Trike, 2 => crate::Ride::Motor, 3 => crate::Ride::Scoot, 4 => crate::Ride::Ebike, 6 => crate::Ride::Hukay, 7 => crate::Ride::Dozer, 8 => crate::Ride::Pickup, 9 => crate::Ride::Trak, _ => crate::Ride::Tank }, Vec3::new(x, w.height(x, z), z), yaw)).collect();
         for (i, b) in w.boxes.iter().enumerate() {

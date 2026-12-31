@@ -34,7 +34,7 @@ impl IntoResponse for Err {
 impl From<sqlx::Error> for Err {
     fn from(e: sqlx::Error) -> Self {
         log::error!("db: {e}");
-        Err(StatusCode::INTERNAL_SERVER_ERROR, "May problema sa server. Subukan ulit mamaya.".into())
+        Err(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong on the server. Try again later.".into())
     }
 }
 type Res<T> = Result<Json<T>, Err>;
@@ -74,7 +74,7 @@ impl App {
         let e = m.entry(ip).or_insert((0, now));
         e.0 += 1;
         if e.0 > 10 {
-            return Result::Err(Err(StatusCode::TOO_MANY_REQUESTS, "Sobrang daming subok. Maghintay ng isang minuto.".into()));
+            return Result::Err(Err(StatusCode::TOO_MANY_REQUESTS, "Too many tries. Wait one minute.".into()));
         }
         Ok(())
     }
@@ -94,7 +94,7 @@ impl App {
             .await?;
         match row {
             Some(r) => Ok((r.get(0), r.get(1))),
-            None => Result::Err(Err(StatusCode::UNAUTHORIZED, "Mag-login ulit.".into())),
+            None => Result::Err(Err(StatusCode::UNAUTHORIZED, "Please log in again.".into())),
         }
     }
     fn is_official(&self, h: &HeaderMap) -> bool {
@@ -109,10 +109,10 @@ async fn register(State(a): St, ConnectInfo(ip): ConnectInfo<SocketAddr>, h: Hea
     a.throttle(ip, &h)?;
     let name = c.username.trim().to_string();
     if !(3..=16).contains(&name.len()) || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return bad("Username: 3-16 na letra, numero o underscore.");
+        return bad("Username: 3-16 letters, numbers or underscores.");
     }
     if !(8..=128).contains(&c.password.len()) {
-        return bad("Password: hindi bababa sa 8 characters.");
+        return bad("Password: at least 8 characters.");
     }
     // sinasadyang mabigat ang argon2, kaya hiwalay na thread
     let hash = tokio::task::spawn_blocking(move || {
@@ -126,7 +126,7 @@ async fn register(State(a): St, ConnectInfo(ip): ConnectInfo<SocketAddr>, h: Hea
     let r = sqlx::query("INSERT INTO accounts (username, pass_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id").bind(&name).bind(hash).fetch_optional(&a.db).await?;
     match r {
         Some(r) => a.session(r.get(0), name, 0).await,
-        None => bad("May gumagamit na ng username na iyan."),
+        None => bad("That username is taken."),
     }
 }
 
@@ -142,7 +142,7 @@ async fn login(State(a): St, ConnectInfo(ip): ConnectInfo<SocketAddr>, h: Header
     };
     match r.filter(|_| ok) {
         Some(r) => a.session(r.get(0), r.get(1), r.get(3)).await,
-        None => Result::Err(Err(StatusCode::UNAUTHORIZED, "Mali ang username o password.".into())),
+        None => Result::Err(Err(StatusCode::UNAUTHORIZED, "Wrong username or password.".into())),
     }
 }
 
@@ -163,7 +163,7 @@ async fn heartbeat(State(a): St, h: HeaderMap, Json(b): Json<api::Heartbeat>) ->
     .execute(&a.db)
     .await?
     .rows_affected();
-    if n == 0 { bad("Gamit na ng ibang server ang address na iyan.") } else { Ok(Json(())) }
+    if n == 0 { bad("Another server already uses that address.") } else { Ok(Json(())) }
 }
 
 async fn servers(State(a): St) -> Res<Vec<api::ServerRow>> {
@@ -174,10 +174,10 @@ async fn servers(State(a): St) -> Res<Vec<api::ServerRow>> {
 async fn join(State(a): St, h: HeaderMap, Path(id): Path<i64>) -> Res<api::JoinTicket> {
     let (account, name) = a.account(&h).await?;
     let r = sqlx::query("SELECT address, netcode_key FROM servers WHERE id = $1 AND seen_at > now() - interval '20 seconds'").bind(id).fetch_optional(&a.db).await?;
-    let Some(r) = r else { return bad("Offline na ang server na iyan.") };
+    let Some(r) = r else { return bad("That server is offline.") };
     let (address, key): (String, Vec<u8>) = (r.get(0), r.get(1));
     let addr = tokio::task::spawn_blocking(move || address.to_socket_addrs().ok().and_then(|a| { let v: Vec<_> = a.collect(); v.iter().find(|a| a.is_ipv4()).or(v.first()).copied() })).await.unwrap();
-    let Some(addr) = addr else { return bad("Hindi mahanap ang address ng server.") };
+    let Some(addr) = addr else { return bad("Server address not found.") };
     let mut data = [0u8; 256];
     data[..8].copy_from_slice(&account.to_le_bytes());
     data[8] = name.len() as u8;
@@ -231,6 +231,6 @@ async fn main() {
         .route("/v1/matches", post(result))
         .with_state(app);
     let l = tokio::net::TcpListener::bind(&bind).await.expect("bind");
-    log::info!("master nakikinig sa {bind}");
+    log::info!("master listening on {bind}");
     axum::serve(l, r.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap();
 }

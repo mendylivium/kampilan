@@ -104,6 +104,14 @@ pub struct Session {
     plane: Option<(Vec3, Vec3, u32)>,
     pub alive: u8,
     pub squads: u8,
+    /// Kalagayan ng laban sa maliliit na mapa, at kailan nagsimula ang pagtatanim o pag-defuse (tick).
+    pub laban: Laban,
+    hawak: f32,
+    klase: u8,
+    /// Tick ng pagbalik kapag namatay.
+    pub balik: Option<u32>,
+    /// Bagong buhay: humarap dito pagdating ng unang puwesto.
+    humarap: Option<Vec2>,
     pub left: u16,
     pub phase: Phase,
     /// (pwesto, ilan lahat, kills) kapag tapos na ang laban para sa iyo.
@@ -143,7 +151,7 @@ pub struct Eye {
 pub struct Notice(pub String);
 
 pub enum Join {
-    Practice { bots: usize, skill: f32, squad: usize, lobby: f32, sky: Option<Sky> },
+    Practice { bots: usize, skill: f32, squad: usize, lobby: f32, sky: Option<Sky>, laro: Laro, arena: u8 },
     Direct(String),
     Ticket(String),
 }
@@ -159,25 +167,25 @@ pub fn connect(join: Join, world: Arc<World>) -> Result<Session, String> {
     let mut local = None;
     let unsecure = |server_addr| ClientAuthentication::Unsecure { protocol_id: PROTOCOL_ID, client_id: rand::random(), server_addr, user_data: None };
     let auth = match join {
-        Join::Practice { bots, skill, squad, lobby, sky } => {
+        Join::Practice { bots, skill, squad, lobby, sky, laro, arena } => {
             let stop = Arc::new(AtomicBool::new(false));
             let (tx, rx) = std::sync::mpsc::channel();
-            let cfg = game_server::Config { name: "Practice".into(), bind: ([127, 0, 0, 1], 0).into(), fill: bots, skill, squad, lobby, sky, ..Default::default() };
+            let cfg = game_server::Config { name: "Practice".into(), bind: ([127, 0, 0, 1], 0).into(), fill: bots, skill, squad, lobby, sky, laro, arena, seats: if laro.royale() { MAX_PLAYERS } else { SMALL_MAX as usize }, ..Default::default() };
             let flag = stop.clone();
             std::thread::spawn(move || {
                 if let Err(e) = game_server::run(cfg, flag, move |a| { tx.send(a).ok(); }) {
                     error!("practice server: {e}");
                 }
             });
-            let addr = rx.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "Hindi masimulan ang practice server")?;
+            let addr = rx.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "Could not start the practice server")?;
             local = Some(stop);
             // nasa iisang PC ang server: huwag maputol kahit ilang segundong nakahinto ang laro habang naglo-load
             let token = ConnectToken::generate(game_server::unix_now(), PROTOCOL_ID, 300, rand::random(), 120, vec![addr], None, &[0; 32]).map_err(|e| e.to_string())?;
             ClientAuthentication::Secure { connect_token: token }
         }
-        Join::Direct(a) => unsecure(resolve(&a).ok_or("Hindi mahanap ang address")?),
+        Join::Direct(a) => unsecure(resolve(&a).ok_or("Address not found")?),
         Join::Ticket(hex) => {
-            let raw = api::from_hex(&hex).ok_or("Sira ang join token")?;
+            let raw = api::from_hex(&hex).ok_or("Bad join token")?;
             ClientAuthentication::Secure { connect_token: ConnectToken::read(&mut raw.as_slice()).map_err(|e| e.to_string())? }
         }
     };
@@ -199,7 +207,7 @@ impl Session {
     /// Bagong laban sa kasalukuyang koneksyon.
     fn over(net: Net, world: Arc<World>) -> Session {
         Session {
-        net, room: None, hello: false, auto: true, anyo: 0, world, id: None, server: String::new(), roster: HashMap::new(), me: None,
+        laban: Laban::default(), hawak: 0.0, klase: 255, balik: None, humarap: None, net, room: None, hello: false, auto: true, anyo: 0, world, id: None, server: String::new(), roster: HashMap::new(), me: None,
         prev: None, pending: VecDeque::new(), seq: 0, acc: 0.0, error: Vec3::ZERO, corrections: 0, hp: 0, tick: None, last_snap: 0,
         remotes: HashMap::new(), frags: HashMap::new(), cars: HashMap::new(), crates: HashMap::new(), drones: HashMap::new(), loot: HashMap::new(), bomba: vec![], loot_rev: 0, zone: Zone { from: (Vec2::ZERO, 9999.0), to: (Vec2::ZERO, 9999.0), start: 0, end: 1, stage: 0, dps: 0.0 }, plane: None, alive: 0, squads: 0, left: 0, phase: Phase::Lobby, result: None, watch: None, dead_for: 0.0, bleed: HashMap::new(), helps: HashMap::new(),
         }
@@ -223,6 +231,13 @@ impl Session {
     /// Tinatayang tick ng server ngayon.
     pub fn now(&self) -> f32 {
         self.tick.unwrap_or(0.0)
+    }
+    pub fn royale(&self) -> bool {
+        self.laban.laro.royale()
+    }
+    /// Ilang segundo nang hinahawakan ang bomba.
+    pub fn laban_age(&self) -> f32 {
+        (self.now() - self.hawak).max(0.0) * DT
     }
     pub fn squad(&self) -> u8 {
         self.id.and_then(|i| self.roster.get(&i)).map_or(255, |p| p.squad)
@@ -380,7 +395,7 @@ pub fn receive(
     s.net.client.update(dt);
     let failed = s.net.transport.update(dt, &mut s.net.client).is_err();
     if failed || s.net.client.is_disconnected() {
-        notice.0 = if s.id.is_some() { "Naputol ang koneksyon sa server.".into() } else { "Hindi makakonekta sa server.".into() };
+        notice.0 = if s.id.is_some() { "Lost connection to the server.".into() } else { "Could not connect to the server.".into() };
         commands.remove_resource::<Session>();
         next.set(Screen::Menu);
         return;
@@ -394,6 +409,10 @@ pub fn receive(
     if s.hello && settings.is_changed() && s.id.is_some() && s.anyo != settings.look {
         s.anyo = settings.look;
         s.send(ClientMsg::Hello { name: settings.name.clone(), look: settings.look, auto: settings.autoloot });
+    }
+    if s.id.is_some() && s.klase != settings.klase {
+        s.klase = settings.klase;
+        s.send(ClientMsg::Klase(settings.klase));
     }
     if s.hello && settings.is_changed() && s.id.is_some() && s.auto != settings.autoloot {
         s.auto = settings.autoloot;
@@ -470,6 +489,11 @@ pub fn receive(
                         s.helps.insert(*id, (*by, *t));
                     }
                 }
+                ServerMsg::Laban(l) => {
+                    if l.bomb.user != s.laban.bomb.user || l.bomb.site != s.laban.bomb.site { s.hawak = s.now(); }
+                    s.laban = *l;
+                }
+                ServerMsg::Balik { tick } => s.balik = Some(*tick),
                 ServerMsg::Zone(z) => s.zone = *z,
                 ServerMsg::Bomba(l) => s.bomba.clone_from(l),
                 ServerMsg::Loot { add, del } => {
@@ -481,13 +505,21 @@ pub fn receive(
                 }
                 ServerMsg::Result { place, of, kills } => s.result = Some((*place, *of, *kills)),
                 ServerMsg::Spawned { id } if Some(*id) == s.id => {
-                    s.result = None;
+                    // sa maliit na mapa: nakaharap agad sa gitna
+                    if let Some(a) = (!s.laban.laro.royale()).then(|| &s.world.arenas[s.laban.arena as usize % s.world.arenas.len()]) {
+                        s.humarap = Some(a.mid);
+                    }
+                    (s.result, s.balik) = (None, None);
                     wish.slot = 255;
                 }
                 _ => {}
             }
             out.write(GameMsg::Net(m));
         }
+    }
+    if let (Some(to), Some(m)) = (s.humarap, s.me) {
+        s.humarap = None;
+        (wish.yaw, wish.pitch) = ((m.pos.x - to.x).atan2(m.pos.z - to.y), 0.0);
     }
     // interpolation ng iba
     let at = s.tick.unwrap_or(0.0) - INTERP;
@@ -584,7 +616,7 @@ pub fn predict(session: Option<ResMut<Session>>, time: Res<Time<Real>>, mut wish
         s.seq += 1;
         let i = Input {
             seq: s.seq,
-            buttons: wish.buttons,
+            buttons: if s.laban.frozen(s.tick.unwrap_or(0.0)) && s.phase == Phase::Playing { wish.buttons & (btn::RELOAD | btn::CROUCH) } else { wish.buttons },
             slot: wish.slot,
             yaw: wish.yaw + wish.shift.x,
             pitch: wish.pitch + wish.shift.y,
@@ -726,7 +758,7 @@ pub fn hall(mut h: ResMut<Hall>, mut commands: Commands, time: Res<Time<Real>>, 
     s.net.client.update(dt);
     let failed = s.net.transport.update(dt, &mut s.net.client).is_err();
     if failed || s.net.client.is_disconnected() || h.since > 9.0 && !h.open {
-        notice.0 = if h.open { "Naputol ang koneksyon sa server.".into() } else { "Hindi maabot ang server. Tama ba ang address, at bukas ba ang UDP port?".into() };
+        notice.0 = if h.open { "Lost connection to the server.".into() } else { "Cannot reach the server. Is the address right, and is the UDP port open?".into() };
         *h = Hall::default();
         menu.back_to_address();
         return;

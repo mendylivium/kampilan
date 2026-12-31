@@ -367,6 +367,10 @@ pub fn controls(
         wish.buttons &= !(btn::AIM | btn::SPRINT);
         wish.prone = false;
     }
+    if mate.is_none() && keys.pressed(KeyCode::KeyF) && crate::laro::bomba(&s).is_some() {
+        wish.buttons = btn::USE | btn::CROUCH;
+        wish.prone = false;
+    }
     if mate.is_none() && keys.just_pressed(KeyCode::KeyF) {
         if s.me.is_some_and(|m| m.mode == Mode::Ride) {
             s.send(net::ClientMsg::Board(255));
@@ -565,7 +569,7 @@ pub fn camera(
                         t.translation = behind(eye.pos + Vec3::Y * 3.0, look, Vec3::new(0.0, 5.0, 40.0));
                     }
                     Mode::Fall | Mode::Chute => {
-                        let far = if m.mode == Mode::Fall { Vec3::new(0.0, 1.2, 5.2) } else { Vec3::new(0.0, 1.6, 9.5) };
+                        let far = if m.mode == Mode::Fall { Vec3::new(0.0, 1.2, 5.2) } else { Vec3::new(0.0, 3.6, 14.5) };
                         let shake = if m.mode == Mode::Fall { Vec3::new((n * 0.9).sin(), (n * 1.1).cos(), 0.0) * 0.012 } else { Vec3::ZERO };
                         t.rotation = look;
                         t.translation = behind(eye.pos - Vec3::Y * 0.4, look, far) + shake;
@@ -1069,12 +1073,12 @@ pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session
                         fx.backblast(if feel.back > 0.5 { feel.muzzle_world - dir * 1.25 } else { origin - dir * 0.9 - Vec3::Y * 0.05 }, -dir);
                     }
                     if weapon == WeaponId::Mortar {
-                        fx.flash_world(origin, dir);
+                        fx.flash_world(weapon, origin, dir);
                         for k in 0..6 {
                             fx.puff(origin + dir * 0.2 * k as f32, dir * (3.0 + k as f32), 0.28, 1.5, 1.1, Color::srgba(0.66, 0.65, 0.62, 0.40));
                         }
                     } else if !scoped && feel.back < 0.5 {
-                        fx.flash_view(weapon, marks(weapon).muzzle, s.me.map_or(0, |m| m.shots));
+                        fx.flash_view(weapon, marks(weapon).muzzle);
                     }
                     if !st.bolt && st.blast.is_none() && let Ok(c) = cam.single() {
                         fx.shell(if feel.back > 0.5 { feel.muzzle_world - dir * 0.42 } else { c.translation + c.rotation * Vec3::new(0.13, -0.09, -0.36) }, c.rotation);
@@ -1085,7 +1089,7 @@ pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session
                 }
                 // mula sa dulo ng baril ang guhit; mula sa mata ang totoong lipad
                 if feel.back > 0.5 && pellet == 0 && weapon != WeaponId::Mortar {
-                    fx.flash_world(feel.muzzle_world, dir);
+                    fx.flash_world(weapon, feel.muzzle_world, dir);
                 }
                 let muzzle = if scoped && feel.back < 0.5 { origin - Vec3::Y * 0.06 } else { feel.muzzle_world };
                 balas.fire(s.id.unwrap_or(255), weapon, origin, dir, muzzle, s.me.and_then(|m| m.seat).map(|x| x.car), pellet > 1);

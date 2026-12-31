@@ -1,20 +1,20 @@
 KAMPILAN SERVER (Linux VPS)
 
-1. Ilagay ang folder na ito sa VPS at i-extract:
+1. Copy this archive to the VPS and extract it:
      tar xzf Kampilan-Server-Linux.tar.gz && cd Kampilan-Server
-2. I-install (30 rooms, 300 players):
-     sudo ./install.sh "Server ng Tropa" 30 300
-3. Buksan ang UDP 27100 sa firewall ng VPS provider mo.
-4. Sa laro: "Maglaro online (mga room)", i-type ang IP ng VPS, Kumonekta.
-   Doon gagawa ng room. Ang private room ay may 5 letrang code na ibibigay sa kaibigan.
+2. Install it (30 rooms, 300 players):
+     sudo ./install.sh "My Server" 30 300
+3. Open UDP 27100 in the firewall of your VPS provider.
+4. In the game: "Play online (rooms)", type the IP of the VPS, Connect.
+   Create a room there and choose its mode and map. A private room has a 5-letter code for your friends.
 
-Ayos: /etc/kampilan-server.conf, tapos: sudo systemctl restart kampilan-server
-Takbo: journalctl -u kampilan-server -f
-Update: i-extract ang bagong bersyon at patakbuhin ulit ang install.sh
-Dapat magkapareho ang bersyon ng server at ng laro.
+Settings: /etc/kampilan-server.conf, then: sudo systemctl restart kampilan-server
+Log: journalctl -u kampilan-server -f
+Update: extract the new version and run install.sh again
+The server and the game must be the same version.
 
-Para hindi na mag-type ng address ang mga kaibigan mo: gumawa ng server.txt sa tabi ng kampilan.exe
-at isulat doon ang address, halimbawa 203.0.113.10:27100
+So your friends do not have to type the address: create a server.txt next to kampilan.exe
+and write the address in it, for example 203.0.113.10:27100
 
-Kailangan: 64-bit Linux na may glibc 2.35 pataas (Ubuntu 22.04+, Debian 12+).
-Mas magaan sa CPU kapag kaunti ang bots.
+Needs: 64-bit Linux with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+).
+Fewer bots use less CPU.

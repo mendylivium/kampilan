@@ -33,62 +33,107 @@ class Obj:
         me.update(); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); return o
 def out(name, *objs): export(f"{MODELS}/{name}.glb", list(objs)); print("GAMIT", name, sum(len(o.data.polygons) for o in objs), flush=True); reset()
 
+def uvat(px, py, S=2048): return (px / S, 1 - py / S)
+def sheet(o, P, UV, m, flip=False, smooth=True, c=(1, 1, 1), keep=None):
+    """Tela ng mga punto na may sariling UV (sa pixel na ginawang 0-1)"""
+    n, k = len(P), len(P[0]); b = len(o.v); o.v += [tuple(map(float, q)) for r in P for q in r]; o.c += [(*c, 1)] * (n * k)
+    for i in range(n - 1):
+        for j in range(k - 1):
+            if keep and not keep(i, j): continue
+            q = [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)]; q = q[::-1] if flip else q; o.f.append(tuple(b + a * k + d for a, d in q)); o.m.append(m); o.sm.append(smooth); o.uv.append([UV[a][d] for a, d in q])
+MAKINA = [(5.0, 1.98), (10.1, 2.10)]
 def plane():
-    o = Obj(); S = 24; base, blue, red = (.80, .81, .80), (.05, .12, .34), (.55, .06, .05)
-    # z (harap negatibo), gitna y, radius x, radius y
-    R = [(-13.2, -.35, .02, .02), (-12.9, -.35, .62, .55), (-12.2, -.25, 1.15, 1.05), (-11.0, -.05, 1.62, 1.62), (-9.4, .10, 1.95, 2.0), (-7.5, .15, 2.08, 2.12), (3.0, .15, 2.08, 2.12), (5.0, .32, 2.02, 1.98), (8.0, .95, 1.62, 1.45), (11.0, 1.62, 1.02, .90), (13.4, 2.05, .42, .45), (13.9, 2.12, .02, .02)]
-    Z = []; 
-    for (a, b) in zip(R, R[1:]): n = max(1, int((b[0] - a[0]) / 1.2)); Z += [tuple(np.array(a) * (1 - i / n) + np.array(b) * i / n) for i in range(n)]
-    Z.append(R[-1]); ring = lambda z, y, rx, ry: [(rx * math.sin(i / S * math.tau), y + ry * math.cos(i / S * math.tau), z) for i in range(S)]
-    def col(i, j): a = math.cos(j / S * math.tau); return blue if -.36 < a < -.10 and Z[i][0] > -11.5 else (.52, .54, .56) if a <= -.36 else base
-    o.grid([ring(*r) for r in Z], "paint", t=2.6, close=True, col=col)
-    # bintana ng piloto at gilid
-    for k in range(-3, 4): a0, a1 = k * .26 - .11, k * .26 + .11; pt = lambda a, z, y, r: (r * math.sin(a), y + r * math.cos(a) * .1, z); o.grid([[(1.36 * math.sin(a0) * 1.06, 1.06, -11.35 - .75 * math.cos(a0)), (1.36 * math.sin(a1) * 1.06, 1.06, -11.35 - .75 * math.cos(a1))], [(1.52 * math.sin(a0) * 1.06, 1.62, -10.45 - .75 * math.cos(a0)), (1.52 * math.sin(a1) * 1.06, 1.62, -10.45 - .75 * math.cos(a1))]], "pane", smooth=False)
-    for sg in (-1, 1):
-        for i in range(7): z = -7.5 + i * 1.9; o.tube((sg * 1.98, .62, z), (sg * 2.10, .62, z), .19, "pane", seg=10)
-        # pakpak: airfoil mula ugat hanggang dulo
-        foil = [(0., 0.), (.05, .055), (.2, .085), (.45, .075), (.75, .04), (1., .005), (.75, -.02), (.4, -.035), (.12, -.03)]
-        def wing(x0, y0, z0, c0, x1, y1, z1, c1, n=6, th=1., m="paint", c=base):
-            rows = [];
-            for i in range(n + 1): k = i / n; x, y, z, ch = x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, z0 + (z1 - z0) * k, c0 + (c1 - c0) * k; rows.append([(x, y + b * ch * th, z + a * ch) for a, b in foil])
-            o.grid(rows, m, c, 2.6, close=True); o.grid([rows[-1], [tuple(np.mean(rows[-1], axis=0))] * len(foil)], m, red, 2.6, close=True)
-        wing(sg * .3, 2.2, -3.4, 4.6, sg * 17.5, 2.75, -2.2, 2.3); wing(sg * .1, 2.3, 9.6, 3.0, sg * 6.4, 2.45, 10.6, 1.7, 3)
-        for x, y in ((4.9, 1.95), (9.8, 2.12)):   # makina at elisi
-            E = [(-6.2, .10), (-6.0, .32), (-5.4, .50), (-4.0, .60), (-2.0, .55), (.2, .30), (.9, .05)]; o.grid([[(sg * x + r * math.sin(i / 14 * math.tau), y + r * math.cos(i / 14 * math.tau), z) for i in range(14)] for z, r in E], "paint", (.45, .47, .5), 2.6, close=True)
-            for b in range(4): a = b * math.pi / 2 + .4 + x; d = np.array((math.cos(a), math.sin(a), 0)); q = np.array((-d[1], d[0], 0)); r0 = np.array((sg * x, y, -6.02)); o.grid([[tuple(r0 + d * r + q * w * s_ + np.array((0, 0, .05 * s_))) for s_ in (-1, 1)] for r, w in ((.1, .07), (.8, .15), (1.6, .14), (2.0, .07))], "dark", smooth=False)
-        o.box(sg * 1.9, -2.15, -1.4, sg * 2.75, -.9, 3.2, "paint", (.52, .54, .56), 2.6, .35); [o.tube((sg * 2.1, -2.35, z), (sg * 2.6, -2.35, z), .62, "dark", seg=16) for z in (-.3, 1.4)]
-    # patayong buntot
-    fin = [(0., 0.), (.1, .05), (.4, .06), (1., .004)]; rows = [[(t * ch * sg, y, z + a * ch) for a, t in fin for sg in (1,)] + [(-t * ch, y, z + a * ch) for a, t in fin[::-1][1:-1]] for y, z, ch in ((2.0, 8.4, 5.2), (4.6, 9.9, 3.9), (7.6, 11.6, 2.4))]
-    o.grid(rows, "paint", t=2.6, close=True, col=lambda i, j: blue if i == 2 else red if i == 1 else base); o.grid([rows[-1], [tuple(np.mean(rows[-1], axis=0))] * len(rows[-1])], "paint", blue, close=True)
-    [o.tube((s_ * .25, -2.5, -9.6), (s_ * .45, -2.5, -9.6), .42, "dark", seg=14) for s_ in (-1, 1)]; o.tube((0, -2.4, -9.6), (0, -1., -9.4), .10, "steel", seg=6); out("eroplano", o.make("eroplano"))
+    """C-130: apat na makina, nakabukas na rampa sa likod. Hiwalay ang mga elisi (elisi130) para umikot. Tela: lipad_tela.py"""
+    o = Obj(); PX = 2048 / 30.; Z0 = -14.5
+    R = [(0, -.75, .02, .02), (.06, -.75, .26, .25), (.25, -.74, .55, .53), (.7, -.70, .90, .88), (1.4, -.58, 1.25, 1.22), (2.2, -.42, 1.56, 1.52), (3.0, -.18, 1.82, 1.86), (3.9, .0, 2.03, 2.18), (5.0, .05, 2.15, 2.30), (18.4, .05, 2.15, 2.30), (20.5, .36, 2.10, 2.00), (22.5, .80, 1.90, 1.58), (24.5, 1.25, 1.55, 1.18), (26.5, 1.62, 1.05, .82), (28.3, 1.90, .55, .46), (29.7, 2.05, .06, .06)]
+    M = []
+    for a, b in zip(R, R[1:]): n = max(1, int((b[0] - a[0]) / .9)); M += [tuple(np.array(a) * (1 - i / n) + np.array(b) * i / n) for i in range(n)]
+    M.append(R[-1]); H = 20
+    def ring(m, y, rx, ry, s_, k=1.):   # kalahati: mula tuktok pababa sa isang gilid; medyo parisukat
+        q = []
+        for i in range(H + 1): a = i / H * math.pi; e = lambda t: math.copysign(abs(t) ** .88, t); q.append((s_ * rx * k * e(math.sin(a)), y + ry * k * e(math.cos(a)), Z0 + m))
+        return q
+    for s_ in (-1, 1):
+        P = [ring(*r, s_) for r in M]; row = 0 if s_ < 0 else 512
+        UV = [[uvat(r[0] * PX if s_ < 0 else 2048 - r[0] * PX, row + 256 - q[1] * PX) for q in p] for r, p in zip(M, P)]
+        butas = lambda i, j: not (18.3 < M[i][0] < 23.6 and j >= H * .66); sheet(o, P, UV, "c130", flip=s_ > 0, keep=butas)
+        L = [r for r in M if 11 < r[0] < 23.7]; Q = [ring(*r, s_, .955) for r in L]; sheet(o, Q, [[uvat(1700, 1900)] * (H + 1) for _ in Q], "dark", flip=s_ < 0, keep=lambda i, j: not (L[i][0] > 18.3 and j >= H * .66), c=(1.5, 1.5, 1.55))
+        # pulang ilaw sa loob
+        [o.tube((s_ * 1.2, 1.75, Z0 + z), (s_ * 1.2, 1.75, Z0 + z + .5), .05, "c130", (3., .3, .2), 6) for z in (13.5, 16., 18.)]
+    o.grid([ring(11.2, .05, 2.05, 2.2, 1), ring(11.2, .05, 2.05, 2.2, -1)], "dark"); o.box(-1.55, -1.72, Z0 + 11.2, 1.55, -1.62, Z0 + 18.6, "dark", (1.2, 1.2, 1.2))
+    # rampa
+    a, b = (-1.95, Z0 + 18.3), (-3.05, Z0 + 22.3)
+    for dy, fl in ((0, False), (-.16, True)): sheet(o, [[(x, a[0] + dy, a[1]) for x in (-1.5, 1.5)], [(x, b[0] + dy * .5, b[1]) for x in (-1.5, 1.5)]], [[uvat(300, 900), uvat(500, 900)], [uvat(300, 1000), uvat(500, 1000)]], "c130", flip=not fl, smooth=False)
+    for x in (-1.5, 1.5): sheet(o, [[(x, a[0], a[1]), (x, a[0] - .16, a[1])], [(x, b[0], b[1]), (x, b[0] - .08, b[1])]], [[uvat(300, 900)] * 2, [uvat(320, 920)] * 2], "c130", smooth=False); sheet(o, [[(x, a[0], a[1]), (x, a[0] - .16, a[1])], [(x, b[0], b[1]), (x, b[0] - .08, b[1])]], [[uvat(300, 900)] * 2, [uvat(320, 920)] * 2], "c130", smooth=False, flip=True)
+    for x in (-1.45, 1.45): o.tube((x, a[0] + 2.2, a[1] + 1.6), (x, b[0] + .1, b[1] - .6), .035, "steel", seg=5)
+    # salamin ng piloto: dalawang hanay
+    def at(m): t = [r for r in M]; k = max(1, min(len(t) - 1, next(i for i, r in enumerate(t) if r[0] >= m))); f = (m - t[k - 1][0]) / (t[k][0] - t[k - 1][0]); return tuple(np.array(t[k - 1]) * (1 - f) + np.array(t[k]) * f)
+    def pane(m0, m1, a0, a1):
+        G = []
+        for i in range(4): r = at(m0 + (m1 - m0) * i / 3); G.append([(r[2] * 1.012 * math.copysign(abs(math.sin(x)) ** .88, math.sin(x)), r[1] + r[3] * 1.012 * math.copysign(abs(math.cos(x)) ** .88, math.cos(x)), Z0 + r[0]) for x in np.linspace(a0, a1, 5)])
+        o.grid(G, "pane")
+    for k in range(-3, 4): pane(2.35, 3.25, k * .36 - .155, k * .36 + .155)
+    for s_ in (-1, 1): pane(3.38, 4.1, *sorted((s_ * .95, s_ * 1.28))); pane(2.45, 3.2, *sorted((s_ * 1.42, s_ * 1.70))); pane(3.38, 4.1, *sorted((s_ * 1.42, s_ * 1.72)))
+    foil = [(0., 0.), (.02, .035), (.08, .068), (.2, .095), (.4, .10), (.7, .055), (1., .004), (.7, -.028), (.35, -.048), (.10, -.040), (.02, -.02), (0., 0.)]
+    def wing(ST, m_, row, span, th=1.6, tip=True):
+        """ST = [(x, y, z ng unahan, haba)]"""
+        for s_ in (-1, 1):
+            P, UV = [], []
+            for A, B in zip(ST, ST[1:] + [ST[-1]]):
+                n = 5 if A is not B else 1
+                for i in range(n): x, y, z, ch = np.array(A) * (1 - i / n) + np.array(B) * i / n; P.append([(s_ * x, y + t * ch * th * .55, Z0 + z + a * ch) for a, t in foil]); UV.append([uvat(1024 + s_ * x / span * 1020, row + 44 + a * 420) for a, t in foil])
+            sheet(o, P, UV, m_, flip=s_ < 0)
+            if tip: e = P[-1]; c = tuple(np.mean(e, axis=0) + np.array((s_ * .16, 0, 0))); sheet(o, [e, [c] * len(e)], [UV[-1], [uvat(1024 + s_ * 1015, row + 200)] * len(e)], m_, flip=s_ < 0)
+    wing([(0, 2.12, 9.3, 4.9), (10.4, 2.36, 9.5, 4.55), (20.2, 2.62, 10.5, 2.5)], "c130", 1024, 20.2); wing([(0, 2.55, 24.6, 4.4), (8.0, 2.62, 25.9, 2.3)], "c130", 1024, 20.2, 1.2)
+    o.box(-1.5, 2.0, Z0 + 9.0, 1.5, 2.62, Z0 + 14.6, "paint", (.22, .24, .25), 2.6, .3)
+    for s_ in (-1, 1):
+        for x, y in MAKINA:
+            E = [(6.95, .05, .30, .30), (7.05, 0, .46, .46), (7.5, -.04, .58, .62), (8.4, -.08, .64, .74), (9.6, -.06, .64, .74), (11.0, .0, .56, .58), (12.6, .08, .36, .34), (13.4, .12, .12, .10)]
+            P = [[(s_ * x + rx * math.sin(i / 18 * math.tau), y + yc + ry * math.cos(i / 18 * math.tau), Z0 + m) for i in range(19)] for m, yc, rx, ry in E]; sheet(o, P, [[uvat(780 + i / 18 * 610, 1540 + (e[0] - 6.95) / 6.45 * 500) for i in range(19)] for e in E], "c130")
+            o.grid([[(s_ * x + .30 * math.cos(q), y - .52 + .16 * math.sin(q), Z0 + 7.02) for q in np.linspace(0, math.tau, 13)], [(s_ * x, y - .52, Z0 + 7.03)] * 13], "dark"); o.tube((s_ * x, y - .52, Z0 + 7.0), (s_ * x, y - .50, Z0 + 8.3), .33, "c130", (.55, .58, .60), 12, .42, False); o.tube((s_ * x, y - .42, Z0 + 12.2), (s_ * x, y - .46, Z0 + 13.0), .24, "dark", seg=10)
+        # tangke ng gasolina sa ilalim ng pakpak
+        T = [(8.6, .02), (8.9, .28), (9.6, .50), (10.8, .60), (13.4, .60), (15.0, .44), (16.2, .16), (16.6, .02)]; P = [[(s_ * 7.55 + r * math.sin(i / 16 * math.tau), 1.30 + r * math.cos(i / 16 * math.tau), Z0 + m) for i in range(17)] for m, r in T]; sheet(o, P, [[uvat(780 + i / 16 * 610, 1580 + (m - 8.6) * 26) for i in range(17)] for m, r in T], "c130"); o.box(s_ * 7.55 - .10, 1.7, Z0 + 10.2, s_ * 7.55 + .10, 2.35, Z0 + 13.2, "paint", (.22, .24, .25), 2.6, .05)
+        # lagayan ng gulong
+        G = [(9.8, .02, .02), (10.3, .34, .42), (11.3, .60, .72), (13.0, .66, .80), (15.6, .66, .80), (17.0, .52, .60), (18.2, .05, .05)]; P = [[(s_ * (1.86 + max(0, math.sin(i / 14 * math.pi)) * rx), -1.45 + ry * math.cos(i / 14 * math.pi) * 1.05, Z0 + m) for i in range(15)] for m, rx, ry in G]; row = 0 if s_ < 0 else 512; sheet(o, P, [[uvat(r[0] * PX if s_ < 0 else 2048 - r[0] * PX, row + 256 - q[1] * PX) for q in p] for r, p in zip(G, P)], "c130", flip=s_ > 0)
+    # palikpik ng buntot
+    FN = [(1.2, 19.6, 8.6), (2.3, 21.6, 6.9), (2.9, 23.0, 5.9), (5.6, 24.4, 4.6), (9.0, 26.1, 3.0), (9.35, 26.6, 2.2)]; f2 = [(0., 0.), (.05, .035), (.25, .062), (.55, .05), (1., .004)]
+    for s_ in (-1, 1): P = [[(s_ * t * ch * .75, y, Z0 + z + a * ch) for a, t in f2] for y, z, ch in FN]; UV = [[uvat((q[2] - Z0 - 20.6) / 8.6 * 740 + 12 if s_ < 0 else 752 - (q[2] - Z0 - 20.6) / 8.6 * 740, 2040 - (q[1] - 2.0) / 7.4 * 500) for q in p] for p in P]; sheet(o, P, UV, "c130", flip=s_ < 0)
+    top = [(s_ * t * 2.2 * .75, 9.35, Z0 + 26.6 + a * 2.2) for s_, L in ((-1, f2), (1, f2[::-1])) for a, t in L]; o.grid([top, [(0, 9.42, Z0 + 27.6)] * len(top)], "c130", (.6, .1, .08))
+    out("eroplano", o.make("eroplano"))
+    # elisi: anim na nakakurbang talim, at takip
+    o = Obj(); S = [(-.62, .02), (-.58, .13), (-.44, .23), (-.2, .30), (.05, .31)]; o.grid([[(r * math.sin(i / 16 * math.tau), r * math.cos(i / 16 * math.tau), z) for i in range(16)] for z, r in S], "dark", (2.2, 2.2, 2.3), close=True)
+    for b in range(6):
+        a = b / 6 * math.tau; T = [(.26, .10, .9, 0.), (.6, .17, .75, .02), (1.0, .21, .55, .05), (1.5, .21, .40, .02), (1.85, .17, .32, -.08), (2.02, .09, .28, -.16)]; P, UV = [], []
+        for r, w, tw, sw in T:
+            u = np.array((math.cos(a), math.sin(a), 0)); v = np.array((-u[1], u[0], 0)); z = np.array((0, 0, 1.)); d = v * math.cos(tw) + z * math.sin(tw); q = u * r + v * sw - z * .22; P.append([tuple(q + d * w * k) for k in (-1, -.3, .4, 1)]); UV.append([uvat(1500 + k * 60, 1990 if r < 1.8 else 1580) for k in (0, 1, 2, 3)])
+        sheet(o, P, UV, "c130"); sheet(o, [[tuple(np.array(x) + (0, 0, .035)) for x in p] for p in P], UV, "c130", flip=True)
+    out("elisi130", o.make("elisi130", False))
 
 def chute():
-    """Parisukat na parachute: 9 na silid na may bukas na bunganga, kumpol ng mga tali, slider, at mga riser. Ang ugat ay nasa pagitan ng mga balikat."""
-    o = Obj(); N, W, R, H = 9, 8.8, 7.4, 6.5; half = .62; wt, rd, yl, bl = (.94, .93, .89), (.70, .07, .06), (.95, .70, .08), (.05, .14, .42)
+    """Parisukat na parachute (ram-air): 13 na umbok na silid, kumpol ng mga tali, slider, riser, at maliit na pilot chute sa likod. Ang ugat ay nasa pagitan ng mga balikat. Tela: lipad_tela.py"""
+    o = Obj(); N, W, R, H = 13, 9.8, 6.4, 6.7; half = .68; Q = 6
     def pt(u, v, top):   # u -1..1 sa lapad, v 0..1 mula bunganga hanggang buntot
-        a = u * half; c = (u + 1) / 2 * N; puff = abs(math.sin(c * math.pi)) ** .55; foil = .50 * (2.6 * math.sqrt(max(v, 1e-6)) * (1 - v) * .62 + .30 * (1 - v)) if v < 1 else 0; low = -.05 * puff * math.sin(math.pi * v)
-        th = foil * (.80 + .20 * puff) + .05 * puff * math.sin(math.pi * min(1, v * 1.1)) if top else low; k = W / 2 / (R * math.sin(half)); r = R + th; taper = 1 - .10 * abs(u) ** 3; z = -1.45 + 2.9 * (.5 + (v - .5) * taper); return (r * math.sin(a) * k, H - R + r * math.cos(a) - .45 * v ** 1.5 + .10 * (1 - v) ** 4, z)
-    U = np.linspace(-1, 1, N * 6 + 1); Vt = [0, .015, .04, .08, .14, .22, .32, .44, .57, .70, .82, .92, .97, 1.]; Vb = [.0, .10, .25, .42, .6, .78, .92, 1.]
-    def kulay(i, j, V, dim):
-        c = min(N - 1, j // 6); d = abs(c - N // 2); v = V[min(i, len(V) - 1)]
-        q = yl if v > .90 else (wt if d == 0 else rd if d in (1, 2) else wt if d == 3 else bl)
-        if d in (1, 2) and .30 < v < .44: q = wt
-        return tuple(x * dim for x in q)
-    o.grid([[pt(u, v, True) for u in U] for v in Vt], "chute", col=lambda i, j: kulay(i, j, Vt, 1.), t=1.); o.grid([[pt(u, v, False) for u in U] for v in Vb], "chute", col=lambda i, j: kulay(i, j, Vb, .72), t=1., flip=True)
+        a = u * half; c = (u + 1) / 2 * N; puff = abs(math.sin(c * math.pi)) ** .6; foil = .60 * (2.6 * math.sqrt(max(v, 1e-6)) * (1 - v) * .62 + .30 * (1 - v)) if v < 1 else 0; low = -.10 * puff * math.sin(math.pi * v) ** .8
+        th = foil * (.88 + .12 * puff) + .07 * puff * math.sin(math.pi * min(1, v * 1.08)) ** .7 if top else low; k = W / 2 / (R * math.sin(half)); r = R + th; taper = 1 - .08 * abs(u) ** 3; z = -1.80 + 3.60 * (.5 + (v - .5) * taper); return (r * math.sin(a) * k, H - R + r * math.cos(a) - .50 * v ** 1.5 + .10 * (1 - v) ** 4, z)
+    U = np.linspace(-1, 1, N * Q + 1); Vt = [0, .015, .04, .08, .14, .22, .32, .44, .57, .70, .82, .92, .97, 1.]; Vb = [.0, .10, .25, .42, .6, .78, .92, 1.]; uv = lambda u, v, t: ((u + 1) / 2, 1 - (v * .5 if t else .5 + v * .5))
+    sheet(o, [[pt(u, v, True) for u in U] for v in Vt], [[uv(u, v, True) for u in U] for v in Vt], "parasyut"); sheet(o, [[pt(u, v, False) for u in U] for v in Vb], [[uv(u, v, False) for u in U] for v in Vb], "parasyut", flip=True)
     for k in range(N + 1):   # mga tadyang, kita sa bukas na bunganga
-        u = -1 + 2 * k / N; V = [0, .05, .15, .3, .5, .75, 1.]; o.grid([[pt(u, v, False) for v in V], [pt(u, v, True) for v in V]], "chute", tuple(x * .6 for x in (bl if k in (0, N) else wt)))
+        u = -1 + 2 * k / N; V = [0, .05, .15, .3, .5, .75, 1.]; sheet(o, [[pt(u, v, t) for v in V] for t in (False, True)], [[((u + 1) / 2, .5 + .1 * t + .3 * v) for v in V] for t in (0, 1)], "parasyut", c=(.6, .6, .6))
     o.grid([[tuple(np.array(pt(u, .06, t)) + (0, 0, .02)) for u in U] for t in (False, True)], "dark")   # madilim na loob
-    for s_ in (-1, 1): o.grid([[pt(s_, v, False) for v in Vb], [tuple(np.array(pt(s_, v, False)) + (s_ * .10, -.42 * math.sin(math.pi * min(1, .15 + v)) ** .6, 0)) for v in Vb]], "chute", tuple(x * .8 for x in rd))   # pang-istabilisa sa gilid
-    # mga tali: apat bawat tadyang, nagsasama sa gitna, saka sa slider
-    for k in range(N + 1):
+    for s_ in (-1, 1): sheet(o, [[pt(s_, v, False) for v in Vb], [tuple(np.array(pt(s_, v, False)) + (s_ * .12, -.55 * math.sin(math.pi * min(1, .15 + v)) ** .6, 0)) for v in Vb]], [[(.02 + .05 * t, .2 + .25 * v) for v in Vb] for t in (0, 1)], "parasyut")   # pang-istabilisa sa gilid
+    dk = (.55, .52, .50)
+    for k in range(N + 1):   # mga tali: apat bawat tadyang, nagsasama sa gitna, saka sa slider
         u = -1 + 2 * k / N; s_ = 1 if u > 0 else -1; f = abs(u)
         for g, (va, vb) in enumerate(((.05, .30), (.55, .80))):
-            top = [np.array(pt(u, v, False)) for v in (va, vb)]; end = np.array((s_ * (.225 + .03 * f), 1.42, -.06 + .12 * g)); j = end + (sum(top) / 2 - end) * .62; [o.tube(tuple(t), tuple(j), .0042, "dark", seg=3, caps=False) for t in top]; o.tube(tuple(j), tuple(end), .0048, "dark", seg=3, caps=False)
-        if f > .3: t = np.array(pt(u, .99, False)); e = np.array((s_ * .26, 1.42, .10)); j = e + (t - e) * .55 + (s_ * -.12 * (1 - f), 0, 0); o.tube(tuple(t), tuple(j), .0040, "burlap", (.75, .62, .15), 3, caps=False); o.tube(tuple(j), tuple(e), .0046, "burlap", (.75, .62, .15), 3, caps=False)
-    o.grid([[(x, 1.46 + .03 * math.cos(x * 6) * math.cos(z * 12), z) for x in np.linspace(-.29, .29, 7)] for z in np.linspace(-.13, .13, 4)], "burlap", (.12, .13, .15), .4); o.grid([[(x, 1.45 + .03 * math.cos(x * 6) * math.cos(z * 12), z) for x in np.linspace(-.29, .29, 7)] for z in np.linspace(-.13, .13, 4)], "burlap", (.10, .11, .13), .4, flip=True)
+            top = [np.array(pt(u, v, False)) for v in (va, vb)]; end = np.array((s_ * (.225 + .03 * f), 1.42, -.06 + .12 * g)); j = end + (sum(top) / 2 - end) * .62; [o.tube(tuple(t), tuple(j), .0055, "burlap", dk, seg=3, caps=False) for t in top]; o.tube(tuple(j), tuple(end), .0062, "burlap", dk, seg=3, caps=False)
+        if f > .3: t = np.array(pt(u, .99, False)); e = np.array((s_ * .26, 1.42, .10)); j = e + (t - e) * .55 + (s_ * -.12 * (1 - f), 0, 0); o.tube(tuple(t), tuple(j), .0050, "burlap", (.50, .10, .08), 3, caps=False); o.tube(tuple(j), tuple(e), .0056, "burlap", (.50, .10, .08), 3, caps=False)
+    for fl, c in ((False, (.34, .08, .07)), (True, (.26, .07, .06))): o.grid([[(x, 1.46 - .01 * fl + .035 * math.cos(x * 6) * math.cos(z * 12) + .012 * math.sin(x * 40), z) for x in np.linspace(-.30, .30, 13)] for z in np.linspace(-.15, .15, 5)], "burlap", c, .4, flip=fl)
     for s_ in (-1, 1):   # riser at toggle
-        for z in (-.055, .055): Q = [(s_ * .165, .02, z * .3 - .03), (s_ * .20, .45, z * .7), (s_ * .225, 1.42, z)]; [o.grid([[(x - .020, y, z_), (x + .020, y, z_)] for x, y, z_ in Q], "burlap", (.10, .10, .11), .4, flip=fl) for fl in (False, True)]
-        o.box(s_ * .225 - .022, .60, .065, s_ * .225 + .022, .70, .078, "burlap", (.80, .62, .08), .4, .004)
+        for z in (-.055, .055): K = [(s_ * .165, .02, z * .3 - .03), (s_ * .20, .45, z * .7), (s_ * .225, 1.42, z)]; [o.grid([[(x - .020, y, z_), (x + .020, y, z_)] for x, y, z_ in K], "burlap", (.10, .10, .11), .4, flip=fl) for fl in (False, True)]
+        o.box(s_ * .225 - .022, .60, .065, s_ * .225 + .022, .70, .078, "burlap", (.60, .10, .06), .4, .004)
+    # pilot chute sa dulo ng tali
+    a = np.array(pt(0, .62, True)); b = a + (0.15, 1.15, 2.3); o.tube(tuple(a), tuple(b), .009, "burlap", dk, 4, caps=False); d = (b - a) / np.linalg.norm(b - a); u_ = np.cross(d, (1, 0, 0)); u_ /= np.linalg.norm(u_); w_ = np.cross(d, u_); G = [(0, .02), (.10, .30), (.30, .42), (.46, .34), (.55, .16), (.58, .01)]
+    sheet(o, [[tuple(b + d * h + (u_ * math.cos(q) + w_ * math.sin(q)) * r_ * (1 + .05 * math.cos(q * 8))) for q in np.linspace(0, math.tau, 25)] for h, r_ in G], [[(.86 + .12 * i / 24, .62 + .3 * h) for i in range(25)] for h, r_ in G], "parasyut")
     out("parasyut", o.make("parasyut", False))
 def benda():
     o = Obj(); w = (.93, .92, .88); o.tube((-.030, 0, 0), (.030, 0, 0), .026, "burlap", w, 18, t=.4); o.tube((-.0305, 0, 0), (.0305, 0, 0), .008, "dark", seg=8); o.grid([[(x, -.026 - .05 * t + .004 * math.sin(t * 5), .006 + .035 * t * t) for x in (-.029, 0, .029)] for t in np.linspace(0, 1, 6)], "burlap", w, .4); o.grid([[(x, -.0265 - .05 * t + .004 * math.sin(t * 5), .006 + .035 * t * t) for x in (-.029, 0, .029)] for t in np.linspace(0, 1, 6)], "burlap", w, .4, flip=True); out("rolyo", o.make("rolyo"))

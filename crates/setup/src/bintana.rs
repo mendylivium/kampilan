@@ -185,12 +185,12 @@ impl App {
             text("KAMPILAN", self.big, PAPEL, bx(32, 12, 400, 84), DT_LEFT | DT_SINGLELINE);
             let y = self.t.y.lock().unwrap().clone();
             let sub = match &y {
-                Yugto::Hanap => "Hinahanap ang pinakabagong bersyon...".into(),
-                Yugto::Handa(v, d, s) => format!("Bersyon {v}      Download: {}      Sa disk: {}", patch::mb(*d), patch::mb(*s)),
-                _ => self.t.m.lock().unwrap().as_ref().map_or(String::new(), |m| format!("Bersyon {}", m.version)),
+                Yugto::Hanap => "Looking for the latest version...".into(),
+                Yugto::Handa(v, d, s) => format!("Version {v}      Download: {}      On disk: {}", patch::mb(*d), patch::mb(*s)),
+                _ => self.t.m.lock().unwrap().as_ref().map_or(String::new(), |m| format!("Version {}", m.version)),
             };
             text(&sub, self.mid, GINTO, bx(34, 100, 552, 24), DT_LEFT | DT_SINGLELINE);
-            text("Ilalagay sa folder na ito", self.small, MALABO, bx(34, 138, 300, 20), DT_LEFT | DT_SINGLELINE);
+            text("Install to this folder", self.small, MALABO, bx(34, 138, 300, 20), DT_LEFT | DT_SINGLELINE);
             fill(bx(34, 162, 436, 40), KAHON);
             let can = self.list();
             for p in &can {
@@ -210,19 +210,19 @@ impl App {
                             SelectObject(dc, old);
                             DeleteObject(pen);
                         }
-                        text("Shortcut sa Desktop", self.mid, PAPEL, bx(64, 216, 260, 24), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                        text("Desktop shortcut", self.mid, PAPEL, bx(64, 216, 260, 24), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
                     }
                     _ => {
                         let strong = *p == Pindot::Gawa;
                         fill(r, match (strong, hot) { (true, false) => rgb(150, 108, 24), (true, true) => rgb(186, 138, 38), (false, false) => KAHON, _ => rgb(52, 64, 57) });
                         let s = match (p, &y) {
-                            (Pindot::Folder, _) => "Palitan",
-                            (Pindot::Tigil, Yugto::Tapos) => "Isara",
-                            (Pindot::Tigil, _) => "Kanselahin",
-                            (_, Yugto::Tapos) => "LARUIN NA",
-                            (_, Yugto::Mali(_)) => "SUBUKAN ULIT",
-                            _ if self.dir().join(patch::EXE).is_file() => "I-UPDATE O AYUSIN",
-                            _ => "I-INSTALL",
+                            (Pindot::Folder, _) => "Change",
+                            (Pindot::Tigil, Yugto::Tapos) => "Close",
+                            (Pindot::Tigil, _) => "Cancel",
+                            (_, Yugto::Tapos) => "PLAY NOW",
+                            (_, Yugto::Mali(_)) => "TRY AGAIN",
+                            _ if self.dir().join(patch::EXE).is_file() => "UPDATE OR REPAIR",
+                            _ => "INSTALL",
                         };
                         text(s, self.mid, PAPEL, r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                     }
@@ -231,15 +231,15 @@ impl App {
             let (d, all) = (self.t.p.done.load(Ordering::Relaxed), self.t.p.all.load(Ordering::Relaxed));
             let part = self.t.p.part().clamp(0.0, 1.0);
             let line = match &y {
-                Yugto::Tingin => format!("Tinitingnan ang mga file...  {:.0}%", part * 100.0),
-                Yugto::Kuha if d >= all => "Tinatapos...".into(),
+                Yugto::Tingin => format!("Checking files...  {:.0}%", part * 100.0),
+                Yugto::Kuha if d >= all => "Finishing...".into(),
                 Yugto::Kuha => {
                     let left = all.saturating_sub(d) as f32 / self.speed.max(1.0);
-                    let left = if self.speed < 1000.0 || left > 5999.0 { String::new() } else if left > 59.0 { format!("      {:.0} minuto pa", (left / 60.0).ceil()) } else { format!("      {:.0} segundo pa", left.ceil()) };
+                    let left = if self.speed < 1000.0 || left > 5999.0 { String::new() } else if left > 59.0 { format!("      {:.0} min left", (left / 60.0).ceil()) } else { format!("      {:.0} s left", left.ceil()) };
                     format!("{:.0}%      {} / {}      {}/s{left}", part * 100.0, patch::mb(d), patch::mb(all), patch::mb(self.speed as u64))
                 }
-                Yugto::Kabit => "Inilalagay sa puwesto...".into(),
-                Yugto::Tapos => "Tapos na! Ang susunod na update ay nasa loob na ng laro.".into(),
+                Yugto::Kabit => "Putting files in place...".into(),
+                Yugto::Tapos => "Done! Future updates happen inside the game.".into(),
                 Yugto::Mali(e) => e.clone(),
                 _ => String::new(),
             };
@@ -327,7 +327,7 @@ unsafe extern "system" fn proc(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             }
             WM_CLOSE => {
                 let busy = A.with(|a| a.borrow().as_ref().is_some_and(|a| matches!(*a.t.y.lock().unwrap(), Yugto::Tingin | Yugto::Kuha | Yugto::Kabit)));
-                if busy && say(win, "Hindi pa tapos ang pag-install. Isara na?\n\nItutuloy lang ang natitira kapag binuksan ulit.", MB_YESNO | MB_ICONQUESTION) != IDYES {
+                if busy && say(win, "The install is not finished. Close anyway?\n\nIt continues where it stopped the next time you open this.", MB_YESNO | MB_ICONQUESTION) != IDYES {
                     return 0;
                 }
                 DestroyWindow(win);
@@ -368,7 +368,7 @@ fn press(win: HWND, p: Pindot) {
         }
         (Pindot::Gawa, _) => {
             if !dir.is_absolute() {
-                say(win, "Pumili ng buong landas ng folder, gaya ng D:\\Games\\Kampilan.", MB_ICONWARNING);
+                say(win, "Choose a full folder path, like D:\\Games\\Kampilan.", MB_ICONWARNING);
                 return;
             }
             // may listahan na ba? (Mali: baka walang internet kanina)
@@ -381,7 +381,7 @@ fn press(win: HWND, p: Pindot) {
                 }
                 let need = t.m.lock().unwrap().as_ref().map_or(0, |m| m.files.iter().map(|f| f.size).sum::<u64>());
                 if let Some(free) = free(&dir).filter(|f| !dir.join(patch::EXE).is_file() && *f < need + (200 << 20)) {
-                    t.set(Yugto::Mali(format!("Kulang ang espasyo: {} ang kailangan, {} na lang ang libre.", patch::mb(need + (200 << 20)), patch::mb(free))));
+                    t.set(Yugto::Mali(format!("Not enough space: {} needed, {} free.", patch::mb(need + (200 << 20)), patch::mb(free))));
                     return;
                 }
                 match t.install(&dir).and_then(|_| finish(&dir, &t, short)) {
@@ -402,7 +402,7 @@ fn free(dir: &Path) -> Option<u64> {
 }
 fn browse(win: HWND) -> Option<PathBuf> {
     unsafe {
-        let title = w("Saan ilalagay ang Kampilan?");
+        let title = w("Where should Kampilan be installed?");
         let mut b: BROWSEINFOW = std::mem::zeroed();
         b.hwndOwner = win;
         b.lpszTitle = title.as_ptr();
@@ -465,10 +465,10 @@ fn finish(dir: &Path, t: &Trabaho, desktop: bool) -> Result<(), String> {
 /// Hindi mabubura ng program ang sarili: lumipat muna sa Temp.
 fn ask_remove() {
     let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).filter(|d| d.join(patch::LIST).is_file()) else {
-        say(null_mut(), "Hindi mahanap ang listahan ng files ng laro.", MB_ICONWARNING);
+        say(null_mut(), "Could not find the list of game files.", MB_ICONWARNING);
         return;
     };
-    if say(null_mut(), &format!("Alisin ang Kampilan?\n\n{}", dir.display()), MB_YESNO | MB_ICONQUESTION) != IDYES {
+    if say(null_mut(), &format!("Remove Kampilan?\n\n{}", dir.display()), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return;
     }
     let tmp = std::env::temp_dir().join("kampilan-uninstall.exe");
@@ -485,7 +485,7 @@ fn remove(dir: &Path) {
     // bukas pa ba ang laro? Hindi mabubura ang tumatakbong .exe
     let exe = dir.join(patch::EXE);
     if exe.exists() && std::fs::remove_file(&exe).is_err() {
-        if !quiet { say(null_mut(), "Isara muna ang laro, saka subukan ulit.", MB_ICONWARNING); }
+        if !quiet { say(null_mut(), "Close the game first, then try again.", MB_ICONWARNING); }
         return;
     }
     for f in &m.files {
@@ -506,5 +506,5 @@ fn remove(dir: &Path) {
         std::fs::remove_file(l).ok();
     }
     unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, w(KEY).as_ptr()) };
-    if !quiet { say(null_mut(), "Naalis na ang Kampilan. Salamat sa paglalaro!", MB_ICONINFORMATION); }
+    if !quiet { say(null_mut(), "Kampilan was removed. Thanks for playing!", MB_ICONINFORMATION); }
 }

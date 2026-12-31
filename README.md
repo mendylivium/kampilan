@@ -1,8 +1,8 @@
 <h1 align="center">KAMPILAN</h1>
 
 <p align="center">
-  A battle royale built with Rust and Bevy, set on a Philippine island.<br>
-  <b>Windows and Linux · 40 players a match · bots · jeepneys, motorcycles, a tank and a backhoe · revive your squad · voice chat · private rooms on your own server</b>
+  A shooter built with Rust and Bevy, set on a Philippine island.<br>
+  <b>Windows and Linux · battle royale, team deathmatch, free for all, capture points and bomb site · bots · jeepneys, motorcycles, a tank and a backhoe · revive your squad · voice chat · private rooms on your own server</b>
 </p>
 
 <p align="center"><img src="docs/screenshots/banner.jpg" alt="Players fighting on the main street of San Pedro" width="100%"></p>
@@ -13,6 +13,8 @@
 
 | | |
 |---|---|
+| ![The C-130 over the island](docs/screenshots/c130.jpg) | ![Parachuting with the KAMPILAN canopy](docs/screenshots/parachute.jpg) |
+| ![Capture Points: a fight at point B](docs/screenshots/capture.jpg) | ![Bomb Site: the bomb is planted](docs/screenshots/bombsite.jpg) |
 | ![The view through the goggles of an FPV drone, closing in on a tank](docs/screenshots/fpv.jpg) | ![A drone pilot with goggles and a controller](docs/screenshots/piloto.jpg) |
 | ![The scope of the tank](docs/screenshots/scope.jpg) | ![A downed player holding the wound](docs/screenshots/nakadown.jpg) |
 | ![The gunner on top of the tank](docs/screenshots/gunner.jpg) | ![The FPV drone with its warhead](docs/screenshots/drone.jpg) |
@@ -39,7 +41,7 @@
 | ![An abandoned sari-sari store](docs/screenshots/sarisari.jpg) | ![A road still under construction, with its project sign](docs/screenshots/gawaan.jpg) |
 | ![Lying prone](docs/screenshots/dapa.jpg) | ![Rice fields](docs/screenshots/bukid.jpg) |
 | ![Skydiving over the town](docs/screenshots/skydive.jpg) | ![The line and ring that show where a grenade lands](docs/screenshots/granada.jpg) |
-| ![Parachuting onto the island](docs/screenshots/parachute.jpg) | ![The beach](docs/screenshots/dagat.jpg) |
+| ![Choosing a mode and a map](docs/screenshots/modes.jpg) | ![The beach](docs/screenshots/dagat.jpg) |
 | ![Red marks on the map and compass show gunfire](docs/screenshots/marka.jpg) | ![The island map with the safe zone](docs/screenshots/mapa.jpg) |
 | ![Rooms on a server](docs/screenshots/rooms.jpg) | ![Effects you can switch on or off](docs/screenshots/epekto.jpg) |
 
@@ -48,7 +50,8 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 ## Features
 
 - **Battle royale**: jump from the plane, find weapons, stay inside the shrinking zone, be the last one standing
-- **Solo or squads** of up to 4
+- **Four more modes on small maps**: Team Deathmatch, Free for All, Capture Points and Bomb Site, for up to 16 players, with bots filling the empty places
+- **Solo or squads** of up to 4 in battle royale
 - **A 2 × 2 km island** with ten named places: towns, a pier, a school, a military camp, a resort, a mine, rice fields and a radio tower on a mountain
 - **Down and revive**: in a squad, running out of health knocks you down instead of killing you. A teammate can bring you back
 - **Stores and fast food**: Madali, Betamart, Puregreen, MangRonalds and Beelijins, 16 branches in seven places. All can be entered, with stocked shelves, kitchens, storerooms and loot. The names and signs are made up for the game
@@ -60,7 +63,7 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Weather** that changes from match to match: golden hour, foggy, overcast or rain with thunder
 - **See where the shooting is**: gunfire near you shows as red marks on the map and the compass, before you get hit
 - **Big explosions**: a fireball that turns into thick smoke, flying dirt and embers, and a shockwave that bends the view, flattens the grass and reaches you a moment later when you are far away
-- **Buildings come down piece by piece**: a blast opens a hole where it lands, in a wall, a floor or the roof. Parts that lose their support fall, and when most of a floor's walls are gone, everything above it collapses into rubble you can climb and take cover in. Falling concrete kills
+- **Buildings come down piece by piece** in battle royale: a blast opens a hole where it lands, in a wall, a floor or the roof. Parts that lose their support fall, and when most of a floor's walls are gone, everything above it collapses into rubble you can climb and take cover in. Falling concrete kills
 - **Vehicles roll over** in hard turns at speed, after a glancing crash or from a nearby blast, and can be pushed back on their wheels
 - **Ten characters to choose from**, five men and five women, each with a picture in the menu
 - **Things break**: trees snap when a jeepney hits them, huts collapse, and molotovs and blasts set huts on fire
@@ -71,6 +74,7 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Most buildings can be entered**, and loot is placed inside and around them
 - **Twenty weapons**, plus vests, helmets, bandages and first aid kits
 - **Bullets that fly**: every shot has a speed, drops with gravity and slows down in the air. Aim above far targets and ahead of moving ones
+- **Muzzle flashes** that differ from gun to gun and from shot to shot
 - **Recoil** that climbs and drifts differently on every gun, and that you can pull back down with the mouse
 - **RPG and mortar**, with a map to aim the mortar on
 - **Supply crates** on the ground and dropped by plane, with the best guns inside
@@ -83,7 +87,38 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Small installer and in-game updates** that download only what changed
 - **Golden hour light and eleven effects you can switch on or off**, with four presets, a render scale and an FPS cap, from old PCs to powerful GPUs
 
-A match lasts about 7 to 8 minutes with 40 players.
+A battle royale match lasts about 7 to 8 minutes with 40 players.
+
+### Modes
+
+| Mode | Goal | Respawn |
+|---|---|---|
+| Battle Royale | be the last player or squad standing | no, but squad mates can revive you |
+| Team Deathmatch | first team to 40 kills, or the most after 8 minutes | after 4 seconds |
+| Free for All | first player to 20 kills, or the most after 8 minutes | after 4 seconds |
+| Capture Points | first team to 300. Every point you hold scores 1 per second | after 4 seconds |
+| Bomb Site | first team to 5 rounds | next round |
+
+**Capture Points**: stand inside the ring of A, B or C with no enemy in it. One player needs about 6 seconds, more players are faster. A held point stays yours until the other team takes it.
+
+**Bomb Site**: one attacker carries the bomb. At A or B, hold F for 4 seconds to plant it. It explodes after 40 seconds unless a defender holds F next to it for 6 seconds. Defenders also win when the 1:45 runs out before it is planted. If the carrier dies, another attacker picks the bomb up by walking over it. The teams swap sides after round 4.
+
+These four modes use small maps: **Talipapa** (a market around a covered court), **Daungan** (a container yard), **Kuta** (a military post) and **Baryo** (huts and houses). They are islets in the corners of the big map, about 120 × 90 m each, and both halves are mirrored so the sides are even. Leaving the blue ring hurts you.
+
+You start with a loadout, picked in the menu, in the pause menu or with the keys 1 to 8 while you are dead:
+
+| Loadout | Weapons | Vest | Helmet |
+|---|---|---:|---:|
+| Assault | AR-4, P-12 | 2 | 1 |
+| Rifleman | RK-7, P-12 | 2 | 1 |
+| Vanguard | AU-5, P-12 | 2 | 1 |
+| Runner | SM-9, S-38 | 1 | 1 |
+| Breacher | VK-12, P-12 | 3 | 2 |
+| Marksman | DM-14, P-12 | 1 | 1 |
+| Sniper | LR-7, S-38 | 1 | 1 |
+| Support | MG-5, P-12 | 2 | 2 |
+
+Everyone also gets two grenades, a smoke and two bandages. Health comes back after 5 seconds without a hit, and you cannot be hurt for the first 2 seconds after a respawn unless you shoot. There is no loot and there are no vehicles, and nothing breaks: buildings and trees stay whole.
 
 ### Characters
 
@@ -110,7 +145,7 @@ A match lasts about 7 to 8 minutes with 40 players.
 | MORTAR | Mortar, 45 to 385 m | 81 mm | 145, blast radius 8.2 m | – | 1 | high arc |
 | BOLO | Melee, always carried | – | 55 | 100 | – | – |
 | BALISONG | Fast melee, double damage from behind | – | 34 | 190 | – | – |
-| GRANADA | Frag grenade | – | 130 | – | – | – |
+| GRENADE | Frag grenade | – | 130 | – | – | – |
 | MOLOTOV | Fire that burns for 9 seconds | – | 16 per second | – | – | – |
 | SMOKE | Smoke grenade | – | – | – | – | – |
 | C4 | Sticky bomb set off by remote | – | 175, blast radius 8.4 m | – | – | – |
@@ -176,7 +211,7 @@ Sometimes the plane drops a tank instead, at most one per match.
 | Rider 150 | 2 | about 108 km/h | yes | the fastest, but a hard crash throws the riders off; eight colors |
 | Touch 150 | 2 | about 99 km/h | yes | scooter that gets up to speed quickly; five colors |
 | TROPA EV | 4 | about 48 km/h | yes | four-wheel e-bike, almost silent |
-| Tanke Kalabaw | driver, gunner and 2 on the back | about 45 km/h | – | cannon with a 4-second reload; .50 caliber machine gun on top |
+| Kalabaw Tank | driver, gunner and 2 on the back | about 45 km/h | – | cannon with a 4-second reload; .50 caliber machine gun on top |
 | Backhoe | 1 | about 23 km/h | Mouse 2 | swings its bucket |
 | Bulldozer | 1 + 2 on the sides | about 29 km/h | Mouse 2 | blade that pushes and crushes vehicles |
 
@@ -192,7 +227,7 @@ Motorcycles lean into turns, and the faster you go, the wider they turn.
 
 **The tank** has one driver, who also fires the cannon. WASD drives, the mouse turns the turret, and Mouse 1 fires. The turret is heavy: it takes about 7 seconds to turn halfway around, so face the tank toward trouble. Hold Mouse 2 for the scope, which zooms in and shows the distance. The circle on the screen shows where the shell will land; it is red while reloading. Firing rocks the whole tank. The driver is safe from bullets, but the squad mates riding on the back are not. Bullets do nothing to the tank. It takes about three direct RPG hits to destroy it; mortars, molotovs and grenades also hurt it.
 
-**The gunner** stands in the hatch on top of the tank and fires the KAL .50 in any direction. It turns with the turret, never runs out of ammo, and needs 5 seconds for a new belt after 100 rounds. Mouse 1 fires, Mouse 2 aims and R changes the belt. Only the lower body is covered by the tank, so the gunner can be shot. The other two seats are for passengers, who use their own guns. Press E to change seats.
+**The gunner** stands in the hatch on top of the tank and fires the CAL .50 in any direction. It turns with the turret, never runs out of ammo, and needs 5 seconds for a new belt after 100 rounds. Mouse 1 fires, Mouse 2 aims and R changes the belt. Only the lower body is covered by the tank, so the gunner can be shot. The other two seats are for passengers, who use their own guns. Press E to change seats.
 
 **Huts** and sari-sari stores burn for about 17 seconds before they fall down, and anyone inside gets hurt. Loot inside drops to the ground. A rocket, mortar or tank shell flattens one right away. Everyone in the match sees the same damage, and everything is whole again in the next match.
 
@@ -204,7 +239,7 @@ Motorcycles lean into turns, and the faster you go, the wider they turn.
 
 1. From this repo's **Releases**, download `Kampilan-Setup.exe` (Windows) or `Kampilan-Setup-Linux`.
 2. Run it. It downloads the game, about 200 MB, and picks up where it stopped if the connection drops. On Linux: `chmod +x Kampilan-Setup-Linux && ./Kampilan-Setup-Linux`.
-3. Open Kampilan and choose **Practice kasama ang bots** (practice with bots).
+3. Open Kampilan and choose **Practice with bots**.
 
 The installer is not signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**. It installs for your user only and never asks for admin rights. To remove the game, use **Settings > Apps** in Windows.
 
@@ -217,9 +252,9 @@ The installer is not signed, so Windows may show "Windows protected your PC". Ch
 
 ![The update card in the menu](docs/screenshots/update.jpg)
 
-When a newer version is out, a card appears in the main menu. Press **I-update**: the game downloads only the files that changed, shows the progress, then restarts. Your settings stay. This works with the installer and with the extracted archive, from version 0.3.5 on.
+When a newer version is out, a card appears in the main menu. Press **Update**: the game downloads only the files that changed, shows the progress, then restarts. Your settings stay. This works with the installer and with the extracted archive, from version 0.3.5 on.
 
-The in-game text is in Taglish (Tagalog and English).
+The game is in English. Place names and shop signs stay Filipino.
 
 | Key | Action | Key | Action |
 |---|---|---|---|
@@ -231,9 +266,9 @@ The in-game text is in Taglish (Tagalog and English).
 | N | mute or unmute everyone's voice | E | change seats in a vehicle |
 | Mouse 1 / 2 | fire / aim | H | heal with what you have |
 | R | reload | Q / wheel | last weapon / next weapon |
-| F | pick up, open a crate, get in or out of a vehicle; hold to revive a teammate | X | drop the weapon |
+| F | pick up, open a crate, get in or out of a vehicle; hold to revive a teammate, plant or defuse | X | drop the weapon |
 | M | map | T | chat |
-| Tab | player list | Esc | menu |
+| Tab | scoreboard | Esc | menu |
 | B | first person or third person; vehicles switch to third person by themselves | P | start the match now (the room's host) |
 | K | put on the FPV drone's goggles, or take them off | Mouse 2 with C4 or the remote | set off your C4 |
 
@@ -258,7 +293,7 @@ The game picks a preset for your GPU on first launch. You can change it in Setti
 | High | gaming GPUs | full textures, more grass, sharpening |
 | Ultra | powerful GPUs | farthest grass, shadows and detail |
 
-Under **Settings > Mga epekto** (effects) you can switch each of these on or off, whatever the preset:
+Under **Settings > Effects** you can switch each of these on or off, whatever the preset:
 
 | Effect | What it does | On from |
 |---|---|---|
@@ -271,8 +306,8 @@ Under **Settings > Mga epekto** (effects) you can switch each of these on or off
 | Motion blur | blur when you turn or things move fast | High |
 | Color grade | warm light, cool shadows, slight film grain | Medium |
 | Bloom | glow around bright light | Medium |
-| Shockwave | explosions bend the view and flatten nearby grass | Mediu
-| Moving hair | hair swings with running, jumps and wind, with a strand-like shine | Low |m |
+| Shockwave | explosions bend the view and flatten nearby grass | Medium |
+| Moving hair | hair swings with running, jumps and wind, with a strand-like shine | Low |
 
 The ones marked * are the heaviest. Turn those off first if the game is slow.
 
@@ -326,7 +361,7 @@ This is the simplest way to play with friends anywhere. One server holds many ro
    ```
 
 3. Open UDP port 27100 in the firewall of your VPS provider.
-4. In the game, choose **Maglaro online (mga room)** and enter the server's IP address. Join a room from the list, or make one: name, players, squad size, bots, weather and whether it is private.
+4. In the game, choose **Play online (rooms)** and enter the server's IP address. Join a room from the list, or make one: name, mode, map, players, squad size, bots, weather and whether it is private.
 
 A private room is not in the list. It has a five-letter code that your friends type in. The one who made the room is the host and can press P to start right away.
 
@@ -349,15 +384,17 @@ The rooms run in parallel, so more cores hold more rooms. To measure your own ma
 cargo run --release -p game_server -- --name "My Server" --port 27100
 ```
 
-Open UDP port 27100 in your firewall. In the game, choose **Direct connect (LAN)** and enter the server's IP address.
+Open UDP port 27100 in your firewall. In the game, choose **Play online (rooms)** and enter the server's IP address.
 
 | Option | Meaning | Default |
 |---|---|---|
-| `--squad N` | players per squad, 1 to 4 | 1 |
+| `--mode M` | `royale`, `tdm`, `ffa`, `capture` or `bomb` | `royale` |
+| `--map M` | `talipapa`, `daungan`, `kuta` or `baryo`, for every mode except `royale` | changes every match |
+| `--squad N` | players per squad in battle royale, 1 to 4 | 1 |
 | `--bots N` | fill the match with bots up to N players, 0 for none | 40 |
 | `--skill 0..1` | how good the bots are | 0.5 |
-| `--lobby N` | seconds to wait before the plane takes off | 30 |
-| `--weather W` | `araw` (golden hour), `hamog` (fog), `kulimlim` (overcast) or `ulan` (rain) | changes every match |
+| `--lobby N` | seconds to wait before a match | 30 |
+| `--weather W` | `sunny`, `foggy`, `cloudy` or `rainy` | changes every match |
 | `--rooms N` | run up to N rooms, made by the players, instead of one match | 0 |
 | `--max-players N` | most players on the whole server, with `--rooms`, up to 1024 | 500 |
 
@@ -408,7 +445,7 @@ Do not commit `deploy/.env` or this key.
 
 Built with [Bevy](https://bevy.org) 0.20 for the client, renet for networking, and Axum and PostgreSQL for the master server.
 
-Weapon balance is in `crates/shared/src/weapons.rs`. Zone times and sizes are in `STAGES` in `crates/game_server/src/lib.rs`. If you change anything in `shared`, increase `PROTOCOL_ID` and rebuild both the client and the server.
+Weapon balance is in `crates/shared/src/weapons.rs`. Zone times and sizes are in `STAGES` in `crates/game_server/src/lib.rs`. The other modes are in `crates/shared/src/laro.rs` and `crates/game_server/src/laro.rs`, and their maps are made by `tools/isla/arena.py`. If you change anything in `shared`, increase `PROTOCOL_ID` and rebuild both the client and the server.
 
 To test the netcode on a simulated bad connection:
 

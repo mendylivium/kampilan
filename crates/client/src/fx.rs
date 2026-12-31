@@ -24,6 +24,10 @@ pub struct FxMeshes {
     spark: Handle<StandardMaterial>,
     chip: Handle<StandardMaterial>,
     brass: Handle<StandardMaterial>,
+    /// Apoy ng baril: mga buga na nakaharap, at mga dila na nagsisimula sa dulo ng baril (+X).
+    buga: [Handle<Mesh>; 8],
+    dila: [Handle<Mesh>; 8],
+    putok: Handle<StandardMaterial>,
 }
 #[derive(Resource, Default)]
 pub struct Holes(VecDeque<Entity>);
@@ -74,9 +78,22 @@ pub struct Cloud {
     spin: f32,
 }
 
-pub fn setup(mut commands: Commands, mut m: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+pub fn setup(mut commands: Commands, mut m: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, server: Res<AssetServer>) {
+    // isang piraso ng atlas (tools/blender/putok.py)
+    let cell = |k: usize, x0: f32, x1: f32| {
+        let (i, j) = ((k % 4) as f32 / 4.0, (k / 4) as f32 / 4.0);
+        let e = 0.25 / 128.0;
+        Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[x0, -0.5, 0.0], [x1, -0.5, 0.0], [x1, 0.5, 0.0], [x0, 0.5, 0.0]])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; 4])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[i + e, j + 0.25 - e], [i + 0.25 - e, j + 0.25 - e], [i + 0.25 - e, j + e], [i + e, j + e]])
+            .with_inserted_indices(bevy::mesh::Indices::U32(vec![0, 1, 2, 0, 2, 3]))
+    };
     let glow = |r: f32, g: f32, b: f32| StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(r, g, b)), unlit: true, fog_enabled: false, ..default() };
     commands.insert_resource(FxMeshes {
+        buga: std::array::from_fn(|k| m.add(cell(k, -0.5, 0.5))),
+        dila: std::array::from_fn(|k| m.add(cell(k + 8, 0.0, 1.0))),
+        putok: mats.add(StandardMaterial { base_color_texture: Some(server.load("textures/putok.png")), alpha_mode: AlphaMode::Add, cull_mode: None, ..glow(9.0, 7.6, 6.0) }),
         quad: m.add(Rectangle::new(1.0, 1.0)),
         bit: m.add(Cuboid::new(1.0, 1.0, 1.0)),
         beam: m.add(Cuboid::new(0.012, 0.012, 1.0)),
@@ -116,29 +133,77 @@ impl Fx<'_, '_> {
     fn facing(n: Vec3) -> Quat {
         Quat::from_rotation_arc(Vec3::Z, n)
     }
-    pub fn flash_view(&mut self, w: WeaponId, at: Vec3, seed: u32) {
-        let size = match w {
-            WeaponId::Sm9 => 0.09,
-            WeaponId::P12 | WeaponId::S38 => 0.12,
-            WeaponId::Lr7 | WeaponId::K30 | WeaponId::Vk12 => 0.26,
-            WeaponId::Rpg => 0.36,
-            WeaponId::Kanyon => 0.9,
-            _ => 0.17,
+    /// Apoy sa dulo ng baril: iba-iba bawat putok at bawat uri ng baril. `under` = viewmodel na sinusundan nito, kung sariling mata.
+    fn apoy(&mut self, w: WeaponId, at: Vec3, dir: Vec3, under: Option<Entity>) {
+        let mut r = rand::rng();
+        // laki ng buga; haba at lapad ng dila; ilang butas sa gilid (muzzle brake); ilang kislap
+        let (core, long, wide, vents, sparks) = match w {
+            WeaponId::Sm9 => (0.15, 0.13, 0.09, 0, 0),
+            WeaponId::P12 => (0.17, 0.15, 0.10, 0, 0),
+            WeaponId::S38 => (0.24, 0.20, 0.15, 0, 2),
+            WeaponId::Rk7 => (0.27, 0.36, 0.20, 1, 3),
+            WeaponId::Mg5 | WeaponId::Kal50 => (0.32, 0.42, 0.24, 2, 3),
+            WeaponId::Lr7 | WeaponId::K30 | WeaponId::Dm14 => (0.30, 0.46, 0.22, 2, 3),
+            WeaponId::Vk12 => (0.38, 0.52, 0.34, 0, 7),
+            WeaponId::Rpg => (0.55, 0.55, 0.42, 0, 5),
+            WeaponId::Mortar => (0.60, 0.80, 0.46, 0, 6),
+            WeaponId::Kanyon => (1.5, 2.2, 1.2, 2, 8),
+            _ => (0.22, 0.26, 0.15, 0, 1),
         };
-        let Some((e, _)) = self.vms.iter().find(|v| *v.1 == Visibility::Inherited) else { return };
-        let roll = seed as f32 * 2.4;
-        let id = self
-            .commands
-            .spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.flash.clone()), NotShadowCaster, NoFrustumCulling, Life { t: 0.0, max: 0.035 }, Transform { translation: at - Vec3::Z * 0.02, rotation: Quat::from_rotation_z(roll), scale: Vec3::splat(size) }))
-            .id();
-        self.commands.entity(e).add_child(id);
-    }
-    pub fn flash_world(&mut self, at: Vec3, dir: Vec3) {
-        for r in [0.0, 1.57] {
-            let rot = Quat::from_rotation_arc(Vec3::X, dir) * Quat::from_rotation_x(r);
-            self.commands.spawn((Mesh3d(self.m.quad.clone()), MeshMaterial3d(self.lib.flash.clone()), NotShadowCaster, Life { t: 0.0, max: 0.05 }, Transform { translation: at + dir * 0.1, rotation: rot, scale: Vec3::splat(0.42) }));
+        // sariling mata: malapit sa camera, kaya mas maliit
+        let k = if under.is_some() { 0.62 } else { 1.25 } * r.random_range(0.72..1.28);
+        // paminsan-minsan ay halos walang apoy, gaya ng tunay na flash hider
+        let k = if vents == 0 && r.random_bool(0.14) { k * 0.45 } else { k };
+        let turn = Quat::from_rotation_arc(Vec3::X, dir);
+        let life = r.random_range(0.030..0.050);
+        let mut parts: Vec<(Handle<Mesh>, Transform)> = vec![];
+        // mga dila sa harap: dalawang magkakrus na tela
+        let roll = r.random_range(0.0..std::f32::consts::PI);
+        let (l, h) = (long * k * r.random_range(0.75..1.25), wide * k * 2.0 * r.random_range(0.85..1.2));
+        for q in 0..2 {
+            let m = self.m.dila[r.random_range(0..8)].clone();
+            let flip = if r.random_bool(0.5) { -1.0 } else { 1.0 };
+            parts.push((m, Transform { translation: at - dir * 0.012, rotation: turn * Quat::from_rotation_x(roll + q as f32 * std::f32::consts::FRAC_PI_2), scale: Vec3::new(l, h * flip, 1.0) }));
         }
-        self.commands.spawn((PointLight { color: Color::srgb(1.0, 0.8, 0.5), intensity: 26_000.0, range: 7.0, ..default() }, Life { t: 0.0, max: 0.05 }, Transform::from_translation(at + dir * 0.2)));
+        // buga na nakaharap sa bumaril at sa kalaban
+        for q in 0..2 {
+            let m = self.m.buga[r.random_range(0..8)].clone();
+            let s = core * k * if q == 0 { 1.35 } else { 0.85 } * r.random_range(0.85..1.15);
+            let spin = Quat::from_rotation_arc(Vec3::Z, dir) * Quat::from_rotation_z(r.random_range(0.0..std::f32::consts::TAU));
+            parts.push((m, Transform { translation: at + dir * (0.01 + q as f32 * long * k * 0.22), rotation: spin, scale: Vec3::new(s * if r.random_bool(0.5) { -1.0 } else { 1.0 }, s, 1.0) }));
+        }
+        // tagiliran ng muzzle brake
+        for q in 0..vents {
+            let side = std::f32::consts::PI * q as f32 + if vents == 1 { 0.9 } else { 0.0 } + r.random_range(-0.22..0.22);
+            let out = turn * Quat::from_rotation_x(side) * Quat::from_rotation_y(-(1.05 + r.random_range(-0.18..0.18)));
+            let s = long * k * r.random_range(0.55..0.95);
+            for z in [0.0, std::f32::consts::FRAC_PI_2] {
+                parts.push((self.m.dila[r.random_range(0..8)].clone(), Transform { translation: at - dir * 0.03, rotation: out * Quat::from_rotation_x(z), scale: Vec3::new(s, s * 0.7, 1.0) }));
+            }
+        }
+        for (m, t) in parts {
+            let mut e = self.commands.spawn((Mesh3d(m), MeshMaterial3d(self.m.putok.clone()), NotShadowCaster, NoFrustumCulling, Life { t: 0.0, max: life * r.random_range(0.7..1.15) }, t));
+            if let Some(p) = under { e.insert(ChildOf(p)); }
+        }
+        if under.is_none() {
+            let glow = 26_000.0 * r.random_range(0.6..1.4) * (core * 4.0).min(3.0);
+            self.commands.spawn((PointLight { color: Color::srgb(1.0, r.random_range(0.70..0.82), 0.46), intensity: glow, range: 8.0, ..default() }, Life { t: 0.0, max: life }, Transform::from_translation(at + dir * 0.2)));
+            // mga kislap at manipis na usok
+            if sparks > 0 {
+                let n = r.random_range(0..=sparks);
+                self.bits(at + dir * 0.05, dir, n, true, r.random_range(5.0..10.0));
+            }
+            if self.set.quality != crate::settings::Quality::Low {
+                self.soot(at + dir * 0.12, dir * r.random_range(1.0..2.2) + Vec3::Y * 0.25, 0.10 + core * 0.3, 1.1, r.random_range(0.35..0.6), Color::srgba(0.62, 0.61, 0.59, r.random_range(0.05..0.13)));
+            }
+        }
+    }
+    pub fn flash_view(&mut self, w: WeaponId, at: Vec3) {
+        let Some((e, _)) = self.vms.iter().find(|v| *v.1 == Visibility::Inherited) else { return };
+        self.apoy(w, at - Vec3::Z * 0.01, Vec3::NEG_Z, Some(e));
+    }
+    pub fn flash_world(&mut self, w: WeaponId, at: Vec3, dir: Vec3) {
+        self.apoy(w, at, dir, None);
     }
     /// Guhit ng isang bala; ang lipad.rs ang nagpapagalaw.
     pub fn beam(&mut self, t: Transform) -> Entity {

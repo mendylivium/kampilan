@@ -19,10 +19,10 @@ impl Sky {
     pub const ALL: [Sky; 4] = [Sky::Araw, Sky::Hamog, Sky::Kulimlim, Sky::Ulan];
     pub fn name(self) -> &'static str {
         match self {
-            Sky::Araw => "Maaraw",
-            Sky::Hamog => "Mahamog",
-            Sky::Kulimlim => "Makulimlim",
-            Sky::Ulan => "Umuulan",
+            Sky::Araw => "Sunny",
+            Sky::Hamog => "Foggy",
+            Sky::Kulimlim => "Cloudy",
+            Sky::Ulan => "Rainy",
         }
     }
 }
@@ -44,6 +44,9 @@ pub struct Rules {
     /// Husay ng bots, 0-100.
     pub skill: u8,
     pub sky: Option<Sky>,
+    pub laro: Laro,
+    /// Alin sa maliliit na mapa; ANY_MAP = pabago-bago.
+    pub arena: u8,
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub enum RoomReq {
@@ -67,6 +70,7 @@ pub struct RoomInfo {
     pub max: u8,
     pub bots: u8,
     pub squad: u8,
+    pub laro: Laro,
     pub phase: Phase,
     /// Buhay pa sa kasalukuyang laban.
     pub alive: u8,
@@ -96,6 +100,10 @@ pub enum ClientMsg {
     /// Iwan sa lupa ang nasa slot.
     Drop(u8),
     Chat(String),
+    /// Klase sa susunod na buhay (KLASE).
+    Klase(u8),
+    /// Lumipat sa kabilang panig.
+    Panig,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -231,6 +239,7 @@ pub struct PlayerInfo {
     pub bot: bool,
     pub alive: bool,
     pub kills: u16,
+    pub deaths: u16,
     pub ping: u16,
 }
 
@@ -271,6 +280,8 @@ pub enum Cause {
     Car(Ride),
     /// Nabagsakan ng gumuhong gusali.
     Guho,
+    /// Ang bomba ng Bomb Site.
+    Bomba,
 }
 
 /// Nakalagay na C4 o trip bomb. Kapag nakadikit sa sasakyan, ang `a` at `n` ay ayon sa sasakyan.
@@ -303,6 +314,12 @@ pub enum ServerMsg {
     /// Bago o binagong supply crate.
     Crate { id: u8, k: Krate },
     Zone(Zone),
+    /// Kalagayan ng laban kapag hindi Battle Royale.
+    Laban(Laban),
+    /// Natapos ang round: sino ang nanalo at bakit.
+    Round { win: u8, why: Dahilan },
+    /// Patay ka; babalik ka sa tick na ito.
+    Balik { tick: u32 },
     /// Mga gamit sa paligid: idagdag at alisin.
     Loot { add: Vec<Loot>, del: Vec<u16> },
     Spawned { id: PlayerId },

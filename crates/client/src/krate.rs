@@ -127,6 +127,15 @@ pub struct Sample(pub u8);
 #[derive(Resource)]
 pub struct Putok(pub Vec3, pub f32, pub f32);
 pub fn samples(q: Query<(&Sample, &Transform)>, mut fx: Fx, time: Res<Time>, mut n: Local<f32>, boom: Option<Res<Putok>>, mut commands: Commands, old: Query<Entity, Or<(With<crate::fx::Life>, With<crate::fx::Sabog>)>>) {
+    if let Some(b) = boom.as_ref().filter(|b| b.2 < 0.0) {
+        // hanay ng putok ng iba't ibang baril, bawat frame
+        use shared::WeaponId::*;
+        for (k, w) in [Ar4, Rk7, Sm9, Mg5, Vk12, Lr7, Ar4, Rk7, S38, Mg5, Vk12, Dm14].into_iter().enumerate() {
+            fx.flash_world(w, b.0 + Vec3::new((k % 3) as f32 * 1.1, 2.3 - (k / 3) as f32 * 0.62, 0.0), Vec3::X);
+        }
+        commands.remove_resource::<Putok>();
+        return;
+    }
     if let Some(b) = boom {
         // isang pagsabog lang bawat larawan
         for e in &old {

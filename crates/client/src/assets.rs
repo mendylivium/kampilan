@@ -123,7 +123,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     let (mut skins, mut hairs) = (HashMap::new(), HashMap::new());
     let names: Vec<String> = [
         "asphalt", "floor", "concrete", "container0", "container1", "container2", "container3", "metal", "steel", "bark", "rail", "wood", "burlap", "paint", "wallin", "hollow", "bamboo", "roof", "yero", "tiles", "planks", "pawid", "bato1", "bato2",
-        "k30_acc", "trapal", "graba", "tinda", "korte", "rocket", "bala81", "mortar_t", "sunog", "tatak", "paninda",
+        "k30_acc", "trapal", "graba", "tinda", "korte", "rocket", "bala81", "mortar_t", "sunog", "tatak", "paninda", "c130", "parasyut",
     ]
     .into_iter()
     .map(String::from)
@@ -194,8 +194,14 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
             // malinis at maputing sahig ng tindahan
             materials.insert("baldosa".into(), mats.add(StandardMaterial { base_color: Color::linear_rgb(2.5, 2.5, 2.45), ..m.clone() }));
         }
+        if n == "parasyut" {
+            // manipis na tela: kita sa magkabilang panig at tinatagusan ng araw
+            materials.insert(n.to_string(), mats.add(StandardMaterial { metallic: 0.0, double_sided: true, cull_mode: None, diffuse_transmission: 0.30, ..m }));
+            continue;
+        }
         materials.insert(n.to_string(), mats.add(m));
     }
+    materials.insert("elisi_d".into(), mats.add(StandardMaterial { base_color_texture: Some(server.load("textures/elisi_d.png")), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.6, cull_mode: None, double_sided: true, ..default() }));
     let plain = |r: f32, g: f32, b: f32, rough: f32, metallic: f32| StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: rough, metallic, lightmap_exposure: lm, ..default() };
     materials.insert("dark".into(), mats.add(plain(0.1, 0.1, 0.11, 0.6, 0.2)));
     materials.insert("coconut".into(), mats.add(StandardMaterial { base_color: Color::linear_rgb(0.16, 0.15, 0.04), perceptual_roughness: 0.6, ..default() }));

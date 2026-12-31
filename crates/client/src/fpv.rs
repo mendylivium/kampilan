@@ -398,19 +398,19 @@ fn numbers(
         let mut warn = false;
         let s = match k {
             _ if !live && *k != N::Mid => String::new(),
-            N::Mid => if live { String::new() } else { "WALANG SIGNAL".into() },
+            N::Mid => if live { String::new() } else { "NO SIGNAL".into() },
             N::Bat => { warn = bat < 0.2; format!("{:.1} V   {:.0}%", 19.8 + 5.4 * bat, bat * 100.0) }
             N::Time => { let s = (d.t - SUOT).max(0.0) as u32; format!("{:02}:{:02}", s / 60, s % 60) }
             N::Link => { warn = d.link < 0.35; format!("SIGNAL {:.0}%", d.link * 100.0) }
-            N::Hp => session.as_ref().map_or("KATAWAN 100".into(), |s| { warn = s.hp < 50; format!("KATAWAN {}", s.hp) }),
+            N::Hp => session.as_ref().map_or("BODY 100".into(), |s| { warn = s.hp < 50; format!("BODY {}", s.hp) }),
             N::Speed => format!("{:.0}\nkm/h", d.vel.length() * 3.6),
             N::High => format!("{:.0}\nm", (d.pos.y - isla.0.height(d.pos.x, d.pos.z).max(0.0)).max(0.0)),
-            N::Home => format!("PILOTO {flat:.0} m"),
-            N::Head => format!("{} {deg:03.0}", ["H", "HS", "S", "TS", "T", "TK", "K", "HK"][((deg + 22.5) / 45.0) as usize % 8]),
-            N::Hint => if d.t < SUOT + 9.0 { "WASD  Lipad      Mouse  Tingin      SPACE / CTRL  Taas / Baba      SHIFT  Bilis\nCLICK  Pasabugin      F  Bitawan ang drone".into() } else { "CLICK  Pasabugin      F  Bitawan".into() },
+            N::Home => format!("PILOT {flat:.0} m"),
+            N::Head => format!("{} {deg:03.0}", ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][((deg + 22.5) / 45.0) as usize % 8]),
+            N::Hint => if d.t < SUOT + 9.0 { "WASD  Fly      Mouse  Look      SPACE / CTRL  Up / Down      SHIFT  Boost\nCLICK  Detonate      F  Drop the drone".into() } else { "CLICK  Detonate      F  Drop".into() },
             N::Warn => {
                 warn = true;
-                if hud.pain() > 0.15 { "TINATAMAAN ANG KATAWAN MO!".into() } else if !blink { String::new() } else if d.link < 0.35 { "MAHINA ANG SIGNAL: BUMALIK".into() } else if bat < 0.2 { "MAUUBOS NA ANG BATERYA".into() } else { String::new() }
+                if hud.pain() > 0.15 { "YOUR BODY IS TAKING HITS!".into() } else if !blink { String::new() } else if d.link < 0.35 { "WEAK SIGNAL: TURN BACK".into() } else if bat < 0.2 { "BATTERY LOW".into() } else { String::new() }
             }
         };
         if text.0 != s {

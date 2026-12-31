@@ -574,7 +574,7 @@ pub fn events(mut recoil: ResMut<crate::yupi::Putok>, mut balas: ResMut<crate::l
                     fx.cannon(from, *dir, s.world.height(from.x, from.z));
                     recoil.0.push(from);
                 }
-                fx.flash_world(from, *dir);
+                fx.flash_world(*weapon, from, *dir);
                 if *weapon == WeaponId::Rpg {
                     fx.backblast(from - *dir * 1.25, -*dir);
                 }

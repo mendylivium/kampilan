@@ -15,6 +15,7 @@ mod hud;
 mod isla;
 mod krate;
 mod lambot;
+mod laro;
 mod lipad;
 mod menu;
 mod nettest;
@@ -147,7 +148,7 @@ fn main() {
             (lambot::listen, soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::own, soldiers::dummies, buhok::galaw, soldiers::blobs, soldiers::loot).chain(),
             ((fpv::look, view::camera, fpv::drones).chain(), view::index_nodes, view::spawn_benda, view::viewmodel, (hagis::iguhit, bomba::sync), view::own_effects, view::own_steps, soldiers::events, lipad::fly, lipad::aim, lipad::tubes, krate::sync, fx::alon, fx::pelikula, fx::frags, fx::fires, fx::wicks).chain(),
             (sira::update, gusali::update, sira::galaw, gusali::galaw, sira::sigaan).chain(),
-            (hud::events, hud::whizzes, hud::expire, hud::texts, hud::marks, hud::mils, hud::maps, hud::tags, hud::kanyon, hud::silip, hud::board, hud_visible).chain(),
+            (hud::events, hud::whizzes, hud::expire, hud::texts, hud::marks, hud::mils, hud::maps, hud::tags, hud::kanyon, hud::silip, hud::board, (laro::show, laro::marka, laro::balita, laro::mundo), hud_visible).chain(),
             update::show,
             menu::draw,
             menu::cover,

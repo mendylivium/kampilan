@@ -50,7 +50,7 @@ impl Item {
             Item::Helmet(l) => format!("Helmet Lv.{l}"),
             Item::Bandage => "Bandage".into(),
             Item::Medkit => "First Aid Kit".into(),
-            Item::Frag => "Granada".into(),
+            Item::Frag => "Grenade".into(),
             Item::Smoke => "Smoke".into(),
             Item::Molotov => "Molotov".into(),
             Item::Drone => "FPV Drone".into(),

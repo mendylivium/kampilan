@@ -71,7 +71,7 @@ fn main() {
                                         let name = format!("{tag}-{}", p.room);
                                         if p.host && p.asked == 0.0 {
                                             p.asked = since;
-                                            let rules = Rules { name, private: false, squad: 1, max: 60, bots: bots as u8, skill: 40, sky: None };
+                                            let rules = Rules { name, private: false, squad: 1, max: 60, bots: bots as u8, skill: 40, sky: None, laro: Default::default(), arena: shared::ANY_MAP };
                                             p.c.send_message(CH_RELIABLE, encode(&ClientMsg::Room(RoomReq::Create { who: "Host".into(), rules })));
                                         } else if !p.host && let Some(r) = list.iter().find(|r| r.name == name) {
                                             p.c.send_message(CH_RELIABLE, encode(&ClientMsg::Room(RoomReq::Join { who: format!("Tao{}", p.room), id: r.id })));

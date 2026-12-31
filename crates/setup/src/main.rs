@@ -44,17 +44,17 @@ impl Trabaho {
                 *self.m.lock().unwrap() = Some(m);
                 self.set(y);
             }
-            Ok(None) => self.set(Yugto::Mali("Wala pang mada-download na bersyon. Subukan ulit mamaya.".into())),
+            Ok(None) => self.set(Yugto::Mali("There is no version to download yet. Try again later.".into())),
             Err(e) => self.set(Yugto::Mali(e)),
         }
     }
     /// I-install o i-update ang folder.
     pub fn install(&self, dir: &Path) -> Result<Plan, String> {
-        let m = self.m.lock().unwrap().clone().ok_or("Wala pang listahan.")?;
+        let m = self.m.lock().unwrap().clone().ok_or("No list yet.")?;
         self.p.stop.store(false, std::sync::atomic::Ordering::Relaxed);
-        std::fs::create_dir_all(dir).map_err(|e| format!("Hindi magawa ang folder: {e}"))?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("Could not create the folder: {e}"))?;
         if !patch::writable(dir) {
-            return Err("Hindi makasulat sa folder na iyan. Pumili ng iba, huwag sa Program Files.".into());
+            return Err("Cannot write to that folder. Choose another one, not Program Files.".into());
         }
         self.set(Yugto::Tingin);
         let plan = patch::plan(dir, &m, &self.p)?;
@@ -83,7 +83,7 @@ fn main() {
     println!("KAMPILAN installer");
     t.hanap();
     match &*t.y.lock().unwrap() {
-        Yugto::Handa(v, d, s) => println!("Bersyon {v}: {} ang ida-download, {} sa disk.\nFolder: {}", patch::mb(*d), patch::mb(*s), dir.display()),
+        Yugto::Handa(v, d, s) => println!("Version {v}: {} to download, {} on disk.\nFolder: {}", patch::mb(*d), patch::mb(*s), dir.display()),
         Yugto::Mali(e) => {
             eprintln!("{e}");
             std::process::exit(1);
@@ -95,7 +95,7 @@ fn main() {
     while !work.is_finished() {
         std::thread::sleep(std::time::Duration::from_millis(150));
         let (d, a) = (t.p.done.load(Ordering::Relaxed), t.p.all.load(Ordering::Relaxed));
-        let what = match &*t.y.lock().unwrap() { Yugto::Tingin => "Tinitingnan", Yugto::Kuha => "Dina-download", _ => "Ikinakabit  " };
+        let what = match &*t.y.lock().unwrap() { Yugto::Tingin => "Checking   ", Yugto::Kuha => "Downloading", _ => "Installing " };
         let n = (t.p.part().clamp(0.0, 1.0) * 30.0) as usize;
         print!("\r{what}  [{}{}] {:3.0}%  {} / {}      ", "#".repeat(n), "-".repeat(30 - n), t.p.part().min(1.0) * 100.0, patch::mb(d), patch::mb(a));
         std::io::stdout().flush().ok();
@@ -107,10 +107,10 @@ fn main() {
             let icon = dir.join("kampilan.png");
             std::fs::write(&icon, include_bytes!("../../../packaging/kampilan.png")).ok();
             std::fs::write(apps.join("kampilan.desktop"), format!("[Desktop Entry]\nType=Application\nName=Kampilan\nExec=\"{}\"\nPath={}\nIcon={}\nCategories=Game;\n", dir.join(patch::EXE).display(), dir.display(), icon.display())).ok();
-            println!("\nTapos na. Buksan: {}", dir.join(patch::EXE).display());
+            println!("\nDone. Run: {}", dir.join(patch::EXE).display());
         }
         Err(e) => {
-            eprintln!("\n{e}\nPatakbuhin ulit para ituloy.");
+            eprintln!("\n{e}\nRun this again to continue.");
             std::process::exit(1);
         }
     }

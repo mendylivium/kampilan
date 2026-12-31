@@ -71,10 +71,10 @@ impl Manifest {
     pub fn check(self) -> Result<Manifest, String> {
         let safe = |p: &str| !p.is_empty() && !p.contains(['\\', ':']) && Path::new(p).components().all(|c| matches!(c, Component::Normal(_))) && !p.starts_with(STAGE);
         let ok = self.files.iter().all(|f| safe(&f.path) && f.hash.len() == 64 && f.size < 1 << 31 && f.len < 1 << 31 && f.at.checked_add(f.len).is_some());
-        if ok && parse(&self.version).is_some() { Ok(self) } else { Err("Sira ang listahan ng update.".into()) }
+        if ok && parse(&self.version).is_some() { Ok(self) } else { Err("The update list is broken.".into()) }
     }
     pub fn read(b: &[u8]) -> Result<Manifest, String> {
-        serde_json::from_slice::<Manifest>(b).map_err(|_| "Hindi mabasa ang listahan ng update.".to_string())?.check()
+        serde_json::from_slice::<Manifest>(b).map_err(|_| "Could not read the update list.".to_string())?.check()
     }
 }
 
@@ -152,15 +152,15 @@ fn agent(limit: Option<Duration>) -> ureq::Agent {
 }
 /// Pinakabagong listahan. `Ok(None)` kapag walang nakalagay na update.
 pub fn latest(src: &Source) -> Result<Option<Manifest>, String> {
-    let r = agent(Some(Duration::from_secs(40))).get(src.list()).call().map_err(|_| "Hindi maabot ang GitHub. May internet ba?".to_string())?;
+    let r = agent(Some(Duration::from_secs(40))).get(src.list()).call().map_err(|_| "Cannot reach GitHub. Are you online?".to_string())?;
     match r.status().as_u16() {
         200 => {
             let mut b = vec![];
-            r.into_body().into_reader().take(8 << 20).read_to_end(&mut b).map_err(|_| "Naputol ang internet.".to_string())?;
+            r.into_body().into_reader().take(8 << 20).read_to_end(&mut b).map_err(|_| "The connection was lost.".to_string())?;
             Manifest::read(&b).map(Some)
         }
         404 => Ok(None),
-        s => Err(format!("Hindi makuha ang update (error {s}).")),
+        s => Err(format!("Could not get the update (error {s}).")),
     }
 }
 
@@ -214,7 +214,7 @@ pub fn plan(dir: &Path, m: &Manifest, p: &Progress) -> Result<Plan, String> {
         }
     });
     if p.stopped() {
-        return Err("Itinigil.".into());
+        return Err("Stopped.".into());
     }
     let mut need = need.into_inner().unwrap();
     need.sort_unstable();
@@ -243,7 +243,7 @@ pub fn writable(dir: &Path) -> bool {
 /// Ang mga natapos na ay hindi na uulitin kung maputol at subukan ulit.
 pub fn fetch(dir: &Path, m: &Manifest, plan: &Plan, src: &Source, p: &Progress) -> Result<(), String> {
     let new = dir.join(STAGE).join("new");
-    std::fs::create_dir_all(&new).map_err(|e| format!("Hindi makasulat sa folder ng laro: {e}"))?;
+    std::fs::create_dir_all(&new).map_err(|e| format!("Cannot write to the game folder: {e}"))?;
     p.start(plan.bytes);
     // magkaparehong laman, magkaparehong puwesto: isang download lang
     let mut by: HashMap<u64, Vec<usize>> = HashMap::new();
@@ -304,24 +304,24 @@ pub fn fetch(dir: &Path, m: &Manifest, plan: &Plan, src: &Source, p: &Progress) 
         }
     });
     if p.stopped() {
-        return Err("Itinigil.".into());
+        return Err("Stopped.".into());
     }
     if let Some(e) = fail.into_inner().unwrap() {
         return Err(e);
     }
     let text = serde_json::to_vec(m).map_err(|e| e.to_string())?;
     let tmp = dir.join(STAGE).join("ready.tmp");
-    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, dir.join(STAGE).join("ready"))).map_err(|e| format!("Hindi makasulat sa folder ng laro: {e}"))
+    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, dir.join(STAGE).join("ready"))).map_err(|e| format!("Cannot write to the game folder: {e}"))
 }
 /// Isang hiling para sa magkakatabing files; inaalis sa `left` ang bawat natapos.
 fn pull(net: &ureq::Agent, url: &str, real: &Mutex<Option<Arc<str>>>, m: &Manifest, new: &Path, left: &mut Vec<(u64, u64, Vec<usize>)>, p: &Progress) -> Result<(), String> {
-    let cut = || "Naputol ang internet. Subukan ulit; itutuloy lang ang natitira.".to_string();
+    let cut = || "The connection was lost. Try again; it continues where it stopped.".to_string();
     let (from, to) = (left[0].0, left.last().map_or(0, |l| l.0 + l.1));
     let to_url = real.lock().unwrap().clone().unwrap_or_else(|| url.into());
     let r = net.get(&*to_url).header("Range", format!("bytes={from}-{}", to.max(1) - 1)).call().map_err(|_| cut())?;
     let status = r.status().as_u16();
     if status != 206 && !(status == 200 && from == 0) {
-        return Err(if status == 404 { "!Wala ang file ng update sa GitHub.".into() } else { format!("Hindi makuha ang update (error {status}).") });
+        return Err(if status == 404 { "!The update file is missing on GitHub.".into() } else { format!("Could not get the update (error {status}).") });
     }
     {
         use ureq::ResponseExt;
@@ -351,7 +351,7 @@ fn pull(net: &ureq::Agent, url: &str, real: &Mutex<Option<Arc<str>>>, m: &Manife
         let x = unpack(f.how, &b, f.size);
         let Some(x) = x.ok().filter(|x| x.len() as u64 == f.size && hash(x) == f.hash) else {
             p.done.fetch_sub(len, Ordering::Relaxed);
-            return Err("Sira ang na-download. Subukan ulit.".into());
+            return Err("The download is damaged. Try again.".into());
         };
         for i in files {
             let q = place(new, &m.files[i].path);
@@ -361,7 +361,7 @@ fn pull(net: &ureq::Agent, url: &str, real: &Mutex<Option<Arc<str>>>, m: &Manife
                 std::fs::write(&tmp, &x)?;
                 std::fs::rename(&tmp, &q)
             };
-            put().map_err(|e| format!("!Hindi makasulat sa disk: {e}"))?;
+            put().map_err(|e| format!("!Cannot write to disk: {e}"))?;
         }
         left.remove(0);
     }
@@ -398,13 +398,13 @@ pub fn apply(dir: &Path) -> Result<bool, String> {
         let (a, b, o) = (place(&new, &f.path), place(dir, &f.path), place(&old, &f.path));
         let had = b.exists();
         if had {
-            shift(&b, &o).map_err(|e| format!("Hindi mapalitan ang {}: {e}", f.path))?;
+            shift(&b, &o).map_err(|e| format!("Could not replace {}: {e}", f.path))?;
         }
         if let Err(e) = shift(&a, &b) {
             if had {
                 shift(&o, &b).ok();
             }
-            return Err(format!("Hindi mailagay ang {}: {e}", f.path));
+            return Err(format!("Could not install {}: {e}", f.path));
         }
         #[cfg(unix)]
         if f.exec {

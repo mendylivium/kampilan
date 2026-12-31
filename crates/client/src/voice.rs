@@ -208,7 +208,7 @@ impl Talk {
                 }
             });
             if mic.is_none() {
-                fail("Walang mikropono; makakarinig ka pa rin");
+                fail("No microphone; you can still hear others");
             }
             let out = host.default_output_device().and_then(|d| {
                 let c = d.default_output_config().ok()?;
@@ -223,7 +223,7 @@ impl Talk {
                 }
             });
             if out.is_none() {
-                fail("Walang speaker para sa boses");
+                fail("No speaker for voice chat");
             }
             while want.load(Ordering::Relaxed) {
                 std::thread::sleep(std::time::Duration::from_millis(100));

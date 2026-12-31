@@ -49,6 +49,8 @@ pub struct Bot {
     pub skip: Vec<u16>,
     pub alert: Option<Vec3>,
     pub pick: Option<u16>,
+    /// Sa maliliit na mapa: pupuntahan, gaano kalapit dapat, at kung hahawakan ang USE doon.
+    pub utos: Option<(Vec3, f32, bool)>,
 }
 
 fn wrap(a: f32) -> f32 {
@@ -63,7 +65,7 @@ impl Bot {
     pub fn new(skill: f32) -> Bot {
         Bot {
             skill, yaw: 0.0, pitch: 0.0, target: None, seen_for: 0.0, lost_for: 9.0, last_pos: Vec3::ZERO, route: vec![], path: vec![], goal: Vec3::ZERO, repath: 0.0, strafe: 1.0, strafe_t: 0.0, burst: 0.0,
-            err: Vec2::ZERO, err_t: 0.0, think: 0, stuck: 0.0, drop: Vec3::ZERO, jump_at: 0.0, want: None, want_t: 0.0, skip: vec![], alert: None, pick: None,
+            err: Vec2::ZERO, err_t: 0.0, think: 0, stuck: 0.0, drop: Vec3::ZERO, jump_at: 0.0, want: None, want_t: 0.0, skip: vec![], alert: None, pick: None, utos: None,
         }
     }
     /// Bagong laban: pumili ng babagsakan.
@@ -92,6 +94,10 @@ impl Bot {
         *self = Bot { drop: at, jump_at: rng.random_range(120.0..430.0), think: rng.random_range(0..12), ..Bot::new(self.skill) };
     }
 
+    /// Nagsimula ang bagong buhay sa maliit na mapa.
+    pub fn panimula(&mut self, yaw: f32, _skill: f32) {
+        (self.yaw, self.utos) = (yaw, None);
+    }
     /// Pilitin ang babagsakan (para sa demo).
     pub fn drop_at(&mut self, at: Vec3) {
         (self.drop, self.jump_at) = (at, 260.0);
@@ -294,6 +300,10 @@ impl Bot {
                 if melee && dist > 4.0 {
                     b |= btn::SPRINT;
                 }
+            } else if self.utos.is_some_and(|u| flat(u.0, me.pos) > u.1.max(4.0)) && dist > if st.scope { 34.0 } else { 15.0 } && self.strafe >= 0.0 && nav.walkable(w, me.pos + ahead * 0.9) {
+                // maliit na mapa: sumusulong habang bumabaril, pakaliwa't kanan
+                b |= btn::FWD;
+                if self.strafe > 0.0 && nav.walkable(w, me.pos + (right + ahead) * 0.6) { b |= btn::RIGHT }
             } else if self.strafe != 0.0 && dist < 70.0 && !melee {
                 if nav.walkable(w, me.pos + right * self.strafe * 0.9) {
                     b |= if self.strafe > 0.0 { btn::RIGHT } else { btn::LEFT };
@@ -331,6 +341,13 @@ impl Bot {
                 self.repath = 0.0;
                 return Input { buttons: btn::USE | btn::CROUCH, slot: 255, yaw: self.yaw, pitch: self.pitch, ..Default::default() };
             }
+            // tanim o defuse
+            if let Some((at, r, true)) = self.utos && flat(at, me.pos) < r && (at.y - me.pos.y).abs() < 1.5 && me.grounded {
+                self.stuck = 0.0;
+                self.repath = 0.0;
+                self.pitch += (-0.8 - self.pitch) * 0.1;
+                return Input { buttons: btn::USE | btn::CROUCH, slot: 255, yaw: self.yaw, pitch: self.pitch, ..Default::default() };
+            }
             let healing = me.heal > 0.0;
             let here = Vec2::new(me.pos.x, me.pos.z);
             if self.repath <= 0.0 || (self.path.is_empty() && self.repath < 1.5) {
@@ -348,6 +365,15 @@ impl Bot {
                         self.go(Vec3::new(p.x, w.height(p.x, p.y), p.y));
                     }
                     self.want = None;
+                } else if let Some((at, r, hold)) = self.utos.filter(|u| !(self.lost_for < 4.0 && has_gun && !u.2)) {
+                    let there = flat(at, me.pos) < r;
+                    if !there && flat(self.goal, at) > r {
+                        let k = if hold { 0.0 } else { r * 0.7 };
+                        self.go(at + Vec3::new(rng.random_range(-k..=k), 0.0, rng.random_range(-k..=k)));
+                    } else if there && (flat(self.goal, me.pos) < 1.2 || flat(self.goal, at) > r) {
+                        // maglibot sa binabantayan
+                        self.go(at + Vec3::new(rng.random_range(-r..=r), 0.0, rng.random_range(-r..=r)) * 0.8);
+                    }
                 } else if let Some(l) = self.want {
                     self.go(net::unpack_pos(l.pos));
                 } else if let Some(a) = self.alert.take().filter(|_| has_gun) {

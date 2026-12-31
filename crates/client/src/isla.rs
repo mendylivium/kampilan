@@ -184,7 +184,7 @@ fn begin(mut commands: Commands, server: Res<AssetServer>, isla: Res<Isla>, mut 
     names.sort();
     names.dedup();
     names.extend(PLANTS.iter().map(|p| format!("h_{}", p.0)));
-    names.extend(["rocket", "bala81", "mortar_t", "krate0", "krate0_b", "krate1", "krate1_b", "krate_p", "eroplano", "parasyut", "l_bandage", "l_medkit"].map(String::from));
+    names.extend(["rocket", "bala81", "mortar_t", "krate0", "krate0_b", "krate1", "krate1_b", "krate_p", "eroplano", "elisi130", "parasyut", "l_bandage", "l_medkit"].map(String::from));
     names.extend((0..5).map(|i| format!("l_ammo{i}")));
     names.extend((1..4).map(|l| format!("vest{l}_tupi")));
     names.extend(shared::LOOKS.iter().flat_map(|k| (1..4).flat_map(move |l| [format!("vest{l}_{}", k.0), format!("helmet{l}_{}", k.0)]).chain([format!("bag_{}", k.0), format!("nakabenda_{}", k.0)])));
@@ -783,18 +783,36 @@ fn zone(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Library>
 
 #[derive(Component)]
 pub struct Plane;
-fn plane(mut commands: Commands, session: Option<Res<Session>>, kits: Res<Kits>, lib: Res<Library>, mut q: Query<(Entity, &mut Transform, &mut Visibility), With<Plane>>) {
+/// Umiikot na elisi ng C-130.
+#[derive(Component)]
+struct Elisi(f32);
+/// Mga makina: layo sa gitna, taas, at pasulong (tools/blender/gamit.py).
+const MAKINA: [(f32, f32); 2] = [(5.0, 1.98), (10.1, 2.10)];
+fn plane(mut commands: Commands, session: Option<Res<Session>>, kits: Res<Kits>, lib: Res<Library>, mut q: Query<(Entity, &mut Transform, &mut Visibility), With<Plane>>, mut props: Query<(&Elisi, &mut Transform), Without<Plane>>, time: Res<Time>, mut meshes: ResMut<Assets<Mesh>>) {
     if !kits.built {
         return;
     }
     if q.is_empty() {
         let e = commands.spawn((Plane, Transform::default(), Visibility::Hidden)).id();
         spawn_parts(&mut commands, &lib, &kits, "eroplano", e, 0);
+        let disc = meshes.add(Rectangle::new(4.12, 4.12));
+        for (k, x) in MAKINA.iter().flat_map(|(x, y)| [(-x, *y), (*x, *y)]).enumerate() {
+            let hub = commands.spawn((Elisi(k as f32), Transform::from_xyz(x.0, x.1, -7.55), Visibility::Inherited, ChildOf(e))).id();
+            spawn_parts(&mut commands, &lib, &kits, "elisi130", hub, 0);
+            // malabong bilog ng mabilis na ikot
+            commands.spawn((Mesh3d(disc.clone()), MeshMaterial3d(lib.tinted("elisi_d", 0)), NotShadowCaster, Transform::from_xyz(0.0, 0.0, -0.22), ChildOf(hub)));
+        }
         return;
     }
     let Ok((_, mut t, mut v)) = q.single_mut() else { return };
     let p = session.as_ref().and_then(|s| s.plane_now());
     v.set_if_neq(if p.is_some() { Visibility::Visible } else { Visibility::Hidden });
+    if p.is_some() {
+        for (k, mut t) in &mut props {
+            // iba-iba nang kaunti ang bilis ng bawat makina
+            t.rotation = Quat::from_rotation_z(-(time.elapsed_secs_wrapped() * (31.0 + k.0 * 0.35) + k.0) % std::f32::consts::TAU);
+        }
+    }
     if let Some((at, dir)) = p {
         *t = Transform::from_translation(at + Vec3::Y * 1.5).looking_to(dir, Vec3::Y);
     }

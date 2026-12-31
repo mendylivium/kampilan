@@ -3,13 +3,13 @@
 #   sudo ./install.sh "Pangalan ng Server" [ilang room] [ilang player]
 # Ulitin lang ito para mag-update; hindi nababago ang /etc/kampilan-server.conf kung mayroon na.
 set -e
-[ "$(id -u)" = 0 ] || { echo "Patakbuhin gamit ang sudo."; exit 1; }
+[ "$(id -u)" = 0 ] || { echo "Run this with sudo."; exit 1; }
 cd "$(dirname "$0")"
-[ -x ./game_server ] || { echo "Wala rito ang game_server."; exit 1; }
+[ -x ./game_server ] || { echo "game_server is not in this folder."; exit 1; }
 CONF=/etc/kampilan-server.conf
 if [ ! -f $CONF ]; then
   cat > $CONF <<EOF
-# Pagkatapos magbago: sudo systemctl restart kampilan-server
+# After a change: sudo systemctl restart kampilan-server
 NAME="$(printf %s "${1:-Kampilan Server}" | tr -d '"\\$`')"
 PORT=27100
 ROOMS=${2:-30}
@@ -51,6 +51,6 @@ if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw 
 sleep 1
 systemctl --no-pager --lines 5 status kampilan-server || true
 echo
-echo "Tapos na. Sa laro: Maglaro online > Address: IP_NG_VPS:$PORT"
-echo "Buksan din ang UDP $PORT sa firewall ng VPS provider mo kung mayroon."
-echo "Tingnan ang takbo: journalctl -u kampilan-server -f"
+echo "Done. In the game: Play online > Address: YOUR_VPS_IP:$PORT"
+echo "Also open UDP $PORT in the firewall of your VPS provider, if it has one."
+echo "Log: journalctl -u kampilan-server -f"

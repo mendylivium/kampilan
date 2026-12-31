@@ -76,6 +76,14 @@ pub struct Tick(i32);
 pub struct MiniImage;
 #[derive(Component)]
 pub struct BigUi;
+/// Mapa sa loob ng BigUi, at mga pangalan ng lugar dito.
+#[derive(Component)]
+pub struct BigImage;
+#[derive(Component)]
+pub struct Lugar;
+/// Sulat sa tabi ng bilang ng buhay (o ng namatay sa maliliit na mapa).
+#[derive(Component)]
+pub struct AliveTag;
 /// Ilang putok at natumba ang sabay na nakikita sa mapa.
 const PINGS: usize = 14;
 const FALLEN: usize = 6;
@@ -120,7 +128,7 @@ pub struct Pin {
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum What {
-    Me, Mate(u8), Now, Next, Plane, Path, Ping(u8), Down(u8), Crate(u8), Target,
+    Me, Mate(u8), Now, Next, Plane, Path, Ping(u8), Down(u8), Crate(u8), Target, Punto(u8),
 }
 
 #[derive(Resource, Default)]
@@ -150,14 +158,19 @@ fn label(p: &mut ChildSpawnerCommands, lib: &Library, t: T, size: f32, c: Color,
 const MINI: f32 = 204.0;
 /// Metro mula gitna hanggang gilid ng maliit na mapa.
 const MINI_R: f32 = 170.0;
+const MINI_SMALL: f32 = 62.0;
 
-fn pins(p: &mut ChildSpawnerCommands, on: Map) {
+fn pins(p: &mut ChildSpawnerCommands, lib: &Library, on: Map) {
     let ring = |c: Color, w: f32| (Node { border: UiRect::all(px(w)), border_radius: BorderRadius::MAX, ..abs() }, BorderColor::all(c), Visibility::Hidden);
     p.spawn((Pin { on, what: What::Now }, ring(BLUE.with_alpha(0.95), 2.0)));
     p.spawn((Pin { on, what: What::Next }, ring(PAPER, 1.5)));
     p.spawn((Pin { on, what: What::Path }, Node { height: px(2), ..abs() }, BackgroundColor(GOLD.with_alpha(0.8)), UiTransform::IDENTITY, Visibility::Hidden));
     p.spawn((Pin { on, what: What::Plane }, Node { width: px(10), height: px(10), border_radius: BorderRadius::all(px(2)), ..abs() }, BackgroundColor(GOLD), UiTransform::from_rotation(Rot2::radians(0.785)), Visibility::Hidden));
-    for k in 0..4 {
+    for k in 0..4u8 {
+        // A, B, C at ang bomba
+        p.spawn((Pin { on, what: What::Punto(k) }, Node { width: px(18), height: px(18), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(1.5)), border_radius: BorderRadius::all(px(if k == 3 { 9 } else { 3 })), ..abs() }, BackgroundColor(INK), BorderColor::all(PAPER), Visibility::Hidden)).with_children(|p| { p.spawn((Text::new(["A", "B", "C", "!"][k as usize]), lib.text(12.0), TextColor(PAPER))); });
+    }
+    for k in 0..8 {
         p.spawn((Pin { on, what: What::Mate(k) }, Node { width: px(9), height: px(9), border_radius: BorderRadius::all(px(5)), border: UiRect::all(px(1)), ..abs() }, BackgroundColor(GREEN), BorderColor::all(Color::BLACK), Visibility::Hidden));
     }
     for k in 0..CRATES as u8 {
@@ -273,7 +286,7 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
         root.spawn((MortarUi, Node { left: percent(53), top: percent(11), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(6), ..abs() }, Visibility::Hidden)).with_children(|p| {
             p.spawn((Node { width: px(TUTOK), height: px(TUTOK), overflow: Overflow::clip(), border: UiRect::all(px(2)), border_radius: BorderRadius::all(px(4)), ..default() }, BorderColor::all(PAPER.with_alpha(0.55)), BackgroundColor(Color::srgb(0.06, 0.16, 0.22)))).with_children(|p| {
                 p.spawn((MortarImage, Node { width: px(MAP / TUTOK_R * TUTOK / 2.0), height: px(MAP / TUTOK_R * TUTOK / 2.0), ..abs() }, ImageNode::new(lib.map.clone())));
-                pins(p, Map::Mortar);
+                pins(p, &lib, Map::Mortar);
             });
             p.spawn((Node { padding: UiRect::axes(px(12), px(5)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(INK))).with_children(|p| label(p, &lib, T::Mortar, 15.0, PAPER, false));
         });
@@ -284,7 +297,7 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
         // maliit na mapa
         root.spawn((Node { left: px(18), top: px(18), width: px(MINI), height: px(MINI), overflow: Overflow::clip(), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..abs() }, BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.25)), BackgroundColor(Color::srgb(0.14, 0.36, 0.49)))).with_children(|p| {
             p.spawn((MiniImage, Node { width: px(MAP / MINI_R * MINI / 2.0), height: px(MAP / MINI_R * MINI / 2.0), ..abs() }, ImageNode::new(lib.map.clone())));
-            pins(p, Map::Mini);
+            pins(p, &lib, Map::Mini);
         });
         root.spawn(Node { left: px(18), top: px(MINI + 26.0), flex_direction: FlexDirection::Column, row_gap: px(3), ..abs() }).with_children(|p| {
             label(p, &lib, T::Zone, 15.0, PAPER, false);
@@ -297,10 +310,10 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
                 for k in 0..24 {
                     let deg = k * 15;
                     let (t, big) = match deg {
-                        0 => ("H".to_string(), true),
-                        90 => ("S".to_string(), true),
-                        180 => ("T".to_string(), true),
-                        270 => ("K".to_string(), true),
+                        0 => ("N".to_string(), true),
+                        90 => ("E".to_string(), true),
+                        180 => ("S".to_string(), true),
+                        270 => ("W".to_string(), true),
                         _ => (deg.to_string(), false),
                     };
                     p.spawn((Tick(deg), Node { width: px(40), justify_content: JustifyContent::Center, top: px(if big { 0 } else { 6 }), ..abs() })).with_children(|p| {
@@ -317,10 +330,11 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
         // buhay pa at kills
         root.spawn(Node { right: px(18), top: px(16), flex_direction: FlexDirection::Column, align_items: AlignItems::End, row_gap: px(8), ..abs() }).with_children(|p| {
             p.spawn(Node { column_gap: px(6), ..default() }).with_children(|p| {
-                for (t, n) in [(T::Alive, "BUHAY"), (T::Kills, "KILLS")] {
+                for (t, n) in [(T::Alive, "ALIVE"), (T::Kills, "KILLS")] {
                     p.spawn((Node { align_items: AlignItems::Center, column_gap: px(8), padding: UiRect::axes(px(11), px(3)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(INK))).with_children(|p| {
                         label(p, &lib, t, 24.0, PAPER, true);
-                        p.spawn((Text::new(n), lib.text(12.0), TextColor(DIM)));
+                        let mut e = p.spawn((Text::new(n), lib.text(12.0), TextColor(DIM)));
+                        if t == T::Alive { e.insert(AliveTag); }
                     });
                 }
             });
@@ -388,21 +402,26 @@ pub fn spawn(mut commands: Commands, lib: Res<Library>, isla: Res<Isla>) {
         });
         // malaking mapa
         root.spawn((BigUi, Node { width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..abs() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), Visibility::Hidden)).with_children(|p| {
-            p.spawn((Node { height: percent(92), aspect_ratio: Some(1.0), overflow: Overflow::clip(), border: UiRect::all(px(2)), ..default() }, BorderColor::all(PAPER.with_alpha(0.5)), ImageNode::new(lib.map.clone()))).with_children(|p| {
+            p.spawn((BigImage, Node { height: percent(92), aspect_ratio: Some(1.0), overflow: Overflow::clip(), border: UiRect::all(px(2)), ..default() }, BorderColor::all(PAPER.with_alpha(0.5)), ImageNode::new(lib.map.clone()))).with_children(|p| {
                 for (n, at) in &isla.0.pois {
-                    p.spawn((Node { left: percent((at.x / MAP + 0.5) * 100.0 - 10.0), top: percent((at.z / MAP + 0.5) * 100.0 - 6.6), width: percent(20), justify_content: JustifyContent::Center, ..abs() },)).with_children(|p| {
+                    p.spawn((Lugar, Node { left: percent((at.x / MAP + 0.5) * 100.0 - 10.0), top: percent((at.z / MAP + 0.5) * 100.0 - 6.6), width: percent(20), justify_content: JustifyContent::Center, ..abs() },)).with_children(|p| {
                         p.spawn((Text::new(n.to_uppercase()), lib.title(16.0), TextColor(PAPER), TextShadow { offset: Vec2::ONE, color: Color::BLACK }));
                     });
                 }
-                pins(p, Map::Big);
+                pins(p, &lib, Map::Big);
             });
         });
+        crate::laro::spawn(root, &lib);
         root.spawn((ResultUi, Node { width: percent(100), top: percent(17), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(6), ..abs() }, Visibility::Hidden));
-        root.spawn((Board, Node { width: percent(100), top: px(80), justify_content: JustifyContent::Center, column_gap: px(12), ..abs() }, Visibility::Hidden));
+        root.spawn((Board, Node { width: percent(100), top: px(172), justify_content: JustifyContent::Center, column_gap: px(12), ..abs() }, Visibility::Hidden));
     });
 }
 
 impl HudState {
+    /// Malaking balita sa gitna.
+    pub fn sabihin(&mut self, secs: f32, big: String, small: String) {
+        self.center = (secs, big, small);
+    }
     /// Ituro sa paligid ng crosshair kung saan galing.
     fn close(&mut self, at: Vec3, k: f32) {
         let i = (0..4).find(|i| self.near[*i].0 > 0.0 && self.near[*i].1.distance(at) < 4.0).unwrap_or_else(|| (0..4).min_by(|a, b| self.near[*a].0.total_cmp(&self.near[*b].0)).unwrap());
@@ -464,8 +483,9 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
                 let how = match cause {
                     Cause::Gun(w) => w.stats().name.to_string(),
                     Cause::Zone => "ZONE".into(),
-                    Cause::Fall => "BUMAGSAK".into(),
-                    Cause::Guho => "NABAGSAKAN".into(),
+                    Cause::Fall => "FALL".into(),
+                    Cause::Guho => "CRUSHED".into(),
+                    Cause::Bomba => "BOMB".into(),
                     Cause::Car(k) => k.stats().name.into(),
                 };
                 if let Ok(f) = feed.single() {
@@ -481,28 +501,28 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
                             }
                             p.spawn((Text::new(s.name(*victim)), lib.text(14.0), TextColor(col(*victim))));
                             if down {
-                                p.spawn((Text::new("NAKADOWN"), lib.text(14.0), TextColor(RED)));
+                                p.spawn((Text::new("DOWNED"), lib.text(14.0), TextColor(RED)));
                             }
                         });
                     });
                 }
                 if Some(*victim) == s.id {
-                    let by = killer.filter(|k| Some(*k) != s.id).map_or(if *cause == Cause::Zone { "Naabutan ka ng zone".to_string() } else { how.clone() }, |k| format!("{}   {how}", s.name(k)));
-                    h.center = if down { (4.5, "NAKADOWN KA".into(), format!("{by}\nGumapang sa ligtas na lugar at hintayin ang kakampi")) } else { (4.0, "PATAY KA".into(), by) };
+                    let by = killer.filter(|k| Some(*k) != s.id).map_or(if *cause == Cause::Zone { if s.royale() { "The zone caught you" } else { "You left the battlefield" }.to_string() } else { how.clone() }, |k| format!("{}   {how}", s.name(k)));
+                    h.center = if down { (4.5, "YOU ARE DOWN".into(), format!("{by}\nCrawl to safety and wait for a teammate")) } else { (4.0, "YOU DIED".into(), by) };
                 } else if *killer == s.id {
-                    h.center = (2.2, if down { "NAPADAPA MO".into() } else if *head { "HEADSHOT".into() } else { "NAPATUMBA MO".into() }, format!("{}   {how}", s.name(*victim)));
+                    h.center = (2.2, if down { "KNOCKED DOWN".into() } else if *head { "HEADSHOT".into() } else { "ELIMINATED".into() }, format!("{}   {how}", s.name(*victim)));
                 } else if down && s.mate(*victim) && s.me.is_some_and(|m| !m.down) {
                     sfx.play("alarm", 0.22, None);
-                    h.center = (3.5, format!("NAKADOWN SI {}", s.name(*victim).to_uppercase()), "Lapitan at hawakan ang F para buhayin".into());
+                    h.center = (3.5, format!("{} IS DOWN", s.name(*victim).to_uppercase()), "Get close and hold F to revive".into());
                 }
             }
             ServerMsg::Up { id, by } => {
                 if Some(*id) == s.id {
                     sfx.play("heal", 0.7, None);
-                    h.center = (2.6, "NAKABANGON KA".into(), format!("Binuhay ka ni {}", s.name(*by)));
+                    h.center = (2.6, "YOU ARE BACK UP".into(), format!("Revived by {}", s.name(*by)));
                 } else if Some(*by) == s.id {
                     sfx.play("heal", 0.7, None);
-                    h.center = (2.2, format!("NABUHAY MO SI {}", s.name(*id).to_uppercase()), String::new());
+                    h.center = (2.2, format!("YOU REVIVED {}", s.name(*id).to_uppercase()), String::new());
                 }
             }
             ServerMsg::Got { item, n } => {
@@ -533,14 +553,14 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
             }
             ServerMsg::Plane { cargo: true, .. } => {
                 sfx.play("start", 0.4, None);
-                h.center = (6.0, "PARATING ANG SUPPLY CRATE".into(), "Hintayin ang pulang parachute".into());
+                h.center = (6.0, "SUPPLY CRATE INBOUND".into(), "Watch for the red parachute".into());
             }
             ServerMsg::Crate { k, .. } if k.tank && !k.open && !k.landed(s.now()) => {
                 sfx.play("alarm", 0.35, None);
-                h.center = (7.0, "BUMABAGSAK ANG TANKE".into(), "Unahan ang iba! Gintong kahon sa mapa (M)".into());
+                h.center = (7.0, "A TANK IS DROPPING".into(), "Get there first! Gold box on the map (M)".into());
             }
             ServerMsg::Crate { k, .. } if k.air && !k.open && !k.landed(s.now()) => {
-                h.center = (6.0, "BUMABAGSAK ANG SUPPLY CRATE".into(), "Sundan ang gintong kahon sa mapa (M)".into());
+                h.center = (6.0, "SUPPLY CRATE DROPPING".into(), "Follow the gold box on the map (M)".into());
             }
             ServerMsg::Boom { pos, .. } if s.me.is_none_or(|m| m.pos.distance(*pos) < 380.0) => {
                 if h.shots.len() >= PINGS {
@@ -566,20 +586,27 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
                     });
                 }
             }
-            ServerMsg::Zone(z) if z.stage > 1 => {
+            ServerMsg::Zone(z) if z.stage > 1 && s.royale() => {
                 sfx.play("alarm", 0.35, None);
-                h.center = (4.0, "BAGONG ZONE".into(), "Tingnan ang puting bilog sa mapa (M)".into());
+                h.center = (4.0, "NEW ZONE".into(), "Check the white circle on the map (M)".into());
             }
             ServerMsg::Match { phase, .. } => {
                 if *was != Some(*phase) {
                     match phase {
                         Phase::Drop => {
                             sfx.play("start", 0.7, None);
-                            h.center = (9.0, "PUMILI NG BABAGSAKAN".into(), "SPACE para tumalon   /   M para sa mapa".into());
+                            h.center = (9.0, "CHOOSE WHERE TO DROP".into(), "SPACE to jump   /   M for the map".into());
                         }
                         Phase::Ended(w) => {
                             let win = w.is_some() && *w == Some(s.squad());
                             sfx.play(if win { "win" } else { "lose" }, 0.8, None);
+                        }
+                        // simula ng laban sa maliit na mapa
+                        Phase::Playing if !s.royale() => {
+                            sfx.play("start", 0.7, None);
+                            if s.laban.laro != Laro::Bomba {
+                                h.center = (4.0, s.laban.laro.name().to_uppercase(), s.laban.laro.about().into());
+                            }
                         }
                         _ => {}
                     }
@@ -635,34 +662,39 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
     let zone = s.zone.now(s.now());
     let to_go = me.map_or(0.0, |m| Vec2::new(m.pos.x, m.pos.z).distance(s.zone.to.0) - s.zone.to.1);
     let busy = me.and_then(|m| {
+        if let Some(x) = crate::laro::ginagawa(&s) {
+            return Some(x);
+        }
         if let Some((k, x)) = s.helping() {
-            return Some((format!("Binubuhay si {}  {:.1}s", s.name(k), (1.0 - x) * REVIVE), x));
+            return Some((format!("Reviving {}  {:.1}s", s.name(k), (1.0 - x) * REVIVE), x));
         }
         if m.down {
             let blood = s.hp as f32 / 100.0;
             let id = s.id.unwrap_or(255);
             return Some(match s.helps.get(&id) {
-                Some((by, t)) => (format!("Binubuhay ka ni {}  {:.1}s", s.name(*by), (1.0 - s.helped(*t)) * REVIVE), s.helped(*t)),
-                None => (format!("Nauubusan ng dugo  {:.0}s", s.left_of(id, blood)), blood),
+                Some((by, t)) => (format!("{} is reviving you  {:.1}s", s.name(*by), (1.0 - s.helped(*t)) * REVIVE), s.helped(*t)),
+                None => (format!("Bleeding out  {:.0}s", s.left_of(id, blood)), blood),
             });
         }
         if let Some(c) = m.car.filter(|c| c.kind.armor() && c.rev > 0.0) {
             let k = WeaponId::Kanyon.stats().reload;
-            return Some((format!("Ikinakarga ang kanyon  {:.1}s", c.rev), 1.0 - c.rev / k));
+            return Some((format!("Loading cannon  {:.1}s", c.rev), 1.0 - c.rev / k));
         }
         if m.heal > 0.0 {
             let k = HEALS[m.heal_kind as usize].0;
-            Some((format!("{}  {:.1}s", if m.heal_kind == 0 { "Nagbebenda" } else { "Gumagamot" }, m.heal), 1.0 - m.heal / k))
+            Some((format!("{}  {:.1}s", if m.heal_kind == 0 { "Bandaging" } else { "Healing" }, m.heal), 1.0 - m.heal / k))
         } else if m.reload > 0.0 {
             Some((format!("Reload  {:.1}s", m.reload), 1.0 - m.reload / m.weapon().stats().reload))
         } else {
             None
         }
     });
+    let plant = crate::laro::bomba(&s);
+    let small = !s.royale();
     for (o, mut v, border) in &mut only {
         let on = match o {
             Only::Alive => me.is_some_and(|m| m.mode == Mode::Walk || m.mode == Mode::Ride),
-            Only::Pick => help.is_some() && s.helping().is_none() || pick.is_some() || car.is_some() || crate_.is_some(),
+            Only::Pick => plant.is_some() && busy.is_none() || help.is_some() && s.helping().is_none() || pick.is_some() || car.is_some() || crate_.is_some(),
             Only::Act => busy.is_some(),
             Only::Air => me.is_some_and(|m| m.mode != Mode::Walk),
             Only::Watch => me.is_none() && s.id.is_some(),
@@ -676,11 +708,11 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
     if let (Ok(mut n), Some(b)) = (act.single_mut(), &busy) {
         n.width = percent(b.1 * 100.0);
     }
-    let gear = |g: (u8, u16), n: &str, t: &[(f32, u16); 4]| if g.0 > 0 { format!("{n} Lv.{}  {:.0}%", g.0, g.1 as f32 * 100.0 / t[g.0 as usize].1 as f32) } else { format!("Walang {}", n.to_lowercase()) };
+    let gear = |g: (u8, u16), n: &str, t: &[(f32, u16); 4]| if g.0 > 0 { format!("{n} Lv.{}  {:.0}%", g.0, g.1 as f32 * 100.0 / t[g.0 as usize].1 as f32) } else { format!("No {}", n.to_lowercase()) };
     for (t, mut text, mut c) in &mut q {
         let mut color = None;
         let v = match t {
-            T::Hp => if me.is_some_and(|m| m.down) { "NAKADOWN".into() } else { s.hp.to_string() },
+            T::Hp => if me.is_some_and(|m| m.down) { "DOWNED".into() } else { s.hp.to_string() },
             T::Ammo => match me.and_then(|m| Some((m, m.rounds()?.0))) {
                 Some((m, n)) => {
                     color = Some(if n * 4 <= m.weapon().stats().mag { RED } else { PAPER });
@@ -688,13 +720,14 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                 }
                 None => me.map_or("-".into(), |m| m.throws().iter().find(|t| t.0 == m.weapon()).map_or("-".into(), |t| t.1.to_string())),
             },
-            T::Reserve => me.and_then(|m| m.rounds()).map_or(String::new(), |r| if r.1 == u16::MAX { "SINTURON".into() } else { r.1.to_string() }),
-            T::Weapon if me.is_some_and(|m| m.mount.is_some()) => "Kal .50".into(),
+            T::Reserve => me.and_then(|m| m.rounds()).map_or(String::new(), |r| if r.1 == u16::MAX { "BELT".into() } else { r.1.to_string() }),
+            T::Weapon if me.is_some_and(|m| m.mount.is_some()) => "Cal .50".into(),
             T::Weapon => me.and_then(|m| m.weapon().stats().ammo).map_or(String::new(), |a| a.name().into()),
             T::Slot(k) => {
                 color = Some(if me.is_some_and(|m| m.slot == *k) { PAPER } else { DIM });
                 me.and_then(|m| m.slots[*k as usize].map(|w| if *k == 4 { let more = m.throws().iter().filter(|t| t.1 > 0).count() > 1; format!("{}{}  x{}", if more { "< > " } else { "" }, w.stats().name, m.throws().iter().find(|t| t.0 == w).map_or(0, |t| t.1)) } else { w.stats().name.into() })).unwrap_or_default()
             }
+            T::Alive if small => s.id.and_then(|i| s.roster.get(&i)).map_or(0, |p| p.deaths).to_string(),
             T::Alive => s.alive.to_string(),
             T::Kills => s.id.and_then(|i| s.roster.get(&i)).map_or(0, |p| p.kills).to_string(),
             T::Vest => me.map_or(String::new(), |m| {
@@ -707,38 +740,50 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
             }),
             T::Heals => me.map_or(String::new(), |m| {
                 let mut l = vec![];
-                if m.heals != [0, 0] { l.push(format!("[6] Bandage {}   [7] First Aid {}", m.heals[0], m.heals[1])) }
+                if m.heals[0] > 0 { l.push(format!("[6] Bandage {}", m.heals[0])) }
+                if m.heals[1] > 0 { l.push(format!("[7] First Aid {}", m.heals[1])) }
                 if m.drones > 0 { l.push(format!("[K] FPV Drone {}", m.drones)) }
                 l.join("   ")
             }),
             T::Zone => match s.phase {
                 Phase::Lobby => {
-                    let when = if s.left == WAIT_HOST { if s.room.as_ref().is_some_and(|r| r.host) { "P  Simulan ang laban".into() } else { "Hinihintay ang host".to_string() } } else { format!("Aalis ang eroplano sa {}", clock(s.left as f32)) };
+                    let when = if s.left == WAIT_HOST { if s.room.as_ref().is_some_and(|r| r.host) { "P  Start the match".into() } else { "Waiting for the host".to_string() } } else { format!("{} {}", if small { "Match starts in" } else { "Plane leaves in" }, clock(s.left as f32)) };
                     let people = s.roster.values().filter(|p| !p.bot).count();
+                    let when = match crate::laro::arena(&s) { Some(a) => format!("{}   {}\n{when}", s.laban.laro.name(), a.name), None => when };
                     match &s.room {
-                        Some(r) => format!("{when}\n{}   {people} tao{}{}", r.name, r.code.as_ref().map_or(String::new(), |c| format!("\nCODE  {c}")), if r.host && s.left != WAIT_HOST && s.left > 6 { "\nP  Simulan na agad" } else { "" }),
+                        Some(r) => format!("{when}\n{}   {people} players{}{}", r.name, r.code.as_ref().map_or(String::new(), |c| format!("\nCODE  {c}")), if r.host && s.left != WAIT_HOST && s.left > 6 { "\nP  Start now" } else { "" }),
                         None => when,
                     }
                 }
-                Phase::Ended(_) => format!("Bagong laban sa {}", clock(s.left as f32)),
+                Phase::Ended(_) => format!("Next match in {}", clock(s.left as f32)),
                 _ if s.zone.stage == 0 => String::new(),
+                _ if small => {
+                    let out = me.is_some_and(|m| Vec2::new(m.pos.x, m.pos.z).distance(zone.0) > zone.1);
+                    color = Some(if out { RED } else { PAPER });
+                    if out { "OUT OF BOUNDS! GO BACK".into() } else { crate::laro::arena(&s).map_or(String::new(), |a| format!("{}   {}", s.laban.laro.name(), a.name)) }
+                }
                 _ => {
                     let now = s.now();
                     let out = me.is_some_and(|m| m.mode == Mode::Walk && Vec2::new(m.pos.x, m.pos.z).distance(zone.0) > zone.1);
                     color = Some(if out { RED } else if to_go > 0.0 { BLUE } else { PAPER });
-                    let a = if now < s.zone.start as f32 { format!("Liliit ang zone sa {}", clock((s.zone.start as f32 - now) * DT)) } else if now < s.zone.end as f32 { format!("Lumiliit ang zone  {}", clock((s.zone.end as f32 - now) * DT)) } else { "Huling zone".into() };
-                    if out { format!("NASA LABAS KA NG ZONE!   {a}") } else if to_go > 0.0 && me.is_some() { format!("{a}\nLayo sa ligtas na lugar: {to_go:.0} m") } else { a }
+                    let a = if now < s.zone.start as f32 { format!("Zone shrinks in {}", clock((s.zone.start as f32 - now) * DT)) } else if now < s.zone.end as f32 { format!("Zone shrinking  {}", clock((s.zone.end as f32 - now) * DT)) } else { "Final zone".into() };
+                    if out { format!("YOU ARE OUTSIDE THE ZONE!   {a}") } else if to_go > 0.0 && me.is_some() { format!("{a}\nDistance to safety: {to_go:.0} m") } else { a }
                 }
             },
             T::Center => if h.center.0 > 0.0 { h.center.1.clone() } else { String::new() },
             T::Sub => if h.center.0 > 0.0 { h.center.2.clone() } else { String::new() },
-            T::Pick if help.is_some() => format!("Buhayin si {}", s.name(help.unwrap_or(0))),
+            T::Pick if plant.is_some() => plant.unwrap_or_default().into(),
+            T::PickSub if plant.is_some() => {
+                color = Some(GOLD);
+                format!("Hold F for {:.0} seconds", if s.laban.bomb.site.is_none() { PLANT } else { DEFUSE })
+            }
+            T::Pick if help.is_some() => format!("Revive {}", s.name(help.unwrap_or(0))),
             T::PickSub if help.is_some() => {
                 color = Some(GOLD);
-                format!("Hawakan ang F nang {REVIVE:.0} segundo")
+                format!("Hold F for {REVIVE:.0} seconds")
             }
-            T::Pick if crate_.is_some() => "Buksan ang supply crate".into(),
-            T::PickSub if crate_.is_some() => if crate_.is_some_and(|c| c.1) { "Hulog ng eroplano: RPG o mortar, at Lv.3 na gamit".into() } else { "Baril, bala at panangga".into() },
+            T::Pick if crate_.is_some() => "Open the supply crate".into(),
+            T::PickSub if crate_.is_some() => if crate_.is_some_and(|c| c.1) { "Air drop: RPG or mortar, and Lv.3 gear".into() } else { "Guns, ammo and armor".into() },
             T::Layo => {
                 let look = me.filter(|m| m.aim > 0.8 && (m.weapon().stats().scope || m.weapon() == WeaponId::Rpg));
                 look.and_then(|m| s.world.raycast(m.eye(), look_dir(wish.yaw + m.punch[1], wish.pitch + m.punch[0]), 900.0, true)).map_or(String::new(), |h| format!("{:.0} m", h.t))
@@ -747,18 +792,18 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                 (Some((_, secs, far)), Some(m)) => {
                     let ready = m.reload == 0.0 && m.mag[m.slot.min(2) as usize] > 0;
                     color = Some(if ready { PAPER } else { RED });
-                    format!("Layo {far:.0} m   lipad {secs:.1} s   {}", if ready { "CLICK: putok" } else if m.reload > 0.0 { "Ikinakarga..." } else { "Walang bala" })
+                    format!("Range {far:.0} m   flight {secs:.1} s   {}", if ready { "CLICK: fire" } else if m.reload > 0.0 { "Loading..." } else { "No ammo" })
                 }
                 _ => String::new(),
             },
             T::Pick => match (pick, car) {
-                (Some(l), _) if me.is_some_and(|m| swaps(&m, l.item)) => format!("Palitan ng {}", l.item.name()),
+                (Some(l), _) if me.is_some_and(|m| swaps(&m, l.item)) => format!("Swap for {}", l.item.name()),
                 (Some(l), _) => l.item.name(),
                 (_, Some((_, k, hop))) => match hop {
-                    Hop::Drive => format!("Imaneho ang {}", k.stats().name),
-                    Hop::Ride => format!("Sumakay sa {}", k.stats().name),
-                    Hop::Tayo => format!("Itayo ang {}", k.stats().name),
-                    Hop::Hang => format!("Sumabit sa likod ng {}", k.stats().name),
+                    Hop::Drive => format!("Drive the {}", k.stats().name),
+                    Hop::Ride => format!("Get in the {}", k.stats().name),
+                    Hop::Tayo => format!("Flip the {} upright", k.stats().name),
+                    Hop::Hang => format!("Hang on the back of the {}", k.stats().name),
                 },
                 _ => String::new(),
             },
@@ -770,36 +815,36 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                         Item::Gun(w) => if swaps(&m, l.item) {
                             color = Some(GOLD);
                             // ang hawak ang ibababa; kung hindi mahabang baril ang hawak, ang nasa slot 1
-                            format!("Ibababa ang {}", m.slots[if w.melee() { 3 } else if m.slot < 2 { m.slot as usize } else { 0 }].map_or("", |w| w.stats().name))
+                            format!("Drops your {}", m.slots[if w.melee() { 3 } else if m.slot < 2 { m.slot as usize } else { 0 }].map_or("", |w| w.stats().name))
                         } else {
                             w.stats().desc.to_string()
                         },
-                        _ if full => "Puno na o mas maganda ang suot mo".into(),
-                        Item::Vest(v) => format!("Bawas-tama {:.0}%", VEST[v as usize].0 * 100.0),
-                        Item::Helmet(v) => format!("Bawas-tama sa ulo {:.0}%", HELMET[v as usize].0 * 100.0),
-                        Item::Medkit => "Punong buhay sa 6 segundo".into(),
-                        Item::C4 => format!("x{}   dumidikit; RIGHT CLICK para pasabugin", l.n),
-                        Item::Trip => format!("x{}   itapat sa pader o lupa, saka i-click", l.n),
-                        Item::Drone => "K para isuot ang goggles at paliparin".into(),
-                        Item::Bandage => format!("x{}   +15 HP bawat isa", l.n),
+                        _ if full => "Full, or yours is better".into(),
+                        Item::Vest(v) => format!("Damage reduced by {:.0}%", VEST[v as usize].0 * 100.0),
+                        Item::Helmet(v) => format!("Head damage reduced by {:.0}%", HELMET[v as usize].0 * 100.0),
+                        Item::Medkit => "Full health in 6 seconds".into(),
+                        Item::C4 => format!("x{}   sticks; RIGHT CLICK to detonate", l.n),
+                        Item::Trip => format!("x{}   aim at a wall or the ground, then click", l.n),
+                        Item::Drone => "K to put on the goggles and fly".into(),
+                        Item::Bandage => format!("x{}   +15 HP each", l.n),
                         _ => format!("x{}", l.n),
                     }
                 }
-                _ if car.is_some_and(|c| c.2 == Hop::Hang) => "Pwedeng bumaril habang nakasabit".into(),
-                _ if car.is_some_and(|c| c.1.armor()) => "WASD   mouse turret   click kanyon   kanan scope".into(),
-                _ if car.is_some_and(|c| c.1 == Ride::Hukay) => "WASD   mouse braso at ikot   click hampas ng pala".into(),
-                _ if car.is_some_and(|c| c.1 == Ride::Dozer) => "WASD   click angat o baba ng talim".into(),
-                _ if car.is_some() => "WASD   SPACE preno   click busina".into(),
+                _ if car.is_some_and(|c| c.2 == Hop::Hang) => "You can shoot while hanging on".into(),
+                _ if car.is_some_and(|c| c.1.armor()) => "WASD   mouse turret   click cannon   right click scope".into(),
+                _ if car.is_some_and(|c| c.1 == Ride::Hukay) => "WASD   mouse arm and swing   click bucket strike".into(),
+                _ if car.is_some_and(|c| c.1 == Ride::Dozer) => "WASD   click raise or lower the blade".into(),
+                _ if car.is_some() => "WASD   SPACE brake   click horn".into(),
                 _ => String::new(),
             },
             T::Got => h.got.iter().map(|g| g.1.as_str()).collect::<Vec<_>>().join("\n"),
             T::Voice => {
                 let mut l: Vec<String> = talk.heard.iter().map(|i| format!("))) {}", s.name(*i))).collect();
                 if talk.talking {
-                    l.insert(0, "MIC BUKAS".into());
+                    l.insert(0, "MIC ON".into());
                 }
                 if talk.deaf {
-                    l.push("Naka-mute ang boses ng iba (N)".into());
+                    l.push("Other voices muted (N)".into());
                 }
                 color = Some(if talk.talking { GOLD } else { GREEN });
                 l.join("\n")
@@ -816,35 +861,36 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                         } else {
                             color = Some(PAPER);
                         }
-let base = format!("{:.0} km/h      Kondisyon {hp}%", c.map_or(0.0, |c| c.now.speed.abs() * 3.6));
+let base = format!("{:.0} km/h      Condition {hp}%", c.map_or(0.0, |c| c.now.speed.abs() * 3.6));
                         // mga pindutan: sa unang ilang segundo lang
                         if h.ride > 10.0 {
                             base
                         } else if m.mount.is_some() {
-                            format!("{base}      Click  Machine gun      Kanan  Tutok      R  Palit sinturon      E  Upuan      F  Baba")
+                            format!("{base}      Click  Machine gun      Right click  Aim      R  New belt      E  Seat      F  Exit")
                         } else if m.car.is_none() {
-                            format!("{base}      E  Lipat upuan      F  Baba")
+                            format!("{base}      E  Change seat      F  Exit")
                         } else if c.is_some_and(|c| c.now.kind.armor()) {
-                            format!("{base}      Mouse  Turret      Click  Kanyon      Kanan  Scope      SPACE  Preno      E  Upuan      F  Baba")
+                            format!("{base}      Mouse  Turret      Click  Cannon      Right click  Scope      SPACE  Brake      E  Seat      F  Exit")
                         } else if c.is_some_and(|c| c.now.kind == Ride::Hukay) {
-                            format!("{base}      Mouse  Ikot at braso      Click  Hampas ng pala      Kanan  Busina      F  Baba")
+                            format!("{base}      Mouse  Swing and arm      Click  Bucket strike      Right click  Horn      F  Exit")
                         } else if c.is_some_and(|c| c.now.kind == Ride::Dozer) {
-                            format!("{base}      Click  Angat o baba ng talim      Kanan  Busina      E  Upuan      F  Baba")
+                            format!("{base}      Click  Raise or lower blade      Right click  Horn      E  Seat      F  Exit")
                         } else if c.is_some_and(|c| c.now.kind == Ride::Jeep) {
-                            format!("{base}      SPACE  Preno      Click  Busina      Kanan  Bomba      E  Upuan      F  Baba")
+                            format!("{base}      SPACE  Brake      Click  Horn      Right click  Rev      E  Seat      F  Exit")
                         } else {
-                            format!("{base}      SPACE  Preno      Click  Busina      E  Upuan      F  Baba")
+                            format!("{base}      SPACE  Brake      Click  Horn      E  Seat      F  Exit")
                         }
                     }
-                    Mode::Plane => "SPACE  Tumalon      M  Mapa".into(),
-                    Mode::Fall => format!("{up:.0} m      {:.0} km/h      {}", m.vel.length() * 3.6, if up < 230.0 { "SPACE  Parachute" } else { "W + tumingin sa ibaba: mas mabilis" }),
-                    _ => format!("{up:.0} m      WASD  Maniobra      CTRL  Bumaba agad"),
+                    Mode::Plane => "SPACE  Jump      M  Map".into(),
+                    Mode::Fall => format!("{up:.0} m      {:.0} km/h      {}", m.vel.length() * 3.6, if up < 230.0 { "SPACE  Parachute" } else { "W + look down: faster" }),
+                    _ => format!("{up:.0} m      WASD  Steer      CTRL  Drop faster"),
                 }
             }),
-            T::Watch => if s.phase == Phase::Lobby { String::new() } else { s.watch.map_or("Hinihintay ang susunod na laban".into(), |w| format!("Pinapanood si {}      ESC para umalis", s.name(w))) },
+            T::Watch if small && s.balik.is_some() && s.phase == Phase::Playing => format!("Respawn in {:.0}      Pick a loadout with 1 to 8", ((s.balik.unwrap_or(0) as f32 - s.now()) * DT).max(0.0).ceil()),
+            T::Watch => if s.phase == Phase::Lobby { String::new() } else { s.watch.map_or("Waiting for the next match".into(), |w| format!("Watching {}      ESC to leave", s.name(w))) },
             T::Net => format!("{:.0} FPS   {} ms   loss {:.0}%", *fps, s.ping(), s.loss() * 100.0),
-            T::Hint => if s.phase == Phase::Lobby { "F pulot / sakay   SPACE talon o tawid sa railing at bintana   CTRL yuko   Z dapa   SHIFT takbo\nH gamot   V boses   N mute   M mapa   TAB listahan   T chat   ESC menu".into() } else { String::new() },
-            T::Say => if typing.chat { format!("Sabihin: {}_", typing.text) } else { String::new() },
+            T::Hint => if s.phase == Phase::Lobby { "F pick up / enter   SPACE jump or vault   CTRL crouch   Z prone   SHIFT sprint\nH heal   V voice   N mute   M map   TAB scoreboard   T chat   ESC menu".into() } else { String::new() },
+            T::Say => if typing.chat { format!("Say: {}_", typing.text) } else { String::new() },
         };
         if text.0 != v {
             text.0 = v;
@@ -943,14 +989,14 @@ pub fn marks(
 
 /// Compass, maliit at malaking mapa, zone, eroplano at mga kakampi.
 pub fn maps(
-    session: Option<Res<Session>>, wish: Res<Wish>, tutok: Res<crate::lipad::Tutok>, keys: Res<ButtonInput<KeyCode>>, mut big: ResMut<BigMap>, mut h: ResMut<HudState>, time: Res<Time>, mut pings: Query<(&PingTick, &mut Node, &mut Visibility, &mut BackgroundColor), (Without<Tick>, Without<Pin>, Without<MiniImage>, Without<BigUi>)>, cam: Query<&GlobalTransform, With<MainCam>>, mut ticks: Query<(&Tick, &mut Node, &mut Visibility), (Without<MiniImage>, Without<Pin>)>,
-    mut mini: Query<&mut Node, (With<MiniImage>, Without<Pin>)>, mut ui: Query<&mut Visibility, (With<BigUi>, Without<Tick>, Without<Pin>)>, mut pins: Query<(&Pin, &mut Node, &mut Visibility, Option<&mut UiTransform>, Option<&mut BackgroundColor>), Without<Tick>>,
+    session: Option<Res<Session>>, wish: Res<Wish>, tutok: Res<crate::lipad::Tutok>,
+    (mut big_img, mut names, mut tag): (Query<&mut ImageNode, With<BigImage>>, Query<&mut Visibility, (With<Lugar>, Without<BigUi>, Without<Tick>, Without<Pin>, Without<PingTick>)>, Query<&mut Text, With<AliveTag>>), mut big: ResMut<BigMap>, mut h: ResMut<HudState>, time: Res<Time>, mut pings: Query<(&PingTick, &mut Node, &mut Visibility, &mut BackgroundColor), (Without<Tick>, Without<Pin>, Without<MiniImage>, Without<BigUi>)>, cam: Query<&GlobalTransform, With<MainCam>>, mut ticks: Query<(&Tick, &mut Node, &mut Visibility), (Without<MiniImage>, Without<Pin>)>,
+    mut mini: Query<&mut Node, (With<MiniImage>, Without<Pin>)>, mut ui: Query<&mut Visibility, (With<BigUi>, Without<Tick>, Without<Pin>)>, mut pins: Query<(&Pin, &mut Node, &mut Visibility, Option<&mut UiTransform>, Option<&mut BackgroundColor>, Option<&mut BorderColor>), Without<Tick>>,
 ) {
     let Some(s) = session else {
         big.0 = false;
         return;
     };
-    let _ = keys;
     let dt = time.delta_secs();
     for x in &mut h.shots {
         x.0 -= dt / if x.3 { 3.5 } else { 2.4 };
@@ -971,13 +1017,14 @@ pub fn maps(
         _ => (cam.single().map_or(Vec3::ZERO, |c| c.translation()), wish.yaw),
     };
     let to = s.zone.to;
+    let arena = crate::laro::arena(&s);
     for (t, mut n, mut v) in &mut ticks {
         // hilaga = -z; lumalaki ang degrees pakanan
         let bearing = if t.0 >= 0 { (t.0 as f32).to_radians() } else { (to.0.x - here.x).atan2(-(to.0.y - here.z)) };
         let d = bearing + yaw;
         let d = d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU;
         let half = if t.0 >= 0 { 20.0 } else { 4.0 };
-        let hide = t.0 < 0 && (s.zone.stage == 0 || Vec2::new(here.x, here.z).distance(to.0) < to.1);
+        let hide = t.0 < 0 && (arena.is_some() || s.zone.stage == 0 || Vec2::new(here.x, here.z).distance(to.0) < to.1);
         v.set_if_neq(on(d.abs() < 1.1 && !hide));
         n.left = px(210.0 + d.to_degrees() * 4.0 - half);
     }
@@ -994,21 +1041,32 @@ pub fn maps(
         n.left = px(210.0 + (d.to_degrees() * 4.0).clamp(-205.0, 205.0) - 2.5);
         c.0 = if boom { GOLD } else { RED }.with_alpha((left * 1.6).min(1.0));
     }
-    let k = MINI / 2.0 / MINI_R;
+    // sa maliit na mapa ay mas malapit ang tanaw
+    let near = if arena.is_some() { MINI_SMALL } else { MINI_R };
+    let k = MINI / 2.0 / near;
     for mut n in &mut mini {
+        (n.width, n.height) = (px(MAP * k), px(MAP * k));
         n.left = px(MINI / 2.0 - (here.x + MAP / 2.0) * k);
         n.top = px(MINI / 2.0 - (here.z + MAP / 2.0) * k);
     }
+    // malaking mapa: ang arena lang ang ipinapakita
+    let (big_mid, big_w) = arena.map_or((Vec2::ZERO, MAP), |a| (a.mid, a.r * 2.3));
+    for mut i in &mut big_img {
+        let r = arena.is_some().then(|| Rect::from_center_size(big_mid + MAP / 2.0, Vec2::splat(big_w)));
+        if i.rect != r { i.rect = r; }
+    }
+    for mut v in &mut names { v.set_if_neq(on(arena.is_none())); }
+    for mut t in &mut tag { let n = if arena.is_some() { "DEATHS" } else { "ALIVE" }; if t.0 != n { t.0 = n.into(); } }
     let now = s.zone.now(s.now());
     let plane = s.plane_now();
     let mates: Vec<_> = s.roster.values().filter(|p| s.mate(p.id)).filter_map(|p| s.remotes.get(&p.id).and_then(|r| r.now)).filter(|v| v.flags & F_ALIVE != 0).collect();
-    for (p, mut n, mut v, tf, bg) in &mut pins {
+    for (p, mut n, mut v, tf, bg, edge) in &mut pins {
         let (is_big, aim) = (p.on == Map::Big, tutok.0.map(|t| t.0));
         let active = match p.on { Map::Mini => true, Map::Big => big.0, Map::Mortar => aim.is_some() };
         // gitna at sukat ng mapang ito
-        let (mid, side, k, reach) = if p.on == Map::Mortar { (aim.unwrap_or(here), TUTOK, TUTOK / 2.0 / TUTOK_R, TUTOK_R) } else { (here, MINI, k, MINI_R) };
+        let (mid, side, k, reach) = if p.on == Map::Mortar { (aim.unwrap_or(here), TUTOK, TUTOK / 2.0 / TUTOK_R, TUTOK_R) } else { (here, MINI, k, near) };
         // pwesto: metro papunta sa px (maliit) o porsiyento (malaki)
-        let at = |x: f32, z: f32| if is_big { (percent((x / MAP + 0.5) * 100.0), percent((z / MAP + 0.5) * 100.0)) } else { (px(side / 2.0 + (x - mid.x) * k), px(side / 2.0 + (z - mid.z) * k)) };
+        let at = |x: f32, z: f32| if is_big { (percent(((x - big_mid.x) / big_w + 0.5) * 100.0), percent(((z - big_mid.y) / big_w + 0.5) * 100.0)) } else { (px(side / 2.0 + (x - mid.x) * k), px(side / 2.0 + (z - mid.z) * k)) };
         // lampas sa gilid ng maliit na mapa: idikit sa gilid
         let clamp = |x: f32, z: f32| {
             let (dx, dz) = (x - mid.x, z - mid.z);
@@ -1071,6 +1129,24 @@ pub fn maps(
                     None => show = false,
                 }
             }
+            What::Punto(i) => {
+                let l = s.laban;
+                let k = i as usize;
+                let p = arena.and_then(|a| match l.laro {
+                    Laro::Abc if k < 3 => Some((a.points[k], l.points[k].owner.map_or(PAPER, |o| if o == s.squad() { BLUE } else { RED }))),
+                    Laro::Bomba if k < 2 => Some((a.sites[k], if l.bomb.site == Some(i) { RED } else { GOLD })),
+                    Laro::Bomba if k == 3 && s.phase == Phase::Playing && l.bomb.site.is_none() && l.bomb.carrier.is_none() && s.squad() == l.attack => Some((unpack_pos(l.bomb.pos), GOLD)),
+                    _ => None,
+                });
+                match p {
+                    Some((a, c)) => {
+                        let (x, z, _) = clamp(a.x, a.z);
+                        place(&mut n, x, z, 9.0);
+                        if let Some(mut b) = edge { b.set_if_neq(BorderColor::all(c)); }
+                    }
+                    None => show = false,
+                }
+            }
             What::Target => {
                 let r = WeaponId::Mortar.stats().blast.map_or(8.0, |b| b.0) * k;
                 (n.width, n.height) = (px(r * 2.0), px(r * 2.0));
@@ -1078,9 +1154,9 @@ pub fn maps(
             }
             What::Now | What::Next => {
                 let (c, r) = if p.what == What::Now { now } else { s.zone.to };
-                show &= s.zone.stage > 0 && r > 0.6;
+                show &= s.zone.stage > 0 && r > 0.6 && (p.what == What::Now || arena.is_none());
                 (n.left, n.top) = at(c.x - r, c.y - r);
-                let w = if is_big { percent(r * 2.0 / MAP * 100.0) } else { px(r * 2.0 * k) };
+                let w = if is_big { percent(r * 2.0 / big_w * 100.0) } else { px(r * 2.0 * k) };
                 (n.width, n.height) = (w, w);
             }
             What::Plane => match plane {
@@ -1141,7 +1217,7 @@ pub fn tags(win: Query<&Window>, session: Option<Res<Session>>, scale: Res<UiSca
                 let k = c.logical_viewport_size().map_or(1.0, |v| win.single().map_or(1.0, |w| w.width() / v.x));
                 let p = p * k / scale.0;
                 let down = r.flags & F_DOWN != 0;
-                let name = if mate && down { format!("{}  NAKADOWN {:.0}s  {:.0} m", info.name, s.left_of(id, r.blood), d) } else if mate { format!("{}  {:.0} m", info.name, d) } else if down { format!("{}  NAKADOWN", info.name) } else { info.name.clone() };
+                let name = if mate && down { format!("{}  DOWN {:.0}s  {:.0} m", info.name, s.left_of(id, r.blood), d) } else if mate { format!("{}  {:.0} m", info.name, d) } else if down { format!("{}  DOWN", info.name) } else { info.name.clone() };
                 (n.left, n.top) = (px(p.x - name.len() as f32 * 3.4), px(p.y - 16.0));
                 if text.0 != name {
                     text.0 = name;
@@ -1206,7 +1282,11 @@ pub fn board(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, session: O
     let show = keys.pressed(KeyCode::Tab) || demo.is_some_and(|d| d.board);
     v.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
     // resulta
-    let r = s.result;
+    // maliliit na mapa: panalo o talo ang buong panig
+    let r = match s.phase {
+        Phase::Ended(w) if !s.royale() => Some((if w.is_none() { 0 } else if w == Some(s.squad()) { 1 } else { 2 }, 0, s.id.and_then(|i| s.roster.get(&i)).map_or(0, |p| p.kills))),
+        _ => s.result.filter(|_| s.royale()),
+    };
     *since = if r.is_some() { *since + time.delta_secs() } else { 0.0 };
     let on = r.is_some() && !show && (*since < 9.0 || matches!(s.phase, Phase::Ended(_)));
     rv.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
@@ -1216,7 +1296,18 @@ pub fn board(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, session: O
         if let Some((place, of, kills)) = r {
             commands.entity(re).with_children(|p| {
                 let sh = TextShadow { offset: Vec2::splat(2.0), color: Color::srgba(0.0, 0.0, 0.0, 0.8) };
-                p.spawn((Text::new(if place == 1 { "IKAW ANG HULING NAKATAYO" } else { "TAPOS NA ANG LABAN MO" }), lib.title(if place == 1 { 34.0 } else { 24.0 }), TextColor(if place == 1 { GOLD } else { PAPER }), sh));
+                if of == 0 {
+                    let c = [PAPER, GOLD, RED][place as usize];
+                    p.spawn((Text::new(["DRAW", "VICTORY", "DEFEAT"][place as usize]), lib.title(84.0), TextColor(c), sh));
+                    let l = s.laban;
+                    let top = s.roster.values().max_by_key(|p| (p.kills, u16::MAX - p.deaths));
+                    let line = if l.laro.teams() { let me = s.squad().min(1) as usize; format!("{} : {}", l.score[me], l.score[1 - me]) } else { top.map_or(String::new(), |t| format!("{} wins with {} kills", t.name, t.kills)) };
+                    p.spawn((Text::new(line), lib.title(34.0), TextColor(PAPER), sh));
+                    let d = s.id.and_then(|i| s.roster.get(&i)).map_or(0, |p| p.deaths);
+                    p.spawn((Text::new(format!("{kills} kills   {d} deaths{}", if l.laro.teams() { top.map_or(String::new(), |t| format!("      Top player: {} ({})", t.name, t.kills)) } else { String::new() })), lib.text(18.0), TextColor(DIM), sh));
+                    return;
+                }
+                p.spawn((Text::new(if place == 1 { "LAST ONE STANDING" } else { "YOUR MATCH IS OVER" }), lib.title(if place == 1 { 34.0 } else { 24.0 }), TextColor(if place == 1 { GOLD } else { PAPER }), sh));
                 p.spawn((Text::new(format!("#{place}")), lib.title(92.0), TextColor(if place == 1 { GOLD } else { PAPER }), sh)).with_child((TextSpan::new(format!(" / {of}")), lib.title(34.0), TextColor(DIM)));
                 p.spawn((Text::new(format!("{kills} kills")), lib.title(26.0), TextColor(PAPER), sh));
             });
@@ -1230,9 +1321,12 @@ pub fn board(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, session: O
     (last.0, last.1) = (show, rev);
     commands.entity(e).despawn_related::<Children>();
     let mut l: Vec<_> = s.roster.values().collect();
-    l.sort_by_key(|p| (!p.alive, std::cmp::Reverse(p.kills), p.id));
+    let small = !s.royale();
+    let teams = s.laban.laro.teams();
+    if small { l.sort_by_key(|p| (teams && p.squad != s.squad(), std::cmp::Reverse(p.kills), p.deaths, p.id)) } else { l.sort_by_key(|p| (!p.alive, std::cmp::Reverse(p.kills), p.id)) }
+    let cols: Vec<&[&PlayerInfo]> = if teams { let n = l.iter().take_while(|p| p.squad == s.squad()).count(); let (a, b) = l.split_at(n); vec![a, b] } else { l.chunks(20).collect() };
     commands.entity(e).with_children(|p| {
-        for col in l.chunks(20) {
+        for (side, col) in cols.into_iter().enumerate() {
             p.spawn((Node { width: px(330), flex_direction: FlexDirection::Column, padding: UiRect::all(px(10)), row_gap: px(1), border: UiRect::top(px(3)), ..default() }, BackgroundColor(Color::srgba(0.03, 0.04, 0.04, 0.86)), BorderColor::all(GOLD))).with_children(|p| {
                 let row = |p: &mut ChildSpawnerCommands, cells: [String; 4], c: Color, me: bool| {
                     p.spawn((Node { padding: UiRect::axes(px(6), px(1)), ..default() }, BackgroundColor(if me { Color::srgba(1.0, 1.0, 1.0, 0.13) } else { Color::NONE }))).with_children(|p| {
@@ -1241,10 +1335,14 @@ pub fn board(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, session: O
                         }
                     });
                 };
-                row(p, ["Pangalan".into(), "Kills".into(), "".into(), "Ping".into()], DIM, false);
+                if teams {
+                    let me = s.squad().min(1) as usize;
+                    p.spawn((Text::new(format!("{}      {}", if side == 0 { "YOUR TEAM" } else { "ENEMY TEAM" }, s.laban.score[if side == 0 { me } else { 1 - me }])), lib.title(18.0), TextColor(if side == 0 { BLUE } else { RED })));
+                }
+                row(p, ["Name".into(), "Kills".into(), if small { "Deaths".into() } else { "".into() }, "Ping".into()], DIM, false);
                 for i in col {
                     let c = if !i.alive { DIM.with_alpha(0.55) } else if s.mate(i.id) { GREEN } else { PAPER };
-                    row(p, [i.name.clone(), i.kills.to_string(), if i.alive { "Buhay".into() } else { "Tapos".into() }, if i.bot { "-".into() } else { i.ping.to_string() }], c, Some(i.id) == s.id);
+                    row(p, [i.name.clone(), i.kills.to_string(), if small { i.deaths.to_string() } else if i.alive { "Alive".into() } else { "Out".into() }, if i.bot { "-".into() } else { i.ping.to_string() }], c, Some(i.id) == s.id);
                 }
             });
         }

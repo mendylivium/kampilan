@@ -1,43 +1,48 @@
-Mga nakikita sa update card ng laro. Isang bahagi bawat bersyon: "## bersyon", tapos mga linyang may "- ".
+Shown on the game's update card. One section per version: "## version", then lines starting with "- ".
+
+## 0.4.6
+- Four new modes: Team Deathmatch, Free for All, Capture Points (A, B, C) and Bomb Site
+- Four small maps for them: Talipapa, Daungan, Kuta and Baryo
+- Eight loadouts, quick respawns, a new scoreboard and markers for every objective
+- The game, the updater and the installer are now in English
+- New C-130 with spinning propellers, and a new parachute
+- New muzzle flashes, different on every shot and every gun
 
 ## 0.4.5
-- Sa mismong dulo na ng baril nagsisimula ang guhit ng bala, sa iyo man o sa kakampi, 1st at 3rd person
-- Tatamaan ka na sa loob ng tindahan at gusaling tatlong palapag kapag gumuho; dati ay naiaangat ka sa bubong
-- May damage na rin kapag nawala ang sahig na tinatapakan mo
+- Bullet trails start at the tip of the gun, for you and your teammates, in first and third person
+- A collapsing store or three-storey building now hurts you; before, it could lift you to the roof
+- Losing the floor under your feet hurts too
 
 ## 0.4.4
-- Nawawasak na ang mga gusali at pader: butas sa mismong tinamaan, sa dingding, sahig o bubong
-- Kapag naubos ang mga dingding ng isang palapag, guguho ang nasa itaas. Mag-ingat, nakamamatay ang mabagsakan
-- Lumulusot sa bahay ang tanke, bulldozer at backhoe; nababasag ng jeep, pickup at truck ang pader
-- Tumataob ang mga sasakyan sa mabilis na liko, malakas na bangga at pagsabog. Pindutin ang F para itayo
-- Pumili ng character sa menu, may larawan na bawat isa
+- Buildings and walls break where they are hit: walls, floors and roofs
+- When a floor loses its walls, everything above it comes down. It can kill you
+- The tank, bulldozer and backhoe drive through houses; a jeep, pickup or truck breaks concrete fences
+- Vehicles roll over in fast turns, hard crashes and blasts. Press F to set them upright
+- Choose your character in the menu, each with a picture
 
 ## 0.4.3
-- C4: idikit sa pader o sasakyan, tapos pasabugin gamit ang remote (kanang click)
-- Trip bomb: may alambreng sasabog kapag may dumaan na kalaban
-- Pickup 4x4: apat sa loob, apat sa likod, at may decal na missyoubibi
-- Truck na may bukas na kargahan: walo ang sakay
+- C4: stick it on a wall or a vehicle, then set it off with the remote (right click)
+- Trip bomb: a wire that goes off when an enemy crosses it
+- Pickup 4x4: four inside, four in the bed, with the missyoubibi decal
+- Truck with an open cargo bed for eight
 
 ## 0.4.2
-- Bagong damit ng mga babae: shorts, tube top, at jersey na may shorts
-- Mas makatotohanang buhok, may pinong hibla at kintab
-- Gumagalaw na ang buhok sa takbo, talon, skydive at hangin
+- New clothes for the women: shorts, tube tops, and a jersey with shorts
+- More realistic hair with fine strands and shine
+- Hair moves when you run, jump, skydive and in the wind
 
 ## 0.4.1
-- Bagong mukha at buhok ng lahat ng sampung tauhan
-- Pare-pareho na ang sukat ng katawan: isa sa babae, isa sa lalaki
-- Kita pa rin ang mahabang buhok kapag may suot na helmet
+- New faces and hair for all ten characters
+- One body size for the women and one for the men
+- Long hair still shows under a helmet
 
 ## 0.4.0
-- Sampung bagong tauhan: iba-iba ang mukha, katawan, buhok at gayak
-- Mas natural na takbo, talon, lapag at hawak, hanggang mga daliri
-- Granada: may guhit at bilog kung saan babagsak, at mas malayo kapag tumalon
-- Totoong skydive, at bagong parachute na may mga tali at bag
-- Benda na walang hawak na baril, at kusang 3rd person sa sasakyan
+- New skydive and parachute
+- Better characters, bandaging and folded vests on the ground
 
 ## 0.3.5
-- Update sa loob ng laro, at maliit na installer
-- Wala nang kurap ang screen sa Medium pataas
-- Tanke: scope sa kanang click, at gumagalaw na ang belt
-- Nakadown: nakasalampak at hawak ang sugat, nakakausog nang mabagal
-- FPV drone at gunner ng tanke (mula 0.3.4)
+- Updates inside the game, and a small installer
+- No more blinking screen on Medium and up
+- Tank: scope on right click, and moving tracks
+- Downed players sit and hold the wound, and can slide slowly
+- FPV drone and tank gunner (from 0.3.4)

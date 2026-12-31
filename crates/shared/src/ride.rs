@@ -86,7 +86,7 @@ impl Ride {
                 plates: &[([-0.52, 0.26, 0.62], [0.52, 0.90, 1.22]), ([-0.52, 0.26, -1.22], [0.52, 0.72, -0.50]), ([-0.50, 0.24, -0.50], [0.50, 0.34, 0.62]), ([-0.50, 1.66, -1.24], [0.50, 1.76, 0.62])],
             },
             Ride::Tank => &RideStats {
-                name: "TANKE KALABAW", file: "tank", hull: &[(-0.35, 1.75), (0.35, 1.75), (0.0, 0.0), (-0.35, -1.75), (0.35, -1.75)], radius: 1.15, tall: 2.5,
+                name: "KALABAW TANK", file: "tank", hull: &[(-0.35, 1.75), (0.35, 1.75), (0.0, 0.0), (-0.35, -1.75), (0.35, -1.75)], radius: 1.15, tall: 2.5,
                 wheels: &[(-1.18, 1.95, 0.34), (1.18, 1.95, 0.34), (-1.18, -1.95, 0.34), (1.18, -1.95, 0.34)], steers: 0, paints: 2, base: 3.6, top: 12.5, accel: 3.4, turn: 0.55, hp: 5600.0,
                 // driver sa loob (siya rin ang sa turret), gunner na nakatayo sa hatch ng turret, at dalawang pasahero sa likod
                 seats: &[(0.0, 1.30, 0.40, 0.0), (HATCH.x, HATCH.y, HATCH.z, 0.0), (0.95, 1.62, -1.95, -Q), (-0.95, 1.62, -1.95, Q)],

@@ -17,6 +17,8 @@ pub struct Settings {
     pub username: String,
     pub address: String,
     pub look: u8,
+    /// Klase sa maliliit na mapa (KLASE).
+    pub klase: u8,
     pub squad: u8,
     /// Kusang pumulot ng bala at gamit.
     pub autoloot: bool,
@@ -60,7 +62,7 @@ impl Effects {
         let (medium, high, ultra) = (q >= Quality::Medium, q >= Quality::High, q >= Quality::Ultra);
         Effects { soft: high, ao: high, sss: medium, reflect: ultra, gpu: medium, volume: high, blur: high, grade: medium, bloom: medium, shock: medium, hair: true, guho: medium }
     }
-    pub const NAMES: [&'static str; 12] = ["Soft shadows", "Ambient occlusion", "Subsurface (balat)", "Planar reflection", "GPU particles", "Volumetric light", "Motion blur", "Color grade", "Bloom", "Shockwave ng sabog", "Gumagalaw na buhok", "Tipak at alikabok"];
+    pub const NAMES: [&'static str; 12] = ["Soft shadows", "Ambient occlusion", "Subsurface (skin)", "Planar reflection", "GPU particles", "Volumetric light", "Motion blur", "Color grade", "Bloom", "Explosion shockwave", "Moving hair", "Debris and dust"];
     pub fn at(&mut self, i: usize) -> &mut bool {
         [&mut self.soft, &mut self.ao, &mut self.sss, &mut self.reflect, &mut self.gpu, &mut self.volume, &mut self.blur, &mut self.grade, &mut self.bloom, &mut self.shock, &mut self.hair, &mut self.guho].into_iter().nth(i).unwrap()
     }
@@ -83,7 +85,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             name: "Player".into(), sensitivity: 1.0, volume: 0.7, fov: 80.0, quality: Quality::High, detected: false, fullscreen: false,
-            master: "http://127.0.0.1:8080".into(), username: String::new(), address: "127.0.0.1:27100".into(), look: 0, squad: 1, autoloot: true, voice: Voice::Push, voice_vol: 1.0, render: 1.0, fps: 0, third: false, fx: Effects::default(),
+            master: "http://127.0.0.1:8080".into(), username: String::new(), address: "127.0.0.1:27100".into(), look: 0, klase: 0, squad: 1, autoloot: true, voice: Voice::Push, voice_vol: 1.0, render: 1.0, fps: 0, third: false, fx: Effects::default(),
         }
     }
 }

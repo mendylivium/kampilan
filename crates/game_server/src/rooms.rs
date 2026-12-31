@@ -128,7 +128,7 @@ impl Hall {
     }
     fn list(&mut self, c: u64) {
         let list = self.rooms.values().zip(self.rooms.keys()).filter(|(r, _)| r.code.is_none()).map(|(r, id)| RoomInfo {
-            id: *id, name: r.name.clone(), host: r.host.and_then(|h| self.guests.get(&h)).map_or(String::new(), |g| g.who.clone()), players: r.game.humans() as u8, max: r.game.cfg.seats as u8, bots: r.game.bots() as u8, squad: r.game.cfg.squad as u8,
+            id: *id, laro: r.game.cfg.laro, name: r.name.clone(), host: r.host.and_then(|h| self.guests.get(&h)).map_or(String::new(), |g| g.who.clone()), players: r.game.humans() as u8, max: r.game.cfg.seats as u8, bots: r.game.bots() as u8, squad: r.game.cfg.squad as u8,
             phase: r.game.phase, alive: r.game.living().0,
         }).take(60).collect();
         let m = ServerMsg::Rooms { server: self.cfg.name.clone(), list, online: self.guests.len() as u16 };
@@ -154,7 +154,7 @@ impl Hall {
             }
             g.tries.1 += 1;
             if g.tries.1 > 12 {
-                return self.deny(c, "Sobrang daming subok. Maghintay ng isang minuto.");
+                return self.deny(c, "Too many tries. Wait one minute.");
             }
         }
         match q {
@@ -179,14 +179,14 @@ impl Hall {
                 }
                 g.who = clean(&who, 16);
                 if self.rooms.len() >= self.cfg.rooms {
-                    return self.deny(c, "Puno na ang rooms ng server. Sumali muna sa iba o subukan ulit mamaya.");
+                    return self.deny(c, "The server has no free rooms. Join another one or try again later.");
                 }
                 if self.load.0 > BUSY {
-                    return self.deny(c, "Abala ang server ngayon. Subukan ulit mamaya.");
+                    return self.deny(c, "The server is busy. Try again later.");
                 }
                 let name = clean(&rules.name, 24);
-                let name = if name.is_empty() { format!("Room ni {}", g.who) } else { name };
-                let rules = Rules { name: name.clone(), squad: rules.squad.clamp(1, 4), max: rules.max.clamp(2, MAX_PLAYERS as u8), bots: rules.bots.min(MAX_PLAYERS as u8), skill: rules.skill.min(100), ..rules };
+                let name = if name.is_empty() { format!("{}'s room", g.who) } else { name };
+                let rules = Rules { name: name.clone(), squad: rules.squad.clamp(1, 4), max: rules.max.clamp(2, if rules.laro.royale() { MAX_PLAYERS as u8 } else { SMALL_MAX }), bots: rules.bots.min(MAX_PLAYERS as u8), skill: rules.skill.min(100), ..rules };
                 let code = rules.private.then(|| {
                     let mut rng = rand::rng();
                     loop {
@@ -197,7 +197,7 @@ impl Hall {
                     }
                 });
                 let cfg = Config {
-                    name: name.clone(), fill: rules.bots as usize, squad: rules.squad as usize, skill: rules.skill as f32 / 100.0, sky: rules.sky, seats: rules.max as usize,
+                    name: name.clone(), fill: rules.bots as usize, squad: if rules.laro.royale() { rules.squad as usize } else { 1 }, laro: rules.laro, arena: rules.arena, skill: rules.skill as f32 / 100.0, sky: rules.sky, seats: rules.max as usize,
                     // private: hihintayin ang host; public: kusang aalis
                     hold: rules.private, lobby: 60.0, ..self.cfg.clone()
                 };
@@ -205,7 +205,7 @@ impl Hall {
                 game.fill_bots();
                 let id = self.next;
                 self.next += 1;
-                log::info!("room #{id} '{name}' {} gawa ni {}", if code.is_some() { "private" } else { "public" }, self.guests[&c].who);
+                log::info!("room #{id} '{name}' {} created by {}", if code.is_some() { "private" } else { "public" }, self.guests[&c].who);
                 self.rooms.insert(id, Room { name, code, host: Some(c), rules: Some(rules), game, empty: 0, out: vec![] });
                 self.enter(c, id);
             }
@@ -217,11 +217,11 @@ impl Hall {
                 match self.rooms.get(&id) {
                     Some(r) if r.code.is_none() => {
                         if !self.enter(c, id) {
-                            self.deny(c, "Puno na ang room na iyan.");
+                            self.deny(c, "That room is full.");
                         }
                     }
                     _ => {
-                        self.deny(c, "Sarado na ang room na iyan.");
+                        self.deny(c, "That room has closed.");
                         self.list(c);
                     }
                 }
@@ -235,10 +235,10 @@ impl Hall {
                 match self.rooms.iter().find(|(_, r)| r.code.as_deref() == Some(code.as_str())).map(|x| *x.0) {
                     Some(id) => {
                         if !self.enter(c, id) {
-                            self.deny(c, "Puno na ang room na iyan.");
+                            self.deny(c, "That room is full.");
                         }
                     }
-                    None => self.deny(c, "Walang room na may ganyang code."),
+                    None => self.deny(c, "No room has that code."),
                 }
             }
         }
@@ -263,7 +263,7 @@ impl Hall {
             self.rooms.retain(|id, r| {
                 r.empty = if r.game.humans() == 0 { r.empty + 1 } else { 0 };
                 if r.empty >= EMPTY {
-                    log::info!("isinara ang room #{id} '{}'", r.name);
+                    log::info!("closed room #{id} '{}'", r.name);
                 }
                 r.empty < EMPTY
             });
@@ -343,7 +343,7 @@ pub fn run(cfg: Config, stop: Arc<AtomicBool>, ready: impl FnOnce(SocketAddr)) -
                     }
                 }
                 ServerEvent::ClientDisconnected { client_id, reason } => {
-                    log::info!("client {client_id} umalis: {reason}");
+                    log::info!("client {client_id} left: {reason}");
                     hall.disconnect(client_id);
                 }
             }
@@ -381,7 +381,7 @@ pub fn run(cfg: Config, stop: Arc<AtomicBool>, ready: impl FnOnce(SocketAddr)) -
         let ms = now.elapsed().as_secs_f32() * 1000.0;
         hall.load = (hall.load.0 + (ms - hall.load.0) * 0.02, hall.load.1.max(ms));
         if hall.cfg.rooms > 0 && hall.tick % (TICK_HZ * 60) == 0 {
-            log::info!("rooms {}  tao {}  tick {:.1} ms (pinakamatagal {:.1})", hall.rooms.len(), hall.guests.len(), hall.load.0, hall.load.1);
+            log::info!("rooms {}  players {}  tick {:.1} ms (longest {:.1})", hall.rooms.len(), hall.guests.len(), hall.load.0, hall.load.1);
             hall.load.1 = 0.0;
         }
         if let Some(link) = &link {
@@ -408,7 +408,7 @@ mod tests {
         Hall::new(Config { rooms: 3, fill: 0, ..Default::default() })
     }
     fn rules(private: bool) -> Rules {
-        Rules { name: "Tropa".into(), private, squad: 2, max: 4, bots: 6, skill: 50, sky: None }
+        Rules { name: "Tropa".into(), private, squad: 2, max: 4, bots: 6, skill: 50, sky: None, laro: Laro::Royale, arena: ANY_MAP }
     }
     fn got(h: &mut Hall, c: u64) -> Vec<ServerMsg> {
         let mut v = vec![];
@@ -472,7 +472,7 @@ mod tests {
         assert!(!chat(got(&mut h, 2)) && !chat(got(&mut h, 9)));
         // panghuhula ng code: nahihinto
         let last = (0..20).map(|_| ask(&mut h, 9, RoomReq::Code { who: "z".into(), code: "AAAAA".into() })).last().unwrap();
-        assert!(last.iter().any(|m| matches!(m, ServerMsg::Denied(w) if w.contains("Sobrang"))));
+        assert!(last.iter().any(|m| matches!(m, ServerMsg::Denied(w) if w.contains("Too many"))));
         // public: kusang nagsisimula
         for _ in 0..60 * 63 { h.step(); h.out.clear(); }
         assert_ne!(h.rooms[&1].game.phase, Phase::Lobby);
