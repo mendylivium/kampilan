@@ -63,6 +63,8 @@ pub struct Soldier {
     rag: Option<Box<Rag>>,
     pub head: Vec3,
     pub muzzle: Vec3,
+    /// Pareho, mula sa paa ng tauhan.
+    dulo: Vec3,
 }
 /// Mga naiiwan at naiipon sa galaw: arangkada, talon, paglapag, paghabol ng paa, at halo ng dalawang tindig.
 struct Galaw {
@@ -93,7 +95,7 @@ impl Soldier {
         Soldier {
             id, look, bones: None, phase: id as f32, vel: Vec3::ZERO, last: at, dead: 0.0, kick: 0.0, alive: false, crouch: 0.0, prone: 0.0, vault: 0.0, climb: 0.0, ledge: Vec3::ZERO, wind: 0.0, toss: 1.0, aim: 0.0, sprint: 0.0, reload: 0.0, chute: 0.0, step: 0.0, gun: None, gear: [(0, None); 2], canopy: None, bag: None, salamin: None, hair: vec![], laylay: vec![], hat: vec![], benda: None, healt: 0.0, galaw: Galaw::default(), rag: None,
             buhok: vec![], katawan: [(Vec3::ZERO, Quat::IDENTITY); 5], ihip: Vec3::ZERO,
-            head: at, muzzle: at,
+            head: at, muzzle: at, dulo: Vec3::Y * 1.3,
         }
     }
     /// Vest o bag sa likod: mas malayo ang bagsak ng buhok.
@@ -440,6 +442,7 @@ pub fn animate(
         equip(&mut commands, &lib, &kits, root, c, v.weapon, v.gear, act == Act::Chute, alive && v.flags & F_HEAL != 0, matches!(act, Act::Fall | Act::Chute));
         // malalayo: kalahati lang ng frames
         if far > 90.0 && (frame.0 + c.id as u32) % 2 == 0 {
+            c.muzzle = t.transform_point(c.dulo);
             continue;
         }
         let inv = t.rotation.inverse() * flat;
@@ -500,7 +503,8 @@ pub fn animate(
         g.last = Some((pose, gun));
         put(c, &pose, gun, &mut nodes);
         c.head = t.transform_point(pose[rig::HEAD].0 + Vec3::Y * 0.36);
-        c.muzzle = t.transform_point(gun.transform_point(marks(v.weapon).muzzle));
+        c.dulo = gun.transform_point(marks(v.weapon).muzzle);
+        c.muzzle = t.transform_point(c.dulo);
     }
 }
 

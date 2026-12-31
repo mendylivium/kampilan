@@ -1,5 +1,10 @@
 Mga nakikita sa update card ng laro. Isang bahagi bawat bersyon: "## bersyon", tapos mga linyang may "- ".
 
+## 0.4.5
+- Sa mismong dulo na ng baril nagsisimula ang guhit ng bala, sa iyo man o sa kakampi, 1st at 3rd person
+- Tatamaan ka na sa loob ng tindahan at gusaling tatlong palapag kapag gumuho; dati ay naiaangat ka sa bubong
+- May damage na rin kapag nawala ang sahig na tinatapakan mo
+
 ## 0.4.4
 - Nawawasak na ang mga gusali at pader: butas sa mismong tinamaan, sa dingding, sahig o bubong
 - Kapag naubos ang mga dingding ng isang palapag, guguho ang nasa itaas. Mag-ingat, nakamamatay ang mabagsakan

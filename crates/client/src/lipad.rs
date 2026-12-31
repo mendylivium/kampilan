@@ -20,6 +20,9 @@ pub struct Whiz {
 struct Lipad {
     b: Bala,
     prev: Vec3,
+    /// Nilipad na bago ang huling tick, at ang huling iginuhit.
+    prev_far: f32,
+    drawn: f32,
     acc: f32,
     by: u8,
     /// Sasakyan ng bumaril: hindi tinatamaan.
@@ -37,8 +40,28 @@ pub struct Balas(Vec<Lipad>);
 impl Balas {
     #[allow(clippy::too_many_arguments)]
     pub fn fire(&mut self, by: u8, w: WeaponId, origin: Vec3, dir: Vec3, muzzle: Vec3, car: Option<u8>, quiet: bool) {
-        let off = if muzzle.distance(origin) < 3.0 { muzzle - origin } else { Vec3::ZERO };
-        self.0.push(Lipad { b: Bala::new(w, origin, dir), prev: origin, acc: 0.0, by, car, origin, off, quiet, body: None, trail: 0.0, heard: false });
+        // mas malayo pa roon: hindi pa naiguguhit ang bumaril, kaya sa harap na lang ng mata
+        let far = muzzle.distance(origin);
+        let off = if matches!(w, WeaponId::Mortar | WeaponId::Kanyon) { Vec3::ZERO } else if far > 0.04 && far < 6.0 { muzzle - origin } else { dir * 0.7 - Vec3::Y * 0.12 };
+        self.0.push(Lipad { b: Bala::new(w, origin, dir), prev: origin, prev_far: 0.0, drawn: 0.0, acc: 0.0, by, car, origin, off, quiet, body: None, trail: 0.0, heard: false });
+    }
+}
+impl Lipad {
+    /// Kung gaano na kalayo ang nakikitang bala. Hanggang isang tick itong huli sa `b.far`, na 14 m sa mabilis na bala:
+    /// ito ang dapat gamitin sa pagguhit, kung hindi ay lalabas ang buntot sa likod ng bumaril.
+    fn gone(&self) -> f32 {
+        self.prev_far + (self.b.far - self.prev_far) * (self.acc / DT)
+    }
+    /// Lugar ng bala sa ganitong layo: sa dulo ng baril nagsisimula, saka sumasanib sa tunay na daan.
+    fn spot(&self) -> Vec3 {
+        self.prev.lerp(self.b.pos, self.acc / DT) + self.off * (-self.gone() / 30.0).exp()
+    }
+    /// Buntot at ulo ng guhit. Hindi umaatras ang buntot sa dulo ng baril.
+    fn guhit(&self) -> (Vec3, Vec3) {
+        let (head, gone) = (self.spot(), self.gone());
+        let long = (self.b.vel.length() * 0.013).clamp(2.0, 7.5);
+        let start = self.origin + self.off;
+        if gone <= long { (start, head) } else { (head + (start - head).normalize_or_zero() * long, head) }
     }
 }
 
@@ -69,7 +92,7 @@ pub fn fly(
         let mut done = false;
         while l.acc >= DT && !done {
             l.acc -= DT;
-            l.prev = l.b.pos;
+            (l.prev, l.prev_far) = (l.b.pos, l.b.far);
             let (from, dir, len) = l.b.step();
             let mut best: Option<(f32, Tama)> = s.world.raycast(from, dir, len, true).map(|h| (h.t, Tama::Wall(h.normal, h.surface)));
             let limit = |b: &Option<(f32, Tama)>| b.as_ref().map_or(len, |b| b.0);
@@ -156,7 +179,9 @@ pub fn fly(
             if let Some(e) = l.body { commands.entity(e).try_despawn(); }
             return false;
         }
-        let at = l.prev.lerp(l.b.pos, l.acc / DT) + l.off * (-l.b.far / 30.0).exp();
+        let at = l.spot();
+        let gone = l.gone();
+        let flown = gone - std::mem::replace(&mut l.drawn, gone);
         let dir = l.b.vel.normalize_or(Vec3::NEG_Z);
         let far = at.distance(eye);
         let look = Transform::from_translation(at).looking_to(dir, if dir.y.abs() > 0.99 { Vec3::X } else { Vec3::Y });
@@ -183,7 +208,7 @@ pub fn fly(
                 // apoy sa buntot at mahabang usok
                 let tail = at - dir * 0.55;
                 fx.puff(tail, -dir * 5.0, 0.30, 1.6, 0.05, Color::LinearRgba(LinearRgba::new(16.0, 7.5, 2.2, 0.95)));
-                l.trail += l.b.vel.length() * dt;
+                l.trail += flown;
                 let gap = if set.quality == Quality::Low { 2.6 } else { 1.3 };
                 let mut n = 0;
                 while l.trail > gap && n < 12 {
@@ -196,9 +221,10 @@ pub fn fly(
             return true;
         }
         // guhit ng bala: mas makapal nang kaunti sa malayo para makita pa rin
-        let long = (l.b.vel.length() * 0.013).clamp(2.0, 7.5).min(l.b.far * 0.8);
-        let shown = l.b.far > if Some(l.by) == s.id { 5.0 } else { 2.0 };
-        let t = Transform { translation: at - dir * long * 0.5, rotation: Quat::from_rotation_arc(Vec3::Z, dir), scale: Vec3::new(1.0 + far * 0.012, 1.0 + far * 0.012, if shown { long } else { 0.0001 }) };
+        let (tail, head) = l.guhit();
+        let long = tail.distance(head);
+        let way = (head - tail).normalize_or(dir);
+        let t = Transform { translation: (tail + head) * 0.5, rotation: Quat::from_rotation_arc(Vec3::Z, way), scale: Vec3::new(1.0 + far * 0.012, 1.0 + far * 0.012, if long > 0.3 { long } else { 0.0001 }) };
         match l.body {
             Some(e) => {
                 if let Ok(mut q) = bodies.get_mut(e) { *q = t; }
@@ -272,5 +298,50 @@ pub fn tubes(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
             let show = load > 0.30 && load < 0.72;
             *sh = Transform { translation: Vec3::new(0.0, 0.075, 0.20) + d * (1.42 - 0.62 * k * k), rotation: Quat::from_rotation_arc(Vec3::NEG_Z, -d), scale: if show { Vec3::ONE } else { Vec3::ZERO } };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sa anumang FPS, baril at pwesto ng dulo: nasa harap ng dulo ng baril ang buong guhit, at doon ito nagsisimula.
+    #[test]
+    fn tracers_leave_from_the_muzzle() {
+        let (eye, dir) = (Vec3::new(4.0, 1.6, -9.0), Vec3::new(0.6, 0.05, -0.8).normalize());
+        let side = dir.cross(Vec3::Y);
+        let mut old_worst = 0f32;
+        for w in WeaponId::ALL.into_iter().chain([WeaponId::Kal50]).filter(|w| !w.melee() && !w.throwable() && w.stats().blast.is_none()) {
+            // sariling mata, sa balikat, at kakamping mas huli sa server
+            for muzzle in [eye + dir * 0.7 + side * 0.13 - Vec3::Y * 0.09, eye + dir * 0.9 + side * 0.25 - Vec3::Y * 0.2, eye - dir * 0.6 + side * 0.3] {
+                for fps in [24.0, 30.0, 60.0, 75.0, 144.0, 240.0] {
+                    let mut all = Balas::default();
+                    all.fire(1, w, eye, dir, muzzle, None, false);
+                    let l = &mut all.0[0];
+                    let mut last = -1.0;
+                    for _ in 0..40 {
+                        l.acc += 1.0 / fps;
+                        while l.acc >= DT {
+                            l.acc -= DT;
+                            (l.prev, l.prev_far) = (l.b.pos, l.b.far);
+                            l.b.step();
+                        }
+                        let (tail, head) = l.guhit();
+                        let (a, b) = ((tail - muzzle).dot(dir), (head - muzzle).dot(dir));
+                        assert!(a > -0.02 && b >= a - 0.01, "{w:?} {fps} fps: buntot {a:.2} ulo {b:.2}");
+                        assert!(b > last - 0.01, "{w:?} umatras: {last:.2} -> {b:.2}");
+                        assert!(tail.distance(head) < 8.5);
+                        if last < 0.0 { assert!(tail.distance(muzzle) < 0.02 || a > 0.0, "{w:?} hindi sa dulo ng baril") }
+                        last = b;
+                        // dating pormula
+                        let long = (l.b.vel.length() * 0.013).clamp(2.0, 7.5).min(l.b.far * 0.8);
+                        let at = l.prev.lerp(l.b.pos, l.acc / DT) + l.off * (-l.b.far / 30.0).exp();
+                        if l.b.far > 2.0 { old_worst = old_worst.min((at - dir * long - muzzle).dot(dir)); }
+                    }
+                }
+            }
+        }
+        println!("dati: hanggang {:.1} m sa likod ng dulo ng baril", -old_worst);
+        assert!(old_worst < -3.0);
     }
 }

@@ -1066,7 +1066,7 @@ pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session
                     feel.kick = (feel.kick + if st.blast.is_some() || st.bolt { 0.09 } else if weapon.class() == 2 { 0.035 } else { 0.03 }).min(0.1);
                     feel.flash = 0.035;
                     if weapon == WeaponId::Rpg {
-                        fx.backblast(origin - dir * 0.9 - Vec3::Y * 0.05, -dir);
+                        fx.backblast(if feel.back > 0.5 { feel.muzzle_world - dir * 1.25 } else { origin - dir * 0.9 - Vec3::Y * 0.05 }, -dir);
                     }
                     if weapon == WeaponId::Mortar {
                         fx.flash_world(origin, dir);
