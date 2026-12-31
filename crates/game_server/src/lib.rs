@@ -1979,20 +1979,26 @@ impl Game {
         // bigat ng bumagsak sa bawat puwesto
         let fell: Vec<Vec3> = guho.iter().map(|i| b.gitna(*i as usize)).collect();
         let over = |p: Vec3, r: f32| fell.iter().filter(|c| c.y > p.y + 0.9 && (c.x - p.x).abs() < r && (c.z - p.z).abs() < r).count();
+        let squad = by.and_then(|b| self.players[b].as_ref()).map(|p| p.squad);
         for j in 0..MAX_PLAYERS {
             let Some(p) = self.players[j].as_ref().filter(|p| p.alive && p.sim.mode == Mode::Walk) else { continue };
-            let q = p.sim.pos;
+            let (q, mate) = (p.sim.pos, Some(p.squad) == squad);
             if q.x < b.min.x - 1.0 || q.x > b.max.x + 1.0 || q.z < b.min.z - 1.0 || q.z > b.max.z + 1.0 {
                 continue;
             }
             let n = over(q, 0.95);
-            if n > 0 {
-                self.damage(by.filter(|k| *k != j), j, (22.0 + 11.0 * n as f32).min(130.0), Cause::Guho, Part::Body, Some(q + Vec3::Y * 2.0));
+            // nawala ang tinatapakan: mas masakit kapag mas mataas ang binagsakan
+            let under = fell.iter().any(|c| c.y < q.y + 0.3 && c.y > q.y - 1.7 && (c.x - q.x).abs() < 0.8 && (c.z - q.z).abs() < 0.8);
+            let drop = if under { q.y - world.floor(q, RADIUS * 0.8, q.y + 0.05) } else { 0.0 };
+            let dmg = if n > 0 { 22.0 + 11.0 * n as f32 } else { 0.0 } + ((drop - 1.2) * 6.0).clamp(0.0, 45.0);
+            if dmg > 0.0 {
+                self.damage(by.filter(|k| *k != j && !mate), j, dmg.min(130.0), Cause::Guho, Part::Body, Some(q + Vec3::Y * 2.0));
             }
             // huwag mabaon sa guho
             if let Some(p) = self.players[j].as_mut() {
-                let y = world.floor(q, RADIUS, q.y + 1.3);
-                if y > q.y { p.sim.pos.y = y + 0.01; }
+                // sa ibabaw ng bunton lang, hindi sa mga istante o hagdan
+                let y = world.mga_bunton(g).filter(|b| b.min.x < q.x + RADIUS && b.max.x > q.x - RADIUS && b.min.z < q.z + RADIUS && b.max.z > q.z - RADIUS).map(|b| b.max.y).fold(f32::MIN, f32::max);
+                if y > q.y && y < q.y + 1.4 { p.sim.pos.y = y + 0.01; }
             }
         }
         for k in 0..self.cars.len() {
@@ -2939,6 +2945,35 @@ mod tests {
             let c = g.cars[k].car;
             println!("{kind:?} {v} m/s: nawala {n} bahagi, sasakyan {:.0}%, driver {hp:.0}, x {:.1} mula dingding", g.cars[k].hp / full * 100.0, c.pos.x - min.x);
             assert_eq!(n > 0, hole, "{kind:?} {v}");
+        }
+    }
+    #[test]
+    fn collapse_hurts_by_how_much_falls_on_you() {
+        for name in ["tindahan", "bahay1", "bahay2", "gusali3"] {
+            for up in [false, true] {
+                let (mut g, a, mate) = two_people();
+                let h = gusali_na(&g, name);
+                let (min, max) = (g.world.gusali[h].min, g.world.gusali[h].max);
+                let y = g.world.objects[g.world.gusali[h].of as usize].pos.y;
+                let far = Vec3::new(min.x - 60.0, 0.0, min.z);
+                let spot = far.with_y(g.world.height(far.x, far.z));
+                stand(&mut g, a, spot);
+                let mid = Vec3::new((min.x + max.x) * 0.5, y + if up { 4.6 } else { 1.0 }, (min.z + max.z) * 0.5);
+                let spot = mid.with_y(g.world.floor(mid, 0.3, mid.y) + 0.02);
+                // kakampi ng nagpasabog, at kalaban, sa iisang puwesto
+                stand(&mut g, mate, spot);
+                stand(&mut g, 2, spot);
+                for k in 0..60 {
+                    let t = k as f32 / 40.0 * std::f32::consts::TAU;
+                    let at = Vec3::new(mid.x + t.cos() * (max.x - min.x) * 0.55, y + 1.0, mid.z + t.sin() * (max.z - min.z) * 0.55).clamp(min, max);
+                    g.butasin(at, 2.2, Some(a));
+                    if g.world.sira_na(h) > 0.8 { break }
+                }
+                let hp = |g: &Game, i: usize| { let p = g.players[i].as_ref().unwrap(); (p.hp, p.alive, p.sim.down) };
+                let f = hp(&g, 2);
+                assert!(!f.1 || f.0 < if up { 97.0 } else { 80.0 }, "{name} {up} {f:?}");
+                println!("{name} {} sira {:.2}: kakampi {:?} kalaban {:?}", if up { "taas" } else { "baba" }, g.world.sira_na(h), hp(&g, mate), hp(&g, 2));
+            }
         }
     }
     #[test]
