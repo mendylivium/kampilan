@@ -184,7 +184,7 @@ Vehicles take damage from bullets, grenades and crashes. A burning one explodes 
 
 Vehicles can drive through trees, huts, wooden fences, crates and barrels. Each one costs speed: a jeepney, pickup or truck needs about 9 km/h for a coconut tree and 18 km/h for a mango tree, tricycles can only take the thin ones, and motorcycles only banana plants. The tank, backhoe and bulldozer barely slow down.
 
-The tank, backhoe and bulldozer drive straight through houses and leave a hole behind. A jeepney, pickup or truck at 22 km/h or more breaks through concrete fences, but a house wall stops it.
+The tank, backhoe and bulldozer drive straight through houses and leave a hole behind. A jeepney, pickup or truck at 22 km/h or more breaks through concrete fences. A house wall stops it, but above about 30 km/h the crash still knocks a hole in the wall, damages the vehicle and hurts everyone inside.
 
 Jeepneys, pickups, trucks, tricycles and the e-bike can roll over. Full steering near top speed does it, and so does hitting something at an angle or a blast close by. An overturned vehicle cannot drive: get out and press F next to it to set it upright.
 

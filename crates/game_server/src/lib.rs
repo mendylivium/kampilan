@@ -2919,6 +2919,29 @@ mod tests {
         println!("sira: {:?} ms", run(&mut g));
     }
     #[test]
+    fn a_jeep_dents_a_house_only_when_fast() {
+        for (kind, name, v, hole) in [(Ride::Jeep, "bahay2", 5.0, false), (Ride::Jeep, "bahay2", 14.0, true), (Ride::Trak, "bahay2", 14.0, true), (Ride::Trike, "bahay2", 12.0, true), (Ride::Motor, "bahay2", 14.0, false)] {
+            let (mut g, a, _) = two_people();
+            let h = gusali_na(&g, name);
+            let (min, max) = (g.world.gusali[h].min, g.world.gusali[h].max);
+            let mut car = Car::park(kind, min.x - 7.0, min.z + (max.z - min.z) * 0.3, -std::f32::consts::FRAC_PI_2, &g.world);
+            car.speed = v;
+            g.add_car(car, 0);
+            let k = g.cars.len() - 1;
+            let full = g.cars[k].hp;
+            let start = car.exit(0, &g.world).unwrap();
+            stand(&mut g, a, start);
+            g.message(1, ClientMsg::Board(k as u8));
+            g.players[a].as_mut().unwrap().sim.car.as_mut().unwrap().speed = v;
+            hold(&mut g, a, if v > 6.0 { btn::FWD } else { 0 }, 90);
+            let n = g.world.mga_wala(h).len();
+            let hp = g.players[a].as_ref().unwrap().hp;
+            let c = g.cars[k].car;
+            println!("{kind:?} {v} m/s: nawala {n} bahagi, sasakyan {:.0}%, driver {hp:.0}, x {:.1} mula dingding", g.cars[k].hp / full * 100.0, c.pos.x - min.x);
+            assert_eq!(n > 0, hole, "{kind:?} {v}");
+        }
+    }
+    #[test]
     fn a_tank_leaves_a_hole_through_the_house() {
         let (mut g, a, _) = two_people();
         let h = gusali_na(&g, "bahay2");
