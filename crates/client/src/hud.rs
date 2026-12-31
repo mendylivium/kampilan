@@ -465,6 +465,7 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
                     Cause::Gun(w) => w.stats().name.to_string(),
                     Cause::Zone => "ZONE".into(),
                     Cause::Fall => "BUMAGSAK".into(),
+                    Cause::Guho => "NABAGSAKAN".into(),
                     Cause::Car(k) => k.stats().name.into(),
                 };
                 if let Ok(f) = feed.single() {
@@ -756,6 +757,7 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                 (_, Some((_, k, hop))) => match hop {
                     Hop::Drive => format!("Imaneho ang {}", k.stats().name),
                     Hop::Ride => format!("Sumakay sa {}", k.stats().name),
+                    Hop::Tayo => format!("Itayo ang {}", k.stats().name),
                     Hop::Hang => format!("Sumabit sa likod ng {}", k.stats().name),
                 },
                 _ => String::new(),

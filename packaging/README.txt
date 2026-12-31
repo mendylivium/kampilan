@@ -24,6 +24,9 @@ C4: ihagis gaya ng granada; dumidikit sa pader, lupa o sasakyan. Mouse 2 para pa
 Trip bomb: itapat sa pader o lupa (hanggang 3 m), tingnan ang berdeng guhit, saka i-click. Sasabog kapag may kalabang dumaan. Ligtas ang kakampi.
   Berde ang ilaw ng bomba ng squad mo, pula ang sa kalaban. Puwede itong barilin para sumabog.
 Pickup: apat sa loob, apat sa likod. Truck: dalawa sa loob, anim sa kargahan. Pwedeng bumaril ang nasa likod.
+Nakataob na sasakyan: bumaba, tapos F sa tabi nito para itayo.
+Gusali: nabubutas ng RPG, mortar, C4, drone at kanyon. Ubusin ang mga dingding sa ibaba at guguho ang nasa itaas.
+Character: Pumili ng character sa menu.
 Sabit: lumapit sa likod ng jeep na may driver, tapos F. Pwedeng bumaril habang nakasabit.
 Boses: hawakan ang V (hanggang 45 m) | N mute ng lahat
 B 1st o 3rd person (kusang 3rd person kapag nakasakay; B din ang palit) | P simulan na ang laban (host ng room)

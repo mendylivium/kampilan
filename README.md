@@ -18,6 +18,8 @@
 | ![The gunner on top of the tank](docs/screenshots/gunner.jpg) | ![The FPV drone with its warhead](docs/screenshots/drone.jpg) |
 | ![Aiming the RPG in third person](docs/screenshots/rpg.jpg) | ![An explosion next to supply crates](docs/screenshots/putok.jpg) |
 | ![A supply crate coming down on a parachute](docs/screenshots/crate.jpg) | ![Setting up a mortar](docs/screenshots/mortar.jpg) |
+| ![A house with its front wall blown open by C4](docs/screenshots/butas.jpg) | ![A two-storey house coming down](docs/screenshots/guho.jpg) |
+| ![An overturned jeepney and pickup](docs/screenshots/taob.jpg) | ![Choosing a character](docs/screenshots/tauhan.jpg) |
 | ![A pickup with two squad mates in the bed](docs/screenshots/pickup.jpg) | ![Faces and clothes in golden hour light](docs/screenshots/mukha.jpg) |
 | ![C4 in hand](docs/screenshots/c4.jpg) | ![A trip bomb with its wire across the road](docs/screenshots/tripbomb.jpg) |
 | ![A truck with an open cargo bed](docs/screenshots/trak.jpg) | ![All twenty weapons](docs/screenshots/mga-armas.jpg) |
@@ -58,6 +60,9 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Weather** that changes from match to match: golden hour, foggy, overcast or rain with thunder
 - **See where the shooting is**: gunfire near you shows as red marks on the map and the compass, before you get hit
 - **Big explosions**: a fireball that turns into thick smoke, flying dirt and embers, and a shockwave that bends the view, flattens the grass and reaches you a moment later when you are far away
+- **Buildings come down piece by piece**: a blast opens a hole where it lands, in a wall, a floor or the roof. Parts that lose their support fall, and when most of a floor's walls are gone, everything above it collapses into rubble you can climb and take cover in. Falling concrete kills
+- **Vehicles roll over** in hard turns at speed, after a glancing crash or from a nearby blast, and can be pushed back on their wheels
+- **Ten characters to choose from**, five men and five women, each with a picture in the menu
 - **Things break**: trees snap when a jeepney hits them, huts collapse, and molotovs and blasts set huts on fire
 - **Ragdolls and wrecks**: bodies are thrown by blasts, bullets and cars, and vehicles dent where they are hit. A destroyed vehicle loses its wheels and burns, and a tank's turret is blown off
 - **Climb** over railings and fences and through windows, **crouch** or **go prone**
@@ -123,6 +128,8 @@ Sights are set for 100 m (50 m for the SM-9, 25 m for the pistols). At 300 m, an
 
 The light on a placed bomb is green for your squad and red for enemies, and you can hear it beep up close. Shooting a bomb, or another blast next to it, sets it off.
 
+**Breaking buildings**: how much a blast removes depends on the weapon. C4 opens a hole about 6 m wide, a mortar shell or tank cannon about 4.5 m, an RPG or drone about 4 m. Grenades only chip a wall. Wood and roofing break more easily than concrete. Four to ten blasts around the ground floor bring down a house; the three-storey building takes more. "Tipak at alikabok" in the effects menu controls how much debris and dust you see, not the damage itself.
+
 **Mortar**: stand in the open with no roof above you, then hold right click to set it up. A map opens: move the mouse to turn and to set the distance, then fire. The shell takes several seconds to land.
 
 ### FPV drone
@@ -176,6 +183,10 @@ Sometimes the plane drops a tank instead, at most one per match.
 Vehicles take damage from bullets, grenades and crashes. A burning one explodes after a few seconds, so get out. Hard hits leave dents, and an exploded vehicle stays on the road as a wreck.
 
 Vehicles can drive through trees, huts, wooden fences, crates and barrels. Each one costs speed: a jeepney, pickup or truck needs about 9 km/h for a coconut tree and 18 km/h for a mango tree, tricycles can only take the thin ones, and motorcycles only banana plants. The tank, backhoe and bulldozer barely slow down.
+
+The tank, backhoe and bulldozer drive straight through houses and leave a hole behind. A jeepney, pickup or truck at 22 km/h or more breaks through concrete fences, but a house wall stops it.
+
+Jeepneys, pickups, trucks, tricycles and the e-bike can roll over. Full steering near top speed does it, and so does hitting something at an angle or a blast close by. An overturned vehicle cannot drive: get out and press F next to it to set it upright.
 
 Motorcycles lean into turns, and the faster you go, the wider they turn.
 

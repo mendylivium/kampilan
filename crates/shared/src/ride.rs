@@ -1,4 +1,5 @@
 //! Jeepney at tricycle: takbo, banggaan at mga upuan. Kapareho ng sukat sa tools/sasakyan/hugis.py.
+use crate::gusali::GUSALI;
 use crate::*;
 use serde::{Deserialize, Serialize};
 
@@ -137,6 +138,25 @@ impl Ride {
     pub fn armor(self) -> bool {
         self == Ride::Tank
     }
+    /// Pinakamalakas na hatak pagilid (m/s2) bago umangat ang mga gulong; None kung hindi tumataob.
+    pub fn taob(self) -> Option<f32> {
+        Some(match self {
+            Ride::Jeep => 10.0,
+            Ride::Pickup => 13.0,
+            Ride::Trak => 12.3,
+            Ride::Trike => 21.5,
+            Ride::Ebike => 17.0,
+            _ => return None,
+        })
+    }
+    /// Kaya bang daanan ang dingding ng gusali: pinakamababang bilis at nawawalang bahagi nito.
+    pub fn lusob(self, pader: bool) -> Option<(f32, f32)> {
+        match self {
+            Ride::Tank | Ride::Hukay | Ride::Dozer => Some((0.0, 0.10)),
+            Ride::Jeep | Ride::Pickup | Ride::Trak if pader => Some((6.0, 0.36)),
+            _ => None,
+        }
+    }
     /// Dalawang gulong: humihilig sa liko, at natutumba ang sakay sa malakas na bangga.
     pub fn bike(self) -> bool {
         matches!(self, Ride::Motor | Ride::Scoot)
@@ -170,7 +190,14 @@ pub struct Car {
     pub gv: f32,
     /// Mga huling puno at bagay na nabangga at nasira nito; hindi na sagabal.
     pub lusot: [u16; 6],
+    /// Pagtaob: anggulo sa haba ng sasakyan (0 = nakatayo sa gulong, 90 degrees = nakatagilid, 180 = nakabaligtad), at bilis nito.
+    pub taob: f32,
+    pub gulong: f32,
+    /// Itinatayo ulit ng mga tao.
+    pub tayo: bool,
 }
+/// Lampas dito ang anggulo ay hindi na makakaandar.
+pub const TAGILID: f32 = 0.80;
 /// Gitna ng turret ng tanke (kanan, taas, pasulong); layo ng bisagra ng kanyon mula rito, at haba ng kanyon.
 pub const TORE: Vec3 = Vec3::new(0.0, 1.88, 0.10);
 pub const KANYON: (f32, f32) = (0.92, 3.05);
@@ -201,7 +228,7 @@ impl Car {
         a.into_iter().filter(move |x| *x != crate::WALA && !b.contains(x))
     }
     pub fn park(kind: Ride, x: f32, z: f32, yaw: f32, w: &World) -> Car {
-        let mut c = Car { kind, pos: Vec3::new(x, w.height(x, z), z), yaw, pitch: 0.0, roll: 0.0, speed: 0.0, steer: 0.0, vy: 0.0, brake: false, rev: 0.0, turret: 0.0, gun: 0.0, tv: 0.0, gv: 0.0, lusot: [crate::WALA; 6] };
+        let mut c = Car { kind, pos: Vec3::new(x, w.height(x, z), z), yaw, pitch: 0.0, roll: 0.0, speed: 0.0, steer: 0.0, vy: 0.0, brake: false, rev: 0.0, turret: 0.0, gun: 0.0, tv: 0.0, gv: 0.0, lusot: [crate::WALA; 6], taob: 0.0, gulong: 0.0, tayo: false };
         c.settle(w);
         c
     }
@@ -239,7 +266,82 @@ impl Car {
         self.pos + self.rot() * self.joints()[3]
     }
     pub fn rot(&self) -> glam::Quat {
-        glam::Quat::from_euler(glam::EulerRot::YXZ, self.yaw, self.pitch, self.roll)
+        glam::Quat::from_euler(glam::EulerRot::YXZ, self.yaw, self.pitch, self.roll + self.taob)
+    }
+    /// Nakatagilid o nakabaligtad na?
+    pub fn nakataob(&self) -> bool {
+        self.taob.abs() > TAGILID
+    }
+    /// Gaano kataas ang gitna ng ilalim mula sa lupa habang nakatagilid.
+    fn angat(&self) -> f32 {
+        if self.taob == 0.0 { return 0.0 }
+        let s = self.kind.stats();
+        let (sn, cs) = self.taob.sin_cos();
+        let w = s.radius * 0.95;
+        -[(-w, 0.0), (w, 0.0), (-w, s.tall), (w, s.tall)].into_iter().map(|(x, y)| x * sn + y * cs).fold(f32::MAX, f32::min)
+    }
+    /// Isang tick ng pagtaob. `a` = hatak pagilid (positibo = pakaliwa ang tumba). Ibinabalik ang lakas ng bagsak.
+    fn tumba(&mut self, a: f32, air: bool) -> f32 {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let Some(limit) = self.kind.taob() else { return 0.0 };
+        if self.tayo {
+            let step = 2.3 * DT;
+            self.gulong = 0.0;
+            self.taob -= self.taob.clamp(-step, step);
+            self.tayo = self.taob != 0.0;
+            return 0.0;
+        }
+        if self.taob == 0.0 && self.gulong == 0.0 {
+            if a.abs() <= limit { return 0.0 }
+            self.gulong = a.signum() * 0.02;
+        }
+        let was = self.taob;
+        let s = if was != 0.0 { was.signum() } else { self.gulong.signum() };
+        let th = was.abs();
+        let acc = if air {
+            0.0
+        } else if th < FRAC_PI_2 {
+            // nakasandal sa mga gulong ng isang panig
+            0.62 * (((a * s).max(0.0) - limit).max(-11.0) * th.cos() + 9.8 * th.sin())
+        } else if th < PI {
+            if th < 2.15 { -3.2 } else { 5.0 }
+        } else if th < 1.5 * PI {
+            if th < 3.7 { -3.0 } else { 3.0 }
+        } else {
+            4.0
+        };
+        // nakahiga na at walang galaw
+        if self.gulong == 0.0 && [FRAC_PI_2, PI, 1.5 * PI].iter().any(|r| (th - r).abs() < 1e-3) { return 0.0 }
+        self.gulong += s * acc * DT;
+        self.taob += self.gulong * DT;
+        let now = self.taob * s;
+        if now <= 0.0 && self.gulong * s <= 0.0 {
+            // bumalik sa apat na gulong
+            let v = self.gulong.abs();
+            (self.taob, self.gulong) = (0.0, 0.0);
+            return if v > 1.0 { v * 1.2 } else { 0.0 };
+        }
+        for (r, need) in [(FRAC_PI_2, 3.3), (PI, 2.9), (1.5 * PI, 2.6)] {
+            // tumama ang gilid o bubong: tuloy ang gulong kung malakas pa
+            if (th < r) != (now < r) {
+                let v = self.gulong.abs();
+                if v < need || self.gulong * s < 0.0 { (self.taob, self.gulong) = (r * s, 0.0); } else { self.gulong *= 0.60; }
+                return 3.2 + v * 1.7;
+            }
+        }
+        if now >= 2.0 * PI { (self.taob, self.gulong) = (0.0, 0.0); return 5.0; }
+        0.0
+    }
+    /// Tulak ng pagsabog mula sa puntong ito: tumataob at tumatalsik ang magagaan.
+    pub fn tulak(&mut self, from: Vec3, lakas: f32) {
+        if self.kind.taob().is_none() { return }
+        let (r, _) = self.flat();
+        let k = lakas * 1500.0 / self.kind.stats().hp.max(500.0);
+        // ang sabog sa kaliwa ay nagtutumba pakanan
+        let side = if (from - self.pos).dot(r) < 0.0 { -1.0 } else { 1.0 };
+        self.gulong += side * (3.6 * k).min(5.5);
+        self.vy += (3.2 * k).min(6.0);
+        self.pos.y += 0.13;
     }
     pub fn vel(&self) -> Vec3 {
         look_dir(self.yaw, 0.0) * self.speed + Vec3::Y * self.vy
@@ -274,7 +376,7 @@ impl Car {
     fn ground(&self, w: &World) -> (f32, f32, f32) {
         let s = self.kind.stats();
         let (r, f) = self.flat();
-        let h = |x: f32, z: f32| w.floor_but(self.pos + r * x + f * z, 0.08, self.pos.y + 0.55 + z.abs() * 0.35, &self.lusot).max(-1.1);
+        let h = |x: f32, z: f32| w.floor_but(self.pos + r * x + f * z, 0.08, self.pos.y - self.angat() + 0.55 + z.abs() * 0.35, &self.lusot).max(-1.1);
         let (mut front, mut rear, mut left, mut right) = ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0));
         for (x, z, _) in s.wheels {
             let y = h(*x, *z);
@@ -306,6 +408,8 @@ impl Car {
     /// Isang tick. `gas` at `wheel` ay -1..1. Ibinabalik ang lakas ng bangga (m/s).
     pub fn step(&mut self, gas: f32, wheel: f32, brake: bool, w: &World) -> f32 {
         let s = self.kind.stats();
+        let down = self.nakataob() || self.tayo;
+        let (gas, wheel, brake) = if down { (0.0, 0.0, false) } else { (gas, wheel, brake) };
         self.brake = brake || (gas < 0.0 && self.speed > 0.3);
         // manibela: mas maliit ang liko kapag mabilis
         let mut max = if self.kind.uod() { s.turn } else { s.turn / (1.0 + (self.speed / 9.0).powi(2)) };
@@ -317,8 +421,11 @@ impl Car {
         let rate = 2.6 * DT;
         self.steer += (want - self.steer).clamp(-rate, rate);
         let (gy, gp, gr) = self.ground(w);
-        let air = self.pos.y > gy + 0.12;
-        if !air {
+        let air = self.pos.y > gy + self.angat() + 0.12;
+        if down {
+            // kaskas sa lupa
+            if !air { self.speed -= self.speed.clamp(-6.5 * DT, 6.5 * DT); }
+        } else if !air {
             let v = self.speed;
             let mut a = 0.0;
             if brake {
@@ -345,18 +452,22 @@ impl Car {
                 self.yaw += self.speed * self.steer.tan() / s.base * DT;
             }
         }
-        let (_, f) = self.flat();
+        let (r, f) = self.flat();
+        let old = self.taob;
+        let slam = self.tumba(if air { 0.0 } else { gr.sin() * 9.8 - self.speed * self.speed * self.steer.tan() / s.base }, air);
+        // umiikot sa gilid na nakadikit, hindi sa gitna
+        self.pos -= r * (self.taob - old) * s.radius * if self.taob.abs() < 1.57 { self.taob.sin().abs() } else { 0.9 };
         self.pos += f * self.speed * DT;
         let e = MAP * 0.48;
         (self.pos.x, self.pos.z) = (self.pos.x.clamp(-e, e), self.pos.z.clamp(-e, e));
         // bangga sa mga gusali at puno
-        let mut hit = 0.0f32;
+        let mut hit = slam;
         for _ in 0..2 {
             let (r, f) = self.flat();
             let mut push = Vec2::ZERO;
             for (x, z) in s.hull {
                 let c = self.pos + r * *x + f * *z;
-                let y = self.pos.y + z * self.pitch.sin();
+                let y = self.pos.y - self.angat() + z * self.pitch.sin();
                 let mut p;
                 loop {
                     let mut who;
@@ -364,6 +475,16 @@ impl Car {
                     if who == crate::WALA {
                         // mababang sahig ng kubo: aakyatin sana ng gulong, pero nadudurog din
                         who = w.push_but(c, s.radius, y + 0.12, y + 0.56, &self.lusot).1;
+                    }
+                    if who >= GUSALI && who != crate::WALA {
+                        // dingding: lumulusot ang mabibigat; ang jeep ay sa pader lang. Ang server ang bumubutas.
+                        let Some((_, less)) = self.kind.lusob(w.gusali[(who - GUSALI) as usize].pader).filter(|k| self.speed.abs() >= k.0 && (self.speed != 0.0 || self.steer != 0.0)) else { break };
+                        self.lusot.rotate_right(1);
+                        self.lusot[0] = who;
+                        let lost = self.speed * less;
+                        self.speed -= lost;
+                        hit = hit.max(lost.abs() * 0.8);
+                        continue;
                     }
                     // puno, kubo o bakod: nababali kung sapat ang bilis, at doon napupunta ang bahagi nito
                     let Some(m) = w.marupok.get(who as usize) else { break };
@@ -387,12 +508,17 @@ impl Car {
             let into = -(f * self.speed).dot(n);
             if into > 0.0 {
                 hit = hit.max(into);
+                // pahilis na bangga sa bilis: tumataob papunta sa binangga
+                let side = n.dot(self.flat().0);
+                if into > 6.5 && side.abs() > 0.30 && self.kind.taob().is_some() {
+                    self.gulong += side.signum() * ((into - 6.5) * 0.42).min(3.6);
+                }
                 self.speed += (n * into * 1.15).dot(f);
             }
         }
         let (gy, gp, gr2) = self.ground(w);
-        let _ = gr;
-        if gy - self.pos.y > 0.5 {
+        let gy = gy + self.angat();
+        if gy - self.pos.y > 0.5 + self.angat() {
             // masyadong mataas na baitang o tarik
             hit = hit.max(self.speed.abs() * 0.5);
             self.pos -= f * self.speed * DT;
@@ -566,6 +692,58 @@ mod tests {
                 let (r, _) = c.flat();
                 assert!(up.dot(r) * wheel < 0.0, "papalabas ang hilig");
             }
+        }
+    }
+
+    #[test]
+    fn hard_turns_roll_tall_vehicles_and_people_can_right_them() {
+        let w = World::isla();
+        // pinakabukas na lugar: ang mga paradahan
+        for (kind, slow, fast) in [(Ride::Jeep, 11.0, 20.5), (Ride::Trak, 9.0, 19.0), (Ride::Pickup, 14.0, 27.0), (Ride::Trike, 8.0, 15.8), (Ride::Ebike, 7.0, 13.4)] {
+            let run = |v: f32| -> Option<f32> {
+                for (_, at, yaw) in &w.cars {
+                    for turn in [0.0, 1.6, 3.1, 4.7] {
+                        let mut c = Car::park(kind, at.x, at.z, yaw + turn, &w);
+                        c.speed = v;
+                        let (mut most, mut clean) = (0.0f32, true);
+                        for _ in 0..130 {
+                            let was = c.taob;
+                            if c.step(1.0, 1.0, false, &w) > 0.1 && was == 0.0 { clean = false; break }
+                            if c.taob == 0.0 { c.speed = v; }
+                            most = most.max(-c.taob);
+                        }
+                        if clean { return Some(most) }
+                    }
+                }
+                None
+            };
+            let (a, b) = (run(slow), run(fast));
+            println!("{kind:?} sagad na liko: {slow} m/s {a:?}, {fast} m/s {b:?}");
+            assert!(a.unwrap() < 0.1, "{kind:?} tumaob kahit mabagal");
+            assert!(b.unwrap() > 1.0, "{kind:?} hindi tumaob kahit napakabilis");
+        }
+        // pagsabog sa tabi, tapos itayo ulit
+        let (_, at, yaw) = w.cars[0];
+        let mut c = Car::park(Ride::Jeep, at.x, at.z, yaw, &w);
+        c.tulak(c.at(-2.0, 0.0, 0.0), 2.0);
+        for t in 0..240 { c.step(1.0, 0.0, false, &w); }
+        assert!(c.nakataob() && c.gulong == 0.0 && c.speed == 0.0 && c.taob < 0.0, "{} {}", c.taob, c.speed);
+        let low = [(-0.9, 0.0), (0.9, 0.0), (-0.9, 1.8), (0.9, 1.8)].map(|(x, y)| c.at(x, y, 0.0).y).into_iter().fold(f32::MAX, f32::min);
+        assert!((low - w.height(c.pos.x, c.pos.z)).abs() < 0.45, "nakalutang o nakabaon: {low} {}", w.height(c.pos.x, c.pos.z));
+        c.tayo = true;
+        for _ in 0..200 { c.step(0.0, 0.0, false, &w); }
+        assert_eq!(c.taob, 0.0);
+    }
+    #[test]
+    fn tanks_go_through_walls_but_jeeps_do_not() {
+        let w = World::isla();
+        let g = w.gusali.iter().position(|g| w.objects[g.of as usize].prefab == "bahay1").unwrap();
+        let b = &w.gusali[g];
+        let mid = (b.min + b.max) * 0.5;
+        for (kind, pass) in [(Ride::Dozer, true), (Ride::Jeep, false)] {
+            let mut c = Car::park(kind, b.min.x - 7.0, mid.z, -std::f32::consts::FRAC_PI_2, &w);
+            for _ in 0..60 * 14 { c.step(1.0, 0.0, false, &w); }
+            assert_eq!(c.pos.x > mid.x, pass, "{kind:?} {:?} gitna {mid:?}", c.pos);
         }
     }
 }

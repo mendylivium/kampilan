@@ -1,5 +1,12 @@
 Mga nakikita sa update card ng laro. Isang bahagi bawat bersyon: "## bersyon", tapos mga linyang may "- ".
 
+## 0.4.4
+- Nawawasak na ang mga gusali at pader: butas sa mismong tinamaan, sa dingding, sahig o bubong
+- Kapag naubos ang mga dingding ng isang palapag, guguho ang nasa itaas. Mag-ingat, nakamamatay ang mabagsakan
+- Lumulusot sa bahay ang tanke, bulldozer at backhoe; nababasag ng jeep, pickup at truck ang pader
+- Tumataob ang mga sasakyan sa mabilis na liko, malakas na bangga at pagsabog. Pindutin ang F para itayo
+- Pumili ng character sa menu, may larawan na bawat isa
+
 ## 0.4.3
 - C4: idikit sa pader o sasakyan, tapos pasabugin gamit ang remote (kanang click)
 - Trip bomb: may alambreng sasabog kapag may dumaan na kalaban

@@ -61,6 +61,7 @@ python3 tools/audio/bomba.py             # C4 and trip bomb: beep, sticking, rem
 python3 tools/sasakyan/pinta.py          # paint and lettering of every vehicle (needs the fonts in docs/CREDITS.md)
 python3 tools/sasakyan/hugis.py          # every vehicle
 python3 tools/sasakyan/kargada.py        # pickup and truck: paint, lettering and models
+python3 tools/blender/larawan.py NAME    # picture of a character for the menu
 python3 tools/isla/karga.py              # puts them on the finished map (once, after lote.py)
 python3 tools/sasakyan/sunog.py          # burnt metal for wrecks
 python3 tools/isla/trapal.py             # road project sign and gravel

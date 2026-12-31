@@ -482,6 +482,8 @@ impl Game {
         self.out.push((To::One(id), true, ServerMsg::Zone(self.zone)));
         self.out.push((To::One(id), true, ServerMsg::Sky(self.sky)));
         self.out.push((To::One(id), true, ServerMsg::MgaSira(self.sira.clone())));
+        let holes = (0..self.world.gusali.len()).filter(|g| self.world.may_butas(*g)).map(|g| (g as u16, hanay(&self.world.mga_wala(g)))).collect();
+        self.out.push((To::One(id), true, ServerMsg::MgaWasak(holes)));
         self.bomba_bago = true;
         for (k, tick, _) in &self.liyab {
             self.out.push((To::One(id), true, ServerMsg::Liyab { id: *k, tick: *tick }));
@@ -518,7 +520,10 @@ impl Game {
             }
             ClientMsg::Hello { name, look, auto } => {
                 p.auto = auto;
-                p.look = look.min(LOOKS.len() as u8 - 1);
+                // hindi nagpapalit ng anyo sa gitna ng laban
+                if !p.alive || !matches!(self.phase, Phase::Playing | Phase::Drop) {
+                    p.look = look.min(LOOKS.len() as u8 - 1);
+                }
                 let n: String = name.chars().filter(|c| !c.is_control()).take(16).collect();
                 if !secure && !n.trim().is_empty() {
                     p.name = n.trim().to_string();
@@ -655,6 +660,7 @@ impl Game {
         }
     }
     fn board(&mut self, id: usize, car: usize) {
+        let car_no = car;
         let p = self.players[id].as_mut().unwrap();
         if p.sim.mode == Mode::Ride {
             // 255 lang ang pagbaba, para hindi bumaba agad sa dobleng pindot
@@ -668,6 +674,14 @@ impl Game {
         let near = c.car.kind.stats().hull.iter().map(|(x, z)| c.car.at(*x, 0.0, *z).distance(sim.pos)).fold(f32::MAX, f32::min);
         if !alive || sim.down || sim.mode != Mode::Walk || sim.vault.is_some() || near > 3.2 {
             log::info!("#{id} hindi nakasakay: buhay {} {:?} layo {near:.1}", alive, sim.mode);
+            return;
+        }
+        // nakataob: itayo muna
+        if c.car.nakataob() || c.car.tayo {
+            let mut car = c.seats[0].and_then(|d| self.players[d as usize].as_ref()).and_then(|p| p.sim.car).unwrap_or(c.car);
+            (car.tayo, car.gulong) = (true, 0.0);
+            let k = car_no;
+            self.ilagay(k, car);
             return;
         }
         // huwag sumakay sa sasakyan ng kalaban
@@ -789,10 +803,36 @@ impl Game {
                 }
                 None => {}
             }
+            // mabigat na lumulusot sa dingding: butas ang bawat madaanan
+            let c = self.cars[k].car;
+            if c.lusot.iter().any(|l| *l >= GUSALI && *l != WALA) && (c.speed.abs() > 0.1 || c.steer != 0.0) {
+                let st = c.kind.stats();
+                for g in c.lusot.into_iter().filter(|l| *l >= GUSALI && *l != WALA).map(|l| (l - GUSALI) as usize).collect::<std::collections::HashSet<_>>() {
+                    let mut list: Vec<u16> = st.hull.iter().flat_map(|(x, z)| {
+                        let p = c.at(*x, 0.0, *z);
+                        let r = st.radius + 0.12;
+                        self.world.sagi(g, p + Vec3::new(-r, 0.45, -r), p + Vec3::new(r, st.tall + 0.15, r))
+                    }).collect();
+                    list.sort_unstable();
+                    list.dedup();
+                    let by = self.cars[k].seats[0].map(|d| d as usize);
+                    self.gibain(g, list, c.at(0.0, 1.0, st.wheels[0].1), by);
+                }
+            }
             let c = &mut self.cars[k];
-            if c.car.speed.abs() > 0.05 || driver.is_some() {
+            if c.car.speed.abs() > 0.05 || driver.is_some() || c.car.gulong != 0.0 || c.car.tayo {
                 c.awake = self.tick;
             }
+            // nakataob na: tilapon ang nakasabit, at bumababa ang mga bot
+            if c.car.nakataob() && c.car.gulong == 0.0 {
+                for r in c.seats.into_iter().flatten().collect::<Vec<_>>() {
+                    let p = self.players[r as usize].as_ref();
+                    if p.is_some_and(|p| p.bot.is_some() || p.sim.seat.is_some_and(|s| s.seat >= HANG)) {
+                        self.alight(r as usize, true);
+                    }
+                }
+            }
+            let c = &mut self.cars[k];
             if c.burn.is_some_and(|t| self.tick >= t) {
                 self.hurt_car(k, 1e6, None);
             }
@@ -1109,6 +1149,7 @@ impl Game {
         self.sira.clear();
         self.world.buo();
         self.out.push((To::All, true, ServerMsg::MgaSira(vec![])));
+        self.out.push((To::All, true, ServerMsg::MgaWasak(vec![])));
         let a = rng.random_range(0.0..std::f32::consts::TAU);
         let dir = Vec3::new(a.cos(), 0.0, a.sin());
         let from = Vec3::new(-dir.z, 0.0, dir.x) * rng.random_range(-260.0..260.0) - dir * MAP * 0.46 + Vec3::Y * PLANE_Y;
@@ -1754,6 +1795,7 @@ impl Game {
             return;
         }
         let Some((sq, mine)) = self.players[id].as_ref().and_then(|p| p.sim.seat.map(|s| (p.squad, s.car as usize))) else { return };
+        self.butasin(at, 1.25, Some(id));
         for j in 0..MAX_PLAYERS {
             let Some(p) = self.players[j].as_ref().filter(|p| p.alive && p.squad != sq && p.sim.mode == Mode::Walk) else { continue };
             let d = p.sim.pos - at;
@@ -1786,6 +1828,12 @@ impl Game {
                 c.crash = self.tick;
                 let soft = if self.cars[s.car as usize].car.kind.uod() { 0.08 } else { 1.0 };
                 self.hurt_car(s.car as usize, (v - 4.0) * 14.0 * soft, None);
+            }
+            // malakas na bangga sa dingding: nabubutas din ito
+            let c = self.cars[s.car as usize].car;
+            if v > 8.0 && !c.kind.bike() && !c.nakataob() {
+                let f = c.kind.stats().hull.iter().fold(0.0f32, |a, h| a.max(h.1)) + c.kind.stats().radius;
+                self.butasin(c.at(0.0, 0.9, f + 0.15), 0.95, Some(id));
             }
             if v > 9.0 && self.cars[s.car as usize].crash == self.tick {
                 for r in self.cars[s.car as usize].seats.into_iter().flatten() {
@@ -1882,12 +1930,17 @@ impl Game {
         if m.tibay.tree() {
             return;
         }
-        // ang mga gamit sa loob ay nahuhulog sa lupa
+        self.ibaba(m.min, m.max);
+    }
+    /// Ang mga gamit sa loob ng lugar na ito ay nahuhulog sa natitirang sahig o lupa.
+    fn ibaba(&mut self, min: Vec3, max: Vec3) {
         for i in 0..self.loot.len() {
             let Some(l) = &mut self.loot[i] else { continue };
             let p = unpack_pos(l.pos);
-            if p.x > m.min.x && p.x < m.max.x && p.z > m.min.z && p.z < m.max.z && p.y < m.max.y {
-                l.pos = pack_pos(p.with_y(self.world.floor(p, 0.1, p.y + 0.1) + 0.03));
+            if p.x > min.x && p.x < max.x && p.z > min.z && p.z < max.z && p.y < max.y {
+                let y = self.world.floor(p, 0.1, p.y + 0.1).max(self.world.floor(p, 0.1, p.y.min(min.y + 2.0))) + 0.03;
+                if (y - p.y).abs() < 0.06 { continue }
+                l.pos = pack_pos(p.with_y(y));
                 let id = l.id;
                 for (k, q) in self.players.iter_mut().enumerate() {
                     if q.as_mut().is_some_and(|q| q.known.remove(&id)) {
@@ -1904,6 +1957,81 @@ impl Game {
         }
         self.liyab.push((id, self.tick, by));
         self.out.push((To::All, true, ServerMsg::Liyab { id, tick: self.tick }));
+    }
+    /// Butasin ang mga gusaling abot ng pagsabog.
+    fn butasin(&mut self, pos: Vec3, r: f32, by: Option<usize>) {
+        let b = Vec3::splat(r + 0.6);
+        for g in self.world.mga_gusali(pos - b, pos + b) {
+            let list = self.world.abot(g, pos, r);
+            self.gibain(g, list, pos, by);
+        }
+    }
+    /// Alisin ang mga bahaging ito ng gusali, at pabagsakin ang nawalan ng suporta.
+    fn gibain(&mut self, g: usize, list: Vec<u16>, at: Vec3, by: Option<usize>) {
+        let tama = self.world.alisin(g, list.into_iter());
+        if tama.is_empty() {
+            return;
+        }
+        let guho = self.world.alisin(g, self.world.babagsak(g).into_iter());
+        self.out.push((To::All, true, ServerMsg::Wasak { g: g as u16, at, tama: hanay(&tama), guho: hanay(&guho) }));
+        let world = self.world.clone();
+        let b = &world.gusali[g];
+        // bigat ng bumagsak sa bawat puwesto
+        let fell: Vec<Vec3> = guho.iter().map(|i| b.gitna(*i as usize)).collect();
+        let over = |p: Vec3, r: f32| fell.iter().filter(|c| c.y > p.y + 0.9 && (c.x - p.x).abs() < r && (c.z - p.z).abs() < r).count();
+        for j in 0..MAX_PLAYERS {
+            let Some(p) = self.players[j].as_ref().filter(|p| p.alive && p.sim.mode == Mode::Walk) else { continue };
+            let q = p.sim.pos;
+            if q.x < b.min.x - 1.0 || q.x > b.max.x + 1.0 || q.z < b.min.z - 1.0 || q.z > b.max.z + 1.0 {
+                continue;
+            }
+            let n = over(q, 0.95);
+            if n > 0 {
+                self.damage(by.filter(|k| *k != j), j, (22.0 + 11.0 * n as f32).min(130.0), Cause::Guho, Part::Body, Some(q + Vec3::Y * 2.0));
+            }
+            // huwag mabaon sa guho
+            if let Some(p) = self.players[j].as_mut() {
+                let y = world.floor(q, RADIUS, q.y + 1.3);
+                if y > q.y { p.sim.pos.y = y + 0.01; }
+            }
+        }
+        for k in 0..self.cars.len() {
+            let n = over(self.cars[k].car.pos, 1.3);
+            if n > 0 {
+                self.hurt_car(k, 70.0 * n as f32, by.map(|b| b as u8));
+            }
+        }
+        self.ibaba(b.min, b.max);
+        for k in 0..self.crates.len() {
+            let p = self.crates[k].pos;
+            if p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z && self.crates[k].landed(self.tick as f32) {
+                let y = world.floor(p, 0.3, p.y + 0.1);
+                if p.y - y > 0.06 {
+                    self.crates[k].pos.y = y;
+                    self.out.push((To::All, true, ServerMsg::Crate { id: k as u8, k: self.crates[k] }));
+                }
+            }
+        }
+    }
+    /// Pagsabog na nagtutumba ng mga sasakyan sa paligid.
+    fn itulak(&mut self, pos: Vec3, r: f32, lakas: f32) {
+        for k in 0..self.cars.len() {
+            let c = &self.cars[k];
+            let d = c.car.pos.distance(pos);
+            if d > r { continue }
+            let f = lakas * (1.0 - d / r).sqrt();
+            let mut car = c.seats[0].and_then(|d| self.players[d as usize].as_ref()).and_then(|p| p.sim.car).unwrap_or(c.car);
+            car.tulak(pos, f);
+            self.ilagay(k, car);
+        }
+    }
+    /// Palitan ang galaw ng sasakyan, pati ang hawak ng driver.
+    fn ilagay(&mut self, k: usize, car: Car) {
+        self.cars[k].car = car;
+        self.cars[k].awake = self.tick;
+        if let Some(p) = self.cars[k].seats[0].and_then(|d| self.players[d as usize].as_mut()) && p.sim.car.is_some() {
+            p.sim.car = Some(car);
+        }
     }
     /// Epekto ng pagsabog sa mga puno at kubo sa paligid.
     fn sabugin(&mut self, pos: Vec3, z: f32, by: u8) {
@@ -2076,6 +2204,8 @@ impl Game {
         self.out.push((To::Near(pos, 900.0, 255), true, ServerMsg::Boom { pos, size: 1.5 }));
         self.sabugin(pos, 1.5, by.map_or(255, |b| b as u8));
         self.sabayan(pos, 6.0);
+        self.butasin(pos, 1.6, by);
+        self.itulak(pos, 6.5, 1.5);
         for j in 0..MAX_PLAYERS {
             let Some(p) = self.players[j].as_ref().filter(|p| p.alive) else { continue };
             let c = p.sim.pos + Vec3::Y * p.sim.height() * 0.6;
@@ -2104,6 +2234,18 @@ impl Game {
         self.out.push((To::Near(pos, 1100.0, 255), true, ServerMsg::Boom { pos, size }));
         self.sabugin(pos, size, owner as u8);
         self.sabayan(pos, radius * 0.7);
+        // lawak ng butas sa gusali, at tulak sa mga sasakyan
+        let (hole, shove) = match w {
+            WeaponId::C4 => (3.1, 2.6),
+            WeaponId::Mortar => (2.3, 1.7),
+            WeaponId::Kanyon => (2.2, 1.6),
+            WeaponId::Rpg => (1.9, 1.4),
+            WeaponId::Drone => (1.9, 1.4),
+            WeaponId::Trip => (1.3, 1.2),
+            _ => (0.8, 0.0),
+        };
+        self.butasin(pos, hole, Some(owner));
+        if shove > 0.0 { self.itulak(pos, radius * 0.75, shove); }
         if !matches!(self.phase, Phase::Playing | Phase::Drop) {
             return;
         }
@@ -2704,6 +2846,117 @@ mod tests {
         let f = g.players[foe].as_ref().unwrap();
         assert!(!f.alive || f.hp < 40.0, "{}", f.hp);
         assert_eq!(g.players[mate].as_ref().unwrap().hp, 100.0);
+    }
+    fn gusali_na(g: &Game, name: &str) -> usize {
+        g.world.gusali.iter().position(|b| g.world.objects[b.of as usize].prefab == name).unwrap()
+    }
+    #[test]
+    fn houses_break_where_hit_and_fall_on_people() {
+        let (mut g, a, _) = two_people();
+        let foe = 2;
+        let h = gusali_na(&g, "bahay1");
+        let (min, max) = (g.world.gusali[h].min, g.world.gusali[h].max);
+        let y = g.world.objects[g.world.gusali[h].of as usize].pos.y;
+        let far = Vec3::new(min.x - 60.0, 0.0, min.z);
+        let spot = far.with_y(g.world.height(far.x, far.z));
+        stand(&mut g, a, spot);
+        // mortar sa bubong: butas lang doon
+        let top = Vec3::new(min.x + 2.5, max.y + 3.0, min.z + 2.5);
+        let t = g.world.raycast(top, Vec3::NEG_Y, 20.0, false).unwrap().t;
+        g.out.clear();
+        g.explode(a, top - Vec3::Y * t, WeaponId::Mortar);
+        let one = g.world.sira_na(h);
+        assert!(one > 0.01 && one < 0.35, "{one}");
+        let msg = g.out.iter().find_map(|m| match &m.2 { ServerMsg::Wasak { g, tama, .. } => Some((*g, kalas(tama).count())), _ => None });
+        assert!(msg.is_some_and(|m| m.0 as usize == h && m.1 > 2), "{msg:?}");
+        // kalaban sa loob; ubusin ang mga dingding sa ibaba
+        let mid = Vec3::new((min.x + max.x) * 0.5, y + 1.0, (min.z + max.z) * 0.5);
+        let spot = mid.with_y(g.world.floor(mid, 0.3, y + 1.0) + 0.02);
+        stand(&mut g, foe, spot);
+        for p in 0..40 {
+            let t = p as f32 / 40.0 * std::f32::consts::TAU;
+            let at = Vec3::new(mid.x + t.cos() * (max.x - min.x) * 0.55, y + 1.0, mid.z + t.sin() * (max.z - min.z) * 0.55).clamp(min, max);
+            // ang gumuguho lang ang makakasakit, hindi ang sabog
+            g.butasin(at, 2.2, Some(a));
+            if g.world.sira_na(h) > 0.8 { break }
+        }
+        assert!(g.world.sira_na(h) > 0.8, "{}", g.world.sira_na(h));
+        let f = g.players[foe].as_ref().unwrap();
+        assert!(!f.alive || f.hp < 80.0 || f.sim.down, "{}", f.hp);
+        assert!(g.world.mga_bunton(h).count() > 3);
+        // ang huli nang pumasok ay nakakakuha ng buong listahan
+        let list = hanay(&g.world.mga_wala(h));
+        let w = g.world.fork();
+        w.alisin(h, kalas(&list));
+        assert_eq!(w.mga_wala(h), g.world.mga_wala(h));
+        assert_eq!(w.mga_bunton(h).count(), g.world.mga_bunton(h).count());
+    }
+    /// Bilis ng isang tick na may 40 bots: buo ang isla, at pagkatapos masira ang 80 gusali. cargo test --release -- --ignored bilis_ng_sira --nocapture
+    #[test]
+    #[ignore]
+    fn bilis_ng_sira() {
+        let mut g = Game::new(Config { fill: 40, lobby: 1.0, ..Default::default() });
+        g.fill_bots();
+        for _ in 0..60 * 100 { g.step(); g.out.clear(); }
+        let run = |g: &mut Game| {
+            let (mut worst, t0) = (0.0f64, std::time::Instant::now());
+            for _ in 0..1200 {
+                let t = std::time::Instant::now();
+                g.step();
+                g.out.clear();
+                worst = worst.max(t.elapsed().as_secs_f64() * 1e3);
+            }
+            (t0.elapsed().as_secs_f64() / 1.2, worst)
+        };
+        println!("buo: {:?} ms (karaniwan, pinakamabagal)", run(&mut g));
+        let t = std::time::Instant::now();
+        for k in 0..80 {
+            let b = &g.world.gusali[k];
+            let p = Vec3::new(b.min.x + 0.5, b.lo.y + 2.0, (b.min.z + b.max.z) * 0.5);
+            g.butasin(p, 3.1, None);
+        }
+        println!("80 na butas: {:.2} ms bawat isa", t.elapsed().as_secs_f64() * 1e3 / 80.0);
+        println!("sira: {:?} ms", run(&mut g));
+    }
+    #[test]
+    fn a_tank_leaves_a_hole_through_the_house() {
+        let (mut g, a, _) = two_people();
+        let h = gusali_na(&g, "bahay2");
+        let (min, max) = (g.world.gusali[h].min, g.world.gusali[h].max);
+        let car = Car::park(Ride::Tank, min.x - 8.0, (min.z + max.z) * 0.5, -std::f32::consts::FRAC_PI_2, &g.world);
+        g.add_car(car, 0);
+        let k = g.cars.len() - 1;
+        g.cars[k].car.speed = 6.0;
+        let start = g.cars[k].car.exit(0, &g.world).unwrap();
+        stand(&mut g, a, start);
+        g.message(1, ClientMsg::Board(k as u8));
+        assert_eq!(g.players[a].as_ref().unwrap().sim.mode, Mode::Ride);
+        hold(&mut g, a, btn::FWD, 60 * 9);
+        let c = g.players[a].as_ref().unwrap().sim.car.unwrap();
+        println!("tanke {:?} dingding {min:?} {max:?} sira {:.2}", c.pos, g.world.sira_na(h));
+        assert!(c.pos.x > min.x + 3.0 && g.world.sira_na(h) > 0.03);
+    }
+    #[test]
+    fn a_blast_flips_a_parked_jeep_and_a_push_rights_it() {
+        let (mut g, a, _) = two_people();
+        let c = g.cars[0].car;
+        assert!(c.kind.taob().is_some(), "{:?}", c.kind);
+        let far = c.pos + Vec3::new(45.0, 0.0, 0.0);
+        let spot = far.with_y(g.world.height(far.x, far.z));
+        stand(&mut g, a, spot);
+        g.cars[0].hp = 1e6;
+        g.explode(a, c.at(-1.6, 0.2, 0.0), WeaponId::C4);
+        for _ in 0..200 { g.step(); }
+        assert!(g.cars[0].car.nakataob(), "{}", g.cars[0].car.taob);
+        g.cars[0].hp = 500.0;
+        let near = g.cars[0].car.exit(0, &g.world).unwrap();
+        stand(&mut g, a, near);
+        g.message(1, ClientMsg::Board(0));
+        assert_eq!(g.players[a].as_ref().unwrap().sim.mode, Mode::Walk);
+        for _ in 0..150 { g.step(); }
+        assert_eq!(g.cars[0].car.taob, 0.0);
+        g.message(1, ClientMsg::Board(0));
+        assert_eq!(g.players[a].as_ref().unwrap().sim.mode, Mode::Ride);
     }
     #[test]
     fn rocket_breaks_a_jeep_and_hurts_people_near() {

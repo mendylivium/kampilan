@@ -20,13 +20,13 @@ pub fn on_activate(a: On<Activate>, mut w: MessageWriter<Click>) {
 pub struct MenuRoot;
 #[derive(Component, Clone, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Practice(f32), Direct, Login, Register, Logout, Refresh, JoinServer(i64), Sens(f32), Vol(f32), Fov(f32), Qual, Full, Loot, Voice, VoiceVol(f32), Render(f32), Fps, Resume, Look(i8), Squad(i8), Sky(i8), Leave, Quit,
+    Go(Page), Practice(f32), Direct, Login, Register, Logout, Refresh, JoinServer(i64), Sens(f32), Vol(f32), Fov(f32), Qual, Full, Loot, Voice, VoiceVol(f32), Render(f32), Fps, Resume, Look(i8), Pili(u8), Squad(i8), Sky(i8), Leave, Quit,
     NewRoom, EnterRoom(u32), ByCode, Private, Seats(i8), Bots(i8), Skill(i8), Hangup, Start, Effect(u8), Third, Update,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Page {
     #[default]
-    Main, Practice, Direct, Online, Settings, Rooms, Create, Effects,
+    Main, Practice, Direct, Online, Settings, Rooms, Create, Effects, Tauhan,
 }
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
 pub enum Field {
@@ -273,6 +273,7 @@ pub fn clicks(
         Act::Render(d) => s.render = ((s.render + d) * 20.0).round().clamp(10.0, 20.0) / 20.0,
         Act::Fps => s.fps = match s.fps { 0 => 30, 30 => 60, 60 => 90, 90 => 144, _ => 0 },
         Act::Resume => typing.paused = false,
+        Act::Pili(k) => s.look = k,
         Act::Look(d) => s.look = (s.look as i8 + d).rem_euclid(LOOKS.len() as i8) as u8,
         Act::Sky(d) => {
             use shared::net::Sky;
@@ -312,7 +313,7 @@ pub fn pause(keys: Res<ButtonInput<KeyCode>>, mut t: ResMut<Typing>, screen: Res
     }
 }
 
-pub fn draw(up: Res<crate::update::Update>, mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notice: Res<Notice>, screen: Res<State<Screen>>, typing: Res<Typing>, hall: Res<Hall>, session: Option<Res<Session>>, lib: Res<Library>, kits: Res<Kits>, old: Query<Entity, With<MenuRoot>>, demo: Option<Res<crate::demo::Demo>>) {
+pub fn draw(up: Res<crate::update::Update>, mut commands: Commands, mut m: ResMut<Menu>, s: Res<Settings>, notice: Res<Notice>, screen: Res<State<Screen>>, typing: Res<Typing>, hall: Res<Hall>, session: Option<Res<Session>>, lib: Res<Library>, (kits, server): (Res<Kits>, Res<AssetServer>), old: Query<Entity, With<MenuRoot>>, demo: Option<Res<crate::demo::Demo>>) {
     let playing = *screen.get() == Screen::Playing;
     let show = (!playing || typing.paused) && demo.is_none_or(|d| d.menu);
     if !(m.dirty || notice.is_changed() || screen.is_changed() || typing.paused != m.was_paused || (lib.loading() || !kits.ready()) != m.was_loading) {
@@ -339,6 +340,21 @@ pub fn draw(up: Res<crate::update::Update>, mut commands: Commands, mut m: ResMu
             p.spawn((Button, Hovered::default(), f, Node { width: px(300), min_height: px(38), padding: UiRect::axes(px(10), px(7)), border: UiRect::all(px(1)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), BorderColor::all(if on { GOLD } else { DIM.with_alpha(0.4) }))).with_children(|p| text(p, if on { format!("{v}|") } else { v }, 17.0, PAPER));
         });
     };
+    let malaki = |n: &str| format!("{}{}", n[..1].to_uppercase(), &n[1..]);
+    // larawan ng tauhan; ang napili ay may gintong gilid
+    let kard = |p: &mut ChildSpawnerCommands, k: usize, w: f32, pili: bool| {
+        let on = s.look as usize == k;
+        let mut c = p.spawn((Node { width: px(w), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, border: UiRect::all(px(2)), padding: UiRect::bottom(px(if pili { 5 } else { 0 })), ..default() }, BackgroundColor(BTN), BorderColor::all(if on { GOLD } else { Color::srgba(1.0, 1.0, 1.0, 0.10) })));
+        if pili {
+            c.insert((Button, Hovered::default(), Act::Pili(k as u8)));
+        }
+        c.with_children(|p| {
+            p.spawn((Node { width: px(w - 4.0), height: px((w - 4.0) * 1.267), ..default() }, ImageNode::new(server.load(format!("ui/mukha_{}.webp", LOOKS[k].0))), Pickable::IGNORE));
+            if pili {
+                p.spawn((Text::new(malaki(LOOKS[k].0)), lib.text(16.0), TextColor(if on { GOLD } else { PAPER }), Pickable::IGNORE));
+            }
+        });
+    };
     let step = |p: &mut ChildSpawnerCommands, name: &str, v: String, a: Act, b: Act| {
         p.spawn(Node { align_items: AlignItems::Center, column_gap: px(8), ..default() }).with_children(|p| {
             p.spawn(Node { width: px(118), ..default() }).with_children(|p| text(p, name.into(), 16.0, DIM));
@@ -348,7 +364,7 @@ pub fn draw(up: Res<crate::update::Update>, mut commands: Commands, mut m: ResMu
         });
     };
     commands.spawn((MenuRoot, GlobalZIndex(10), Node { width: percent(100), height: percent(100), ..abs() }, BackgroundColor(if playing { Color::srgba(0.0, 0.0, 0.0, 0.5) } else { Color::NONE }))).with_children(|r| {
-        r.spawn((Node { height: percent(100), width: px(if matches!(m.page, Page::Online | Page::Rooms) { 660 } else { 400 }), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::axes(px(48), px(30)), row_gap: px(if m.page == Page::Settings { 6 } else { 9 }), ..default() }, BackgroundColor(INK.with_alpha(0.80)))).with_children(|p| {
+        r.spawn((Node { height: percent(100), width: px(if matches!(m.page, Page::Online | Page::Rooms) { 660 } else if m.page == Page::Tauhan { 780 } else { 400 }), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::axes(px(48), px(30)), row_gap: px(if m.page == Page::Settings { 6 } else { 9 }), ..default() }, BackgroundColor(INK.with_alpha(0.80)))).with_children(|p| {
             p.spawn((Text::new("KAMPILAN"), lib.title(if m.page == Page::Settings { 38.0 } else { 66.0 }), TextColor(PAPER)));
             p.spawn(Node { margin: UiRect::bottom(px(if m.page == Page::Settings { 0 } else { 14 })), ..default() }).with_children(|p| text(p, if m.was_loading { "Naglo-load ng isla...".into() } else { "Battle Royale   /   Isla Kampilan".into() }, 15.0, DIM));
             match m.page {
@@ -364,19 +380,37 @@ pub fn draw(up: Res<crate::update::Update>, mut commands: Commands, mut m: ResMu
                         }
                     }
                     button(p, "Ituloy", Act::Resume, 280.0);
+                    button(p, "Pumili ng character", Act::Go(Page::Tauhan), 280.0);
                     button(p, "Settings", Act::Go(Page::Settings), 280.0);
                     button(p, "Umalis sa laban", Act::Leave, 280.0);
                 }
                 Page::Main => {
                     input(p, "Pangalan mo", Field::Name);
-                    let (n, f) = LOOKS[(s.look as usize).min(LOOKS.len() - 1)];
-                    step(p, "Tauhan", format!("{}{}", n[..1].to_uppercase(), &n[1..]), Act::Look(-1), Act::Look(1));
-                    text(p, if f { "Babae" } else { "Lalaki" }.into(), 13.0, DIM);
+                    let k = (s.look as usize).min(LOOKS.len() - 1);
+                    p.spawn(Node { align_items: AlignItems::Center, column_gap: px(12), ..default() }).with_children(|p| {
+                        kard(p, k, 78.0, false);
+                        p.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(8), ..default() }).with_children(|p| {
+                            text(p, format!("{}, {}", malaki(LOOKS[k].0), if LOOKS[k].1 { "babae" } else { "lalaki" }), 18.0, PAPER);
+                            button(p, "Pumili ng character", Act::Go(Page::Tauhan), 208.0);
+                        });
+                    });
                     button(p, "Practice kasama ang bots", Act::Go(Page::Practice), 300.0);
                     button(p, "Maglaro online (mga room)", if hall.open { Act::Go(Page::Rooms) } else { Act::Go(Page::Direct) }, 300.0);
                     button(p, "Listahan ng servers", Act::Go(Page::Online), 300.0);
                     button(p, "Settings", Act::Go(Page::Settings), 300.0);
                     button(p, "Quit", Act::Quit, 300.0);
+                }
+                Page::Tauhan => {
+                    text(p, if playing { "Magbabago ito habang nasa lobby, o sa susunod na laban." } else { "I-click ang gusto mong character." }.into(), 15.0, DIM);
+                    for row in [false, true] {
+                        text(p, if row { "Babae" } else { "Lalaki" }.into(), 16.0, GOLD);
+                        p.spawn(Node { column_gap: px(10), ..default() }).with_children(|p| {
+                            for (k, _) in LOOKS.iter().enumerate().filter(|l| l.1.1 == row) {
+                                kard(p, k, 124.0, true);
+                            }
+                        });
+                    }
+                    button(p, "Bumalik", Act::Go(Page::Main), 300.0);
                 }
                 Page::Practice => {
                     text(p, "40 players sa isla, bots ang kalaban.".into(), 15.0, DIM);

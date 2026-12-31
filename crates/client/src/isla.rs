@@ -128,7 +128,7 @@ pub type HanginMat = ExtendedMaterial<StandardMaterial, HanginExt>;
 pub struct IslaPlugin;
 impl Plugin for IslaPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((MaterialPlugin::<LupaMat>::default(), MaterialPlugin::<DagatMat>::default(), MaterialPlugin::<HanginMat>::default(), MaterialPlugin::<DumiMat>::default()))
+        app.add_plugins((MaterialPlugin::<LupaMat>::default(), MaterialPlugin::<DagatMat>::default(), MaterialPlugin::<HanginMat>::default(), MaterialPlugin::<DumiMat>::default(), MaterialPlugin::<crate::gusali::WasakMat>::default()))
             .init_resource::<Isla>()
             .init_resource::<Kits>()
             .init_resource::<Dim>()
@@ -415,6 +415,8 @@ struct Piece {
     light: Option<Handle<Image>>,
     /// Numero sa `World::marupok` kung nasisira.
     frail: u16,
+    /// Gusaling nawawasak kada parte, kung ganoon.
+    gusa: Option<crate::gusali::Gusa>,
 }
 impl Piece {
     fn spawn(&self, c: &mut Commands, q: Quality, w: &World) -> Entity {
@@ -426,6 +428,9 @@ impl Piece {
         };
         if self.frail != WALA {
             e.insert((crate::sira::Buo(self.frail), if w.is_gone(self.frail) { Visibility::Hidden } else { Visibility::Inherited }));
+        }
+        if let Some(g) = self.gusa {
+            e.insert(g);
         }
         if let Some(l) = &self.light {
             e.insert(Lightmap { image: l.clone(), uv_rect: Rect::new(0.0, 0.0, 1.0, 1.0), bicubic_sampling: false });
@@ -461,6 +466,7 @@ fn build(mut commands: Commands, mut kits: ResMut<Kits>, lib: Res<Library>, isla
     for (i, m) in isla.0.marupok.iter().enumerate() {
         if m.tibay.tree() { of_plant.insert(m.of, i as u16); } else { of_object.insert(m.of, i as u16); }
     }
+    let of_gusali: HashMap<u32, u16> = isla.0.gusali.iter().enumerate().map(|(i, g)| (g.of, i as u16)).collect();
     for (oi, o) in isla.0.objects.iter().enumerate() {
         let Some(k) = kits.all.get(&format!("i_{}", o.prefab)) else { continue };
         let t = Transform::from_translation(o.pos).with_rotation(Quat::from_rotation_y(o.rot as f32 * std::f32::consts::FRAC_PI_2));
@@ -478,7 +484,7 @@ fn build(mut commands: Commands, mut kits: ResMut<Kits>, lib: Res<Library>, isla
                     Some(base) => Skin::Worn(aged.entry(m.id()).or_insert_with(|| dumi.add(DumiMat { base: base.clone(), extension: DumiExt { k: Vec4::ZERO } })).clone()),
                     None => Skin::Plain(m),
                 };
-                all.push(Piece { mesh: mesh.clone(), skin, t, r, light: if l == 0 { k.light.clone() } else { None }, frail: of_object.get(&(oi as u32)).copied().unwrap_or(WALA) });
+                all.push(Piece { mesh: mesh.clone(), skin, t, r, light: if l == 0 { k.light.clone() } else { None }, frail: of_object.get(&(oi as u32)).copied().unwrap_or(WALA), gusa: of_gusali.get(&(oi as u32)).map(|g| crate::gusali::Gusa(*g, crate::gusali::loob(mat))) });
             }
         }
     }
@@ -490,14 +496,14 @@ fn build(mut commands: Commands, mut kits: ResMut<Kits>, lib: Res<Library>, isla
             let r = Reach { from: if l == 0 { 0.0 } else { reach[l - 1] }, to: reach[l], fade: 0.12 };
             for (mesh, mat) in parts {
                 let skin = if mat == "foliage" && l < 2 { Skin::Wind(lib.leaves.clone()) } else { Skin::Plain(lib.tinted(mat, 0)) };
-                all.push(Piece { mesh: mesh.clone(), skin, t, r, light: None, frail: of_plant.get(&(pi as u32)).copied().unwrap_or(WALA) });
+                all.push(Piece { mesh: mesh.clone(), skin, t, r, light: None, frail: of_plant.get(&(pi as u32)).copied().unwrap_or(WALA), gusa: None });
             }
         }
     }
     // mas makapal ang kable sa malayo para hindi maging putol-putol na tuldok
     for (k, from, to) in [(1.0, 0.0, 70.0), (2.4, 70.0, 230.0)] {
         for (m, at) in wires(&isla.0, k) {
-            all.push(Piece { mesh: meshes.add(m), skin: Skin::Plain(lib.tinted("dark", 0)), t: Transform::from_translation(at), r: Reach { from, to, fade: 0.12 }, light: None, frail: WALA });
+            all.push(Piece { mesh: meshes.add(m), skin: Skin::Plain(lib.tinted("dark", 0)), t: Transform::from_translation(at), r: Reach { from, to, fade: 0.12 }, light: None, frail: WALA, gusa: None });
         }
     }
     let total = all.len();
@@ -815,9 +821,6 @@ fn indoors(mut commands: Commands, isla: Res<Isla>, kits: Res<Kits>, cam: Query<
     if !kits.built {
         return;
     }
-    if rooms.is_empty() {
-        *rooms = isla.0.rooms();
-    }
     if q.is_empty() {
         for i in 0..6 {
             commands.spawn((Room(i), bevy::light::LightProbe::default(), EnvironmentMapLight { intensity: env.intensity * 0.22, affects_lightmapped_mesh_diffuse: false, ..env.clone() }, Transform::from_xyz(0.0, -900.0, 0.0)));
@@ -829,6 +832,7 @@ fn indoors(mut commands: Commands, isla: Res<Isla>, kits: Res<Kits>, cam: Query<
         return;
     }
     *wait = 0.25;
+    *rooms = isla.0.mga_silid();
     let eye = g.translation();
     dim.0 = rooms.iter().any(|(c, s)| {
         let d = (eye - *c).abs();

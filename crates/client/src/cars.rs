@@ -587,6 +587,8 @@ pub enum Hop {
     Ride,
     /// Sa estribo sa likod ng jeep.
     Hang,
+    /// Nakataob: itayo muna.
+    Tayo,
 }
 /// Sasakyang masasakyan sa tabi mo: ang nasa harap ng tingin.
 pub fn beside(s: &Session, wish: &Wish) -> Option<(u8, Ride, Hop)> {
@@ -601,7 +603,7 @@ pub fn beside(s: &Session, wish: &Wish) -> Option<(u8, Ride, Hop)> {
         let foe = on().any(|(k, _)| !s.mate(k));
         let seat = |n: u8| on().any(|(_, v)| v.seat.is_some_and(|x| x.seat == n));
         let rear = (c.now.rot().inverse() * (me.pos - c.now.pos)).z > 2.9;
-        let hop = if !seat(0) { Hop::Drive } else if st.seats.len() > HANG as usize && rear && !(seat(HANG) && seat(HANG + 1)) { Hop::Hang } else { Hop::Ride };
+        let hop = if c.now.nakataob() { Hop::Tayo } else if !seat(0) { Hop::Drive } else if st.seats.len() > HANG as usize && rear && !(seat(HANG) && seat(HANG + 1)) { Hop::Hang } else { Hop::Ride };
         (d < 1.5 && face > 0.35 && !foe).then_some((d, (*id, c.now.kind, hop)))
     }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
 }

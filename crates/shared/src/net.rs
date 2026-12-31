@@ -138,6 +138,8 @@ pub struct NetCar {
     pub yaw: i16,
     pub pitch: i8,
     pub roll: i8,
+    /// Pagtaob, radians x 5000
+    pub taob: i16,
     /// m/s x 4
     pub speed: i8,
     /// radians x 100
@@ -153,13 +155,13 @@ impl NetCar {
     pub fn new(id: u8, paint: u8, hp: u8, c: &Car) -> NetCar {
         let t = std::f32::consts::TAU;
         NetCar {
-            id, kind: c.kind, paint, pos: pack_pos(c.pos), yaw: ((c.yaw / t - (c.yaw / t).round()) * 65534.0) as i16, pitch: (c.pitch * 100.0) as i8, roll: (c.roll * 100.0) as i8,
+            id, kind: c.kind, paint, pos: pack_pos(c.pos), yaw: ((c.yaw / t - (c.yaw / t).round()) * 65534.0) as i16, pitch: (c.pitch * 100.0) as i8, roll: (c.roll * 100.0) as i8, taob: (c.taob * 5000.0) as i16,
             speed: (c.speed * 4.0).clamp(-127.0, 127.0) as i8, steer: (c.steer * 100.0) as i8, brake: c.brake, hp, turret: (c.turret * 1e4) as i16, gun: (c.gun * 1e4) as i16,
         }
     }
     pub fn car(&self) -> Car {
         Car {
-            kind: self.kind, pos: unpack_pos(self.pos), yaw: self.yaw as f32 / 65534.0 * std::f32::consts::TAU, pitch: self.pitch as f32 / 100.0, roll: self.roll as f32 / 100.0,
+            kind: self.kind, pos: unpack_pos(self.pos), yaw: self.yaw as f32 / 65534.0 * std::f32::consts::TAU, pitch: self.pitch as f32 / 100.0, roll: self.roll as f32 / 100.0, taob: self.taob as f32 / 5000.0, gulong: 0.0, tayo: false,
             speed: self.speed as f32 / 4.0, steer: self.steer as f32 / 100.0, vy: 0.0, brake: self.brake, rev: 0.0, turret: self.turret as f32 / 1e4, gun: self.gun as f32 / 1e4, tv: 0.0, gv: 0.0, lusot: [crate::WALA; 6],
         }
     }
@@ -267,6 +269,8 @@ pub enum Cause {
     Fall,
     /// Nasagasaan o sumabog ang sasakyan.
     Car(Ride),
+    /// Nabagsakan ng gumuhong gusali.
+    Guho,
 }
 
 /// Nakalagay na C4 o trip bomb. Kapag nakadikit sa sasakyan, ang `a` at `n` ay ayon sa sasakyan.
@@ -332,6 +336,10 @@ pub enum ServerMsg {
     Liyab { id: u16, tick: u32 },
     /// Lahat ng sira na sa labang ito; ang wala rito ay buo.
     MgaSira(Vec<(u16, f32)>),
+    /// Nawasak na bahagi ng gusali `g`: ang mga tinamaan sa may `at`, at ang mga gumuho dahil nawalan ng suporta. (simula, ilan)
+    Wasak { g: u16, at: Vec3, tama: Vec<(u16, u8)>, guho: Vec<(u16, u8)> },
+    /// Lahat ng wala na sa bawat gusali sa labang ito.
+    MgaWasak(Vec<(u16, Vec<(u16, u8)>)>),
     Sky(Sky),
     /// Boses ng malapit na player.
     Voice { id: PlayerId, seq: u16, data: Vec<u8> },

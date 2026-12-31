@@ -1,4 +1,5 @@
 //! Ang isla: heightmap, mga gusali at puno. Ang datos ay gawa ng tools/isla/*.py.
+use crate::gusali::{GUSALI, Gusali, Sira, WASAKIN};
 use glam::Vec3;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -72,6 +73,7 @@ pub const SWIM: f32 = -1.25;
 pub struct World {
     core: Arc<Core>,
     gone: Vec<AtomicU64>,
+    pub(crate) sira: Sira,
 }
 impl std::ops::Deref for World {
     type Target = Core;
@@ -144,6 +146,8 @@ pub struct Core {
     pub marupok: Vec<Marupok>,
     /// May-ari ng bawat kahon sa `marupok`; WALA kung matibay.
     owner: Vec<u16>,
+    pub gusali: Vec<Gusali>,
+    bgrid: Vec<Vec<u16>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -186,7 +190,7 @@ impl World {
             }
         }
         assert_eq!(h.len(), HM * HM);
-        let mut w = Core { name: raw.name, marupok: vec![], owner: vec![], boxes: vec![], objects: vec![], plants: vec![], pois: vec![], loot: vec![], wires: raw.kable, cars: vec![], h, extents: HashMap::new(), grid: vec![vec![]; GN * GN] };
+        let mut w = Core { name: raw.name, marupok: vec![], owner: vec![], gusali: vec![], bgrid: vec![vec![]; GN * GN], boxes: vec![], objects: vec![], plants: vec![], pois: vec![], loot: vec![], wires: raw.kable, cars: vec![], h, extents: HashMap::new(), grid: vec![vec![]; GN * GN] };
         for (n, d) in &raw.prefabs {
             let e = d.boxes.iter().fold((Vec3::MAX, Vec3::MIN), |a, b| (a.0.min(Vec3::new(b.0, b.1, b.2)), a.1.max(Vec3::new(b.3, b.4, b.5))));
             w.extents.insert(n.clone(), e);
@@ -223,6 +227,18 @@ impl World {
                 let of = w.objects.len();
                 frail(&mut w, t, of, from);
             }
+            if WASAKIN.contains(&p.as_str()) {
+                let id = GUSALI + w.gusali.len() as u16;
+                w.owner.resize(from, WALA);
+                w.owner.resize(w.boxes.len(), id);
+                let g = Gusali::new(w.objects.len() as u32, p == "pader", &w.boxes[from..], y, &w.gusali);
+                for gz in gi(g.min.z - 0.5)..=gi(g.max.z + 0.5) {
+                    for gx in gi(g.min.x - 0.5)..=gi(g.max.x + 0.5) {
+                        w.bgrid[gz * GN + gx].push(id - GUSALI);
+                    }
+                }
+                w.gusali.push(g);
+            }
             w.objects.push(Object { prefab: p, pos: at, rot, tint });
         }
         let t = miniz_oxide::inflate::decompress_to_vec_zlib(TREES).expect("isla_t.z");
@@ -258,15 +274,15 @@ impl World {
             }
         }
         w.owner.resize(w.boxes.len(), WALA);
-        assert!(w.marupok.len() < WALA as usize);
-        World { gone: World::blank(w.marupok.len()), core: Arc::new(w) }
+        assert!(w.marupok.len() < GUSALI as usize && w.gusali.len() < 5000);
+        World { gone: World::blank(w.marupok.len()), sira: Sira::new(&w.gusali), core: Arc::new(w) }
     }
     fn blank(n: usize) -> Vec<AtomicU64> {
         (0..n.div_ceil(64)).map(|_| AtomicU64::new(0)).collect()
     }
     /// Kaparehong isla na buo pa ang lahat; hindi kinokopya ang datos.
     pub fn fork(&self) -> World {
-        World { core: self.core.clone(), gone: World::blank(self.core.marupok.len()) }
+        World { core: self.core.clone(), gone: World::blank(self.core.marupok.len()), sira: Sira::new(&self.core.gusali) }
     }
     pub fn is_gone(&self, id: u16) -> bool {
         self.gone.get(id as usize / 64).is_some_and(|g| g.load(Relaxed) >> (id % 64) & 1 == 1)
@@ -278,10 +294,18 @@ impl World {
     /// Ibalik sa buo ang lahat.
     pub fn buo(&self) {
         self.gone.iter().for_each(|g| g.store(0, Relaxed));
+        self.sira.buo();
     }
     fn live(&self, i: u32) -> bool {
         let o = self.owner[i as usize];
-        o == WALA || !self.is_gone(o)
+        o >= GUSALI || !self.is_gone(o)
+    }
+    pub(crate) fn bgrid_sa(&self, min: Vec3, max: Vec3, mut f: impl FnMut(u16)) {
+        for gz in gi(min.z)..=gi(max.z) {
+            for gx in gi(min.x)..=gi(max.x) {
+                self.bgrid[gz * GN + gx].iter().for_each(|g| f(*g));
+            }
+        }
     }
     /// Mga nasisirang bagay na buo pa at sumasagi sa lugar na ito.
     pub fn marurupok(&self, min: Vec3, max: Vec3) -> Vec<u16> {
@@ -290,7 +314,7 @@ impl World {
             for gx in gi(min.x)..=gi(max.x) {
                 for i in &self.grid[gz * GN + gx] {
                     let o = self.owner[*i as usize];
-                    if o != WALA && !self.is_gone(o) && !out.contains(&o) && overlap(&self.boxes[*i as usize], min, max) {
+                    if o < GUSALI && !self.is_gone(o) && !out.contains(&o) && overlap(&self.boxes[*i as usize], min, max) {
                         out.push(o);
                     }
                 }
@@ -306,8 +330,8 @@ impl Core {
         self.extents.get(prefab).map_or(1.0, |e| ((e.1 - e.0) * 0.5).max_element())
     }
     /// Loob ng mga saradong gusali: gitna at buong sukat.
-    pub fn rooms(&self) -> Vec<(Vec3, Vec3)> {
-        self.objects.iter().filter(|o| ["bahay1", "bahay2", "kubo", "tindahan", "bodega", "simbahan", "eskwela", "gusali3", "kwartel"].contains(&o.prefab.as_str())).filter_map(|o| {
+    pub fn rooms(&self, sira: impl Fn(usize) -> bool) -> Vec<(Vec3, Vec3)> {
+        self.objects.iter().enumerate().filter(|o| !sira(o.0)).map(|o| o.1).filter(|o| ["bahay1", "bahay2", "kubo", "tindahan", "bodega", "simbahan", "eskwela", "gusali3", "kwartel"].contains(&o.prefab.as_str())).filter_map(|o| {
             let e = self.extents.get(&o.prefab)?;
             let (a, b) = turn_box(e.0 + Vec3::new(0.5, 0.0, 0.5), e.1 - Vec3::new(0.5, 0.4, 0.5), o.rot);
             Some(((a + b) * 0.5 + o.pos, b - a))
@@ -346,9 +370,16 @@ impl World {
         for gz in gi(min.z)..=gi(max.z) {
             for gx in gi(min.x)..=gi(max.x) {
                 for i in &self.grid[gz * GN + gx] {
-                    if self.live(*i) && (but.is_empty() || self.owner[*i as usize] == WALA || !but.contains(&self.owner[*i as usize])) {
+                    let o = self.owner[*i as usize];
+                    if o >= GUSALI && o != WALA {
+                        let g = (o - GUSALI) as usize;
+                        if self.may_butas(g) { self.piraso(g, &self.boxes[*i as usize], min, max, &mut f); } else { f(&self.boxes[*i as usize]); }
+                    } else if self.live(*i) && (but.is_empty() || o == WALA || !but.contains(&o)) {
                         f(&self.boxes[*i as usize]);
                     }
+                }
+                for g in &self.bgrid[gz * GN + gx] {
+                    if self.may_butas(*g as usize) { self.mga_bunton(*g as usize).filter(|b| overlap(b, min - 0.02, max + 0.02)).for_each(|b| f(&b)); }
                 }
             }
         }
@@ -365,20 +396,15 @@ impl World {
     /// Gaya ng `push`, pero hindi pinapansin ang mga nasisirang bagay sa `but`. Kasama ang may-ari ng tumulak (WALA kung matibay).
     pub fn push_but(&self, c: Vec3, r: f32, y0: f32, y1: f32, but: &[u16]) -> (glam::Vec2, u16) {
         let (mut best, mut who) = (glam::Vec2::ZERO, WALA);
-        for i in (gi(c.z - r)..=gi(c.z + r)).flat_map(|gz| (gi(c.x - r)..=gi(c.x + r)).flat_map(move |gx| self.grid[gz * GN + gx].iter())) {
-            let o = self.owner[*i as usize];
-            if o != WALA && (but.contains(&o) || self.is_gone(o)) {
-                continue;
-            }
-            let b = &self.boxes[*i as usize];
+        let mut one = |b: &Aabb, o: u16| {
             if b.min.y >= y1 || b.max.y <= y0 {
-                continue;
+                return;
             }
             let q = glam::Vec2::new(c.x.clamp(b.min.x, b.max.x), c.z.clamp(b.min.z, b.max.z));
             let d = glam::Vec2::new(c.x, c.z) - q;
             let l = d.length();
             let p = if l > 1e-5 {
-                if l >= r { continue }
+                if l >= r { return }
                 d / l * (r - l)
             } else {
                 // nasa loob ang gitna: lumabas sa pinakamalapit na gilid
@@ -389,6 +415,24 @@ impl World {
             };
             if p.length_squared() > best.length_squared() {
                 (best, who) = (p, o);
+            }
+        };
+        let (lo, hi) = (Vec3::new(c.x - r, y0, c.z - r), Vec3::new(c.x + r, y1, c.z + r));
+        for cell in (gi(lo.z)..=gi(hi.z)).flat_map(|gz| (gi(lo.x)..=gi(hi.x)).map(move |gx| gz * GN + gx)) {
+            for i in &self.grid[cell] {
+                let o = self.owner[*i as usize];
+                if o != WALA && (but.contains(&o) || self.is_gone(o)) {
+                    continue;
+                }
+                let b = &self.boxes[*i as usize];
+                if o != WALA && o >= GUSALI && self.may_butas((o - GUSALI) as usize) {
+                    self.piraso((o - GUSALI) as usize, b, lo, hi, |b| one(b, o));
+                } else {
+                    one(b, o);
+                }
+            }
+            for g in &self.bgrid[cell] {
+                if self.may_butas(*g as usize) { self.mga_bunton(*g as usize).for_each(|b| one(&b, WALA)); }
             }
         }
         (best, who)
@@ -445,6 +489,18 @@ impl World {
                 let far = t0.max(t1);
                 let tn = near.max_element();
                 let tf = far.min_element();
+                let o_ = self.owner[*i as usize];
+                if o_ >= GUSALI && o_ != WALA && self.may_butas((o_ - GUSALI) as usize) {
+                    // butas-butas na: hanapin ang unang natitirang bahagi
+                    if tn > tf || tf < 0.0 || tn >= limit { continue }
+                    let Some((t, ax)) = self.sinag((o_ - GUSALI) as usize, o, d, tn, tf).filter(|h| h.0 < limit) else { continue };
+                    let ax = ax.unwrap_or(if tn == near.x { 0 } else if tn == near.y { 1 } else { 2 });
+                    let mut normal = Vec3::ZERO;
+                    normal[ax] = -d[ax].signum();
+                    limit = t;
+                    best = Some(RayHit { t, normal, surface: b.surface });
+                    continue;
+                }
                 if tn > tf || tn < 0.0 || tn >= limit {
                     continue;
                 }
@@ -457,6 +513,20 @@ impl World {
                 };
                 limit = tn;
                 best = Some(RayHit { t: tn, normal, surface: b.surface });
+            }
+            for g in &self.bgrid[gz as usize * GN + gx as usize] {
+                if !self.may_butas(*g as usize) { continue }
+                for b in self.mga_bunton(*g as usize) {
+                    let (t0, t1) = ((b.min - o) * inv, (b.max - o) * inv);
+                    let (near, far) = (t0.min(t1), t0.max(t1));
+                    let tn = near.max_element();
+                    if tn > far.min_element() || tn < 0.0 || tn >= limit { continue }
+                    let ax = if tn == near.x { 0 } else if tn == near.y { 1 } else { 2 };
+                    let mut normal = Vec3::ZERO;
+                    normal[ax] = -d[ax].signum();
+                    limit = tn;
+                    best = Some(RayHit { t: tn, normal, surface: b.surface });
+                }
             }
             let t = tx.min(tz);
             if t > limit {
@@ -611,5 +681,93 @@ mod tests {
         }
         println!("hindi mararating nang naglalakad: {bad:#?}");
         assert!(bad.is_empty(), "{bad:?}");
+    }
+
+    fn hanapin(w: &World, n: &str) -> usize {
+        w.gusali.iter().position(|g| w.objects[g.of as usize].prefab == n).unwrap()
+    }
+    /// Sirain at pabagsakin gaya ng server; ibinabalik ang bilang ng tinamaan at ng gumuho.
+    fn putok(w: &World, g: usize, at: Vec3, r: f32) -> (usize, usize) {
+        let a = w.alisin(g, w.abot(g, at, r).into_iter()).len();
+        let f = w.babagsak(g);
+        (a, w.alisin(g, f.into_iter()).len())
+    }
+    #[test]
+    fn whole_buildings_stand_and_holes_go_through() {
+        let w = World::isla();
+        assert!(w.gusali.len() > 200, "{}", w.gusali.len());
+        let mut seen = std::collections::HashSet::new();
+        for (g, b) in w.gusali.iter().enumerate() {
+            let name = &w.objects[b.of as usize].prefab;
+            if !seen.insert(name.clone()) { continue }
+            let all = b.uri.iter().filter(|u| **u != 0).count();
+            // isang bahagi lang ang alisin sa gitna ng dingding: walang gaanong babagsak
+            let top = (0..b.uri.len()).filter(|i| b.uri[*i] != 0).max_by_key(|i| b.xyz(*i)[1]).unwrap();
+            w.alisin(g, std::iter::once(top as u16));
+            let f = w.babagsak(g).len();
+            println!("{name:12} grid {:?} laman {all} bumagsak {f} tulay {}", b.n, b.tulay.len());
+            assert!(f <= 3 + all / 50, "{name}: {f} sa {all} ang bumagsak nang walang dahilan");
+        }
+        w.buo();
+        // bala: tumatama sa pader, at lumulusot sa butas
+        let g = hanapin(&w, "bahay1");
+        let b = &w.gusali[g];
+        let mid = (b.min + b.max) * 0.5;
+        let y = w.objects[b.of as usize].pos.y + 1.1;
+        let (from, hit) = (0..40).map(|k| Vec3::new(b.min.x - 3.0, y, b.min.z + 0.5 + k as f32 * 0.2)).find_map(|f| w.raycast(f, Vec3::X, 5.0, false).map(|h| (f, h))).unwrap();
+        let at = from + Vec3::X * hit.t;
+        putok(&w, g, at, 1.6);
+        let again = w.raycast(from, Vec3::X, 30.0, false);
+        assert!(again.is_none_or(|h| h.t > hit.t + 0.8), "{hit:?} {again:?}");
+        // iba pang dako ng bahay: buo pa
+        assert!(w.sira_na(g) < 0.4 && b.max.x - mid.x > 3.0);
+    }
+    #[test]
+    fn losing_the_ground_floor_brings_the_house_down() {
+        for name in ["bahay1", "bahay2", "gusali3", "tindahan", "eskwela"] {
+            let w = World::isla();
+            let g = hanapin(&w, name);
+            let b = &w.gusali[g];
+            let floor = w.objects[b.of as usize].pos.y;
+            // unang putok: bahagi lang ang mawawala
+            let c = Vec3::new(b.min.x + 0.6, floor + 1.0, b.min.z + 0.6);
+            let one = putok(&w, g, c, 2.4);
+            let after = w.sira_na(g);
+            println!("{name}: sulok {one:?} = {after:.2}");
+            assert!(one.0 > 4 && after < 0.55, "{name} {after}");
+            // ikot sa buong palibot
+            let mut n = 1;
+            'all: for k in 0..60 {
+                let t = k as f32 / 60.0 * 4.0;
+                let (sx, sz) = match t as i32 { 0 => (t, 0.0), 1 => (1.0, t - 1.0), 2 => (3.0 - t, 1.0), _ => (0.0, 4.0 - t) };
+                let p = Vec3::new(b.min.x + (b.max.x - b.min.x) * sx, floor + 1.0, b.min.z + (b.max.z - b.min.z) * sz);
+                if w.abot(g, p, 0.8).is_empty() { continue }
+                putok(&w, g, p, 2.4);
+                n += 1;
+                if w.sira_na(g) > 0.8 { break 'all }
+            }
+            println!("{name}: gumuho pagkatapos ng {n} putok, sira {:.2}, bunton {}", w.sira_na(g), w.mga_bunton(g).count());
+            assert!(w.sira_na(g) > if name == "eskwela" { 0.3 } else { 0.8 }, "{name} {}", w.sira_na(g));
+            assert!(w.mga_bunton(g).count() > 3);
+            w.buo();
+            assert!(!w.may_butas(g) && w.mga_bunton(g).count() == 0);
+        }
+    }
+    #[test]
+    fn a_shell_on_the_roof_breaks_only_that_part() {
+        let w = World::isla();
+        for name in ["bahay2", "gusali3", "puregreen"] {
+            let g = hanapin(&w, name);
+            let b = &w.gusali[g];
+            let p = Vec3::new(b.min.x + (b.max.x - b.min.x) * 0.3, b.max.y + 2.0, b.min.z + (b.max.z - b.min.z) * 0.3);
+            let h = w.raycast(p, Vec3::NEG_Y, 30.0, false).unwrap();
+            let at = p + Vec3::NEG_Y * h.t;
+            let r = putok(&w, g, at, 2.0);
+            println!("{name}: bubong {r:?} sira {:.2}", w.sira_na(g));
+            assert!(r.0 > 2 && w.sira_na(g) < 0.25);
+            // nakikita na ang loob mula sa itaas
+            let q = w.raycast(p, Vec3::NEG_Y, 30.0, false).unwrap();
+            assert!(q.t > h.t + 0.5, "{name} {} {}", h.t, q.t);
+        }
     }
 }

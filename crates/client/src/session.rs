@@ -75,6 +75,8 @@ pub struct Session {
     pub room: Option<InRoom>,
     hello: bool,
     auto: bool,
+    /// Character na huling ipinaalam sa server.
+    anyo: u8,
     pub world: Arc<World>,
     pub id: Option<u8>,
     pub server: String,
@@ -197,7 +199,7 @@ impl Session {
     /// Bagong laban sa kasalukuyang koneksyon.
     fn over(net: Net, world: Arc<World>) -> Session {
         Session {
-        net, room: None, hello: false, auto: true, world, id: None, server: String::new(), roster: HashMap::new(), me: None,
+        net, room: None, hello: false, auto: true, anyo: 0, world, id: None, server: String::new(), roster: HashMap::new(), me: None,
         prev: None, pending: VecDeque::new(), seq: 0, acc: 0.0, error: Vec3::ZERO, corrections: 0, hp: 0, tick: None, last_snap: 0,
         remotes: HashMap::new(), frags: HashMap::new(), cars: HashMap::new(), crates: HashMap::new(), drones: HashMap::new(), loot: HashMap::new(), bomba: vec![], loot_rev: 0, zone: Zone { from: (Vec2::ZERO, 9999.0), to: (Vec2::ZERO, 9999.0), start: 0, end: 1, stage: 0, dps: 0.0 }, plane: None, alive: 0, squads: 0, left: 0, phase: Phase::Lobby, result: None, watch: None, dead_for: 0.0, bleed: HashMap::new(), helps: HashMap::new(),
         }
@@ -386,6 +388,11 @@ pub fn receive(
     if s.net.client.is_connected() && !s.hello {
         s.hello = true;
         s.auto = settings.autoloot;
+        s.anyo = settings.look;
+        s.send(ClientMsg::Hello { name: settings.name.clone(), look: settings.look, auto: settings.autoloot });
+    }
+    if s.hello && settings.is_changed() && s.id.is_some() && s.anyo != settings.look {
+        s.anyo = settings.look;
         s.send(ClientMsg::Hello { name: settings.name.clone(), look: settings.look, auto: settings.autoloot });
     }
     if s.hello && settings.is_changed() && s.id.is_some() && s.auto != settings.autoloot {
@@ -555,7 +562,7 @@ fn mix_car(a: &Car, b: &Car, f: f32) -> Car {
     let l = |x: f32, y: f32| x + (y - x) * f;
     let d = b.yaw - a.yaw;
     Car {
-        kind: b.kind, pos: a.pos.lerp(b.pos, f), yaw: a.yaw + (d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU) * f, pitch: l(a.pitch, b.pitch), roll: l(a.roll, b.roll), speed: l(a.speed, b.speed), steer: l(a.steer, b.steer), vy: l(a.vy, b.vy),
+        kind: b.kind, pos: a.pos.lerp(b.pos, f), yaw: a.yaw + (d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU) * f, pitch: l(a.pitch, b.pitch), roll: l(a.roll, b.roll), taob: if (a.taob - b.taob).abs() < 1.5 { l(a.taob, b.taob) } else { b.taob }, gulong: 0.0, tayo: b.tayo, speed: l(a.speed, b.speed), steer: l(a.steer, b.steer), vy: l(a.vy, b.vy),
         brake: b.brake, rev: b.rev,
         turret: a.turret + { let d = b.turret - a.turret; d - (d / std::f32::consts::TAU).round() * std::f32::consts::TAU } * f, gun: l(a.gun, b.gun), tv: 0.0, gv: 0.0, lusot: b.lusot,
     }

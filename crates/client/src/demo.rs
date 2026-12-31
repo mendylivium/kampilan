@@ -453,6 +453,8 @@ pub struct Photo {
     n: u32,
     held: u32,
     warm: bool,
+    /// Huling eksenang binutasan na.
+    wasak: usize,
     set: bool,
     /// Panahon ng kasalukuyang larawan.
     pub sky: net::Sky,
@@ -460,7 +462,7 @@ pub struct Photo {
 impl Photo {
     pub fn new(dir: String, only: Option<String>) -> Self {
         std::fs::create_dir_all(&dir).ok();
-        Photo { dir, only, i: crate::knob("START", 0.0) as usize, n: 0, held: 0, warm: false, set: false, sky: net::Sky::Araw }
+        Photo { dir, only, i: crate::knob("START", 0.0) as usize, n: 0, held: 0, warm: false, wasak: usize::MAX, set: false, sky: net::Sky::Araw }
     }
 }
 /// Pangalan, camera, tinitingnan (y ay mula sa lupa), at FOV.
@@ -528,6 +530,19 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
     ("headlight", Vec3::new(-0.35, 1.05, -79.75), Vec3::new(0.24, 0.80, -81.2), 40.0),
     ("backhoe", Vec3::new(34.0, 1.9, -123.8), Vec3::new(41.0, 1.7, -129.9), 60.0),
     ("dozer", Vec3::new(30.6, 1.8, -117.2), Vec3::new(24.6, 1.25, -121.7), 60.0),
+    ("ws_bahay1_c4", Vec3::ZERO, Vec3::Z, 58.0),
+    ("ws_bahay1_labi", Vec3::ZERO, Vec3::Z, 58.0),
+    ("ws_bahay2_bubong", Vec3::ZERO, Vec3::Z, 58.0),
+    ("ws_bahay2_guho", Vec3::ZERO, Vec3::Z, 58.0),
+    ("ws_bahay2_labi", Vec3::ZERO, Vec3::Z, 58.0),
+    ("ws_gusali3_c4", Vec3::ZERO, Vec3::Z, 58.0),
+    ("ws_gusali3_guho", Vec3::ZERO, Vec3::Z, 58.0),
+    ("ws_gusali3_labi", Vec3::ZERO, Vec3::Z, 58.0),
+    ("ws_pader_c4", Vec3::ZERO, Vec3::Z, 58.0),
+    ("ws_puregreen_bubong", Vec3::ZERO, Vec3::Z, 58.0),
+    ("ws_tindahan_guho", Vec3::ZERO, Vec3::Z, 58.0),
+    ("ws_eskwela_c4", Vec3::ZERO, Vec3::Z, 58.0),
+    ("taob", Vec3::new(5.2, 2.2, -36.6), Vec3::new(-0.6, 0.7, -42.2), 60.0),
     ("pickup", Vec3::new(-4.6, 1.75, -162.6), Vec3::new(0.2, 0.85, -168.0), 58.0),
     ("bomba", Vec3::new(-2.5, 1.15, -165.9), Vec3::new(-0.75, 0.85, -168.0), 48.0),
     ("alambre", Vec3::new(-1.9, 0.70, -165.9), Vec3::new(-2.5, 0.30, -167.3), 50.0),
@@ -677,6 +692,11 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
             } else if id >= 14 && id < 16 {
                 (car.roll, car.steer) = (0.46, 0.4);
             }
+            if id == 26 || id == 27 {
+                // nakatagilid at nakabaligtad
+                car.taob = if id == 26 { -std::f32::consts::FRAC_PI_2 } else { pi };
+                for _ in 0..120 { car.step(0.0, 0.0, false, &isla.0); }
+            }
             let e = crate::cars::spawn_car(&mut commands, &scenes, id, k, paint, Transform::from_translation(car.pos).with_rotation(car.rot()));
             commands.entity(e).insert((crate::cars::Parade, crate::cars::Tikas(car)));
             if (17..20).contains(&id) {
@@ -713,6 +733,8 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
         // pickup at truck
         ride(22, Ride::Pickup, 0, 0.2, -168.0, pi + 0.1, &[(0, 1, 0.0, W::Ar4), (1, 4, 0.4, W::Sm9), (4, 0, 0.0, W::Rk7), (5, 6, 0.0, W::Ar4)]);
         ride(23, Ride::Trak, 0, 0.4, -181.0, pi + 0.1, &[(0, 3, 0.0, W::Ar4), (1, 7, 0.0, W::Sm9), (2, 0, 0.0, W::Rk7), (3, 9, 0.0, W::Ar4), (5, 5, 0.0, W::Mg5)]);
+        ride(26, Ride::Jeep, 1, -3.4, -40.6, 0.7, &[]);
+        ride(27, Ride::Pickup, 0, 3.2, -43.0, pi - 0.9, &[]);
         ride(24, Ride::Pickup, 1, 6.0, -170.0, pi - 0.5, &[]);
         ride(25, Ride::Trak, 1, 6.6, -183.0, pi - 0.5, &[]);
         // nakahilig sa liko
@@ -859,6 +881,36 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
             p.fov = 2.0 * ((fov.to_radians() / 2.0).tan() / 1.778).atan();
         }
     }
+    // wasak na gusali: ws_URI_PAANO
+    let ws = name.strip_prefix("ws_").and_then(|x| x.split_once('_')).and_then(|(n, how)| {
+        let w = &isla.0;
+        let g = w.gusali.iter().enumerate().filter(|g| w.objects[g.1.of as usize].prefab == n).min_by(|a, b| w.objects[a.1.of as usize].pos.distance(SPOT).total_cmp(&w.objects[b.1.of as usize].pos.distance(SPOT)))?.0;
+        Some((g, how))
+    });
+    if let Some((g, how)) = ws {
+        let b = &isla.0.gusali[g];
+        let y = b.lo.y + 0.8;
+        let (mid, size) = ((b.min + b.max) * 0.5, b.max - b.min);
+        // panig na pinakabukas ang tanaw
+        let far = size.with_y(0.0).length() * 0.72 + 6.0;
+        let eye = (0..12).map(|k| { let a = k as f32 * 0.5236 + 0.4; let d = Vec3::new(a.cos(), 0.0, a.sin()); let e = mid.with_y(y + size.y * 0.35 + 1.8) + d * far; e.with_y(e.y.max(isla.0.height(e.x, e.z) + 1.7)) })
+            .max_by_key(|e| { let d = mid - *e; (isla.0.raycast(*e, d.normalize(), d.length(), false).map_or(99.0, |h| h.t) * 2.0) as i32 }).unwrap();
+        if let Ok((mut t, ..)) = cam.single_mut() { *t = Transform::from_translation(eye).looking_at(mid.with_y(y + size.y * 0.42), Vec3::Y); }
+        if p.warm && p.wasak != p.i {
+            p.wasak = p.i;
+            let face = Vec3::new(eye.x, y + 1.3, eye.z);
+            let d = (mid.with_y(y + 1.3) - face).normalize();
+            // tabi ng pinto, hindi sa mismong butas nito
+            let side = Vec3::new(-d.z, 0.0, d.x);
+            let wall = (-8..=8i32).filter_map(|k| { let o = face + side * k as f32 * 0.35; isla.0.raycast(o, d, 60.0, false).map(|h| (h.t + k.abs() as f32 * 0.05, o + d * h.t)) }).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(mid, |h| h.1);
+            let list = match how {
+                "c4" => vec![(g as u16, wall, 3.1)],
+                "bubong" => { let p = mid.lerp(eye, 0.12).with_y(b.max.y + 2.0); vec![(g as u16, p - Vec3::Y * isla.0.raycast(p, Vec3::NEG_Y, 30.0, false).map_or(3.0, |h| h.t), 2.3)] }
+                _ => (0..26).map(|k| { let a = k as f32 / 26.0 * 6.283; (g as u16, Vec3::new(mid.x + a.cos() * size.x * 0.56, y + 1.2, mid.z + a.sin() * size.z * 0.56).clamp(b.min, b.max), 2.4) }).collect(),
+            };
+            commands.insert_resource(crate::gusali::Subok(list));
+        }
+    }
     // tanaw ng drone: static, takip, at puwesto
     if let Some(k) = name.strip_prefix("fpv_") {
         let (at, yaw, pitch, roll, link, snow) = match k {
@@ -902,7 +954,7 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
     }
     // hintayin ang mga shader ng eksenang ito
     p.held += 1;
-    let snap = if name == "putok" { 5 } else { 3 };
+    let snap = match ws { Some((_, "guho")) => 7, Some((_, "labi")) => 16, Some(_) => 9, _ if name == "putok" => 5, _ => 3 };
     if p.n + 1 == snap && crate::ganda::compiling() > 0 && p.held < 60 {
         p.n = snap - 2;
         return;
@@ -942,7 +994,7 @@ pub fn pindot(mut p: ResMut<Pindot>, lib: Res<Library>, kits: Res<Kits>, q: Quer
     use Hakbang::*;
     use crate::menu::{Act, Page};
     let list = [
-        Shot("m1_main"), Click(Act::Go(Page::Settings)), Shot("m2_settings"), Click(Act::Go(Page::Effects)), Shot("m3_epekto"), Click(Act::Go(Page::Settings)), Click(Act::Go(Page::Main)),
+        Shot("m1_main"), Click(Act::Go(Page::Tauhan)), Click(Act::Pili(6)), Shot("m0_tauhan"), Click(Act::Go(Page::Main)), Click(Act::Go(Page::Settings)), Shot("m2_settings"), Click(Act::Go(Page::Effects)), Shot("m3_epekto"), Click(Act::Go(Page::Settings)), Click(Act::Go(Page::Main)),
         Click(Act::Go(Page::Direct)), Click(Act::Direct), Hall, Shot("m4_rooms"), Click(Act::Go(Page::Create)), Click(Act::Private), Shot("m5_gawa"), Click(Act::NewRoom), Room, Pause(true), Shot("m6_room"), Click(Act::Start), Pause(false), Lipad, Shot("m7_lipad"),
     ];
     let ready = !lib.loading() && kits.ready();

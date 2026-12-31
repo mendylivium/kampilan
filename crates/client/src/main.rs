@@ -22,6 +22,7 @@ mod panahon;
 mod rig;
 mod session;
 mod shockwave;
+mod gusali;
 mod sira;
 mod settings;
 mod soldiers;
@@ -126,6 +127,7 @@ fn main() {
     .init_resource::<rig::Grips>()
     .init_resource::<fx::Holes>()
     .init_resource::<sira::Sirain>()
+    .init_resource::<gusali::Wasak>()
     .init_resource::<voice::Talk>()
     .init_resource::<session::Hall>()
     .init_resource::<lipad::Balas>()
@@ -144,7 +146,7 @@ fn main() {
             (cars::sync, cars::index, cars::animate, yupi::damage, yupi::debris, yupi::show, cars::sounds, voice::update).chain(),
             (lambot::listen, soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::own, soldiers::dummies, buhok::galaw, soldiers::blobs, soldiers::loot).chain(),
             ((fpv::look, view::camera, fpv::drones).chain(), view::index_nodes, view::spawn_benda, view::viewmodel, (hagis::iguhit, bomba::sync), view::own_effects, view::own_steps, soldiers::events, lipad::fly, lipad::aim, lipad::tubes, krate::sync, fx::alon, fx::pelikula, fx::frags, fx::fires, fx::wicks).chain(),
-            (sira::update, sira::galaw, sira::sigaan).chain(),
+            (sira::update, gusali::update, sira::galaw, gusali::galaw, sira::sigaan).chain(),
             (hud::events, hud::whizzes, hud::expire, hud::texts, hud::marks, hud::mils, hud::maps, hud::tags, hud::kanyon, hud::silip, hud::board, hud_visible).chain(),
             update::show,
             menu::draw,
