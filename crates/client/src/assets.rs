@@ -89,7 +89,7 @@ impl Library {
 
 /// Modelo at pintura ng sasakyan. May dalawang disenyo ang jeep: ang una (0-3) at ang may bilog na likod (4 pataas).
 /// Mga modelo ng sasakyan; sa cars.rs pinipinturahan.
-const KOTSE: [&str; 9] = ["jeep", "jeepb", "trike", "motor", "scoot", "ebike", "tank", "hukay", "dozer"];
+const KOTSE: [&str; 11] = ["jeep", "jeepb", "trike", "motor", "scoot", "ebike", "tank", "hukay", "dozer", "pickup", "trak"];
 pub fn body(k: shared::Ride, paint: u8) -> (&'static str, u8) {
     let p = paint % k.stats().paints;
     if k == shared::Ride::Jeep && p >= 4 { ("jeepb", p - 4) } else { (k.stats().file, p) }
@@ -127,7 +127,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     ]
     .into_iter()
     .map(String::from)
-    .chain([("jeep", 4), ("jeepb", 6), ("trike", 6), ("motor", 8), ("scoot", 5), ("ebike", 5), ("tank", 2), ("hukay", 2), ("dozer", 2)].into_iter().flat_map(|(k, n)| (0..n).map(move |i| if i == 0 { k.to_string() } else { format!("{k}{i}") })))
+    .chain([("jeep", 4), ("jeepb", 6), ("trike", 6), ("motor", 8), ("scoot", 5), ("ebike", 5), ("tank", 2), ("hukay", 2), ("dozer", 2), ("pickup", 3), ("trak", 3)].into_iter().flat_map(|(k, n)| (0..n).map(move |i| if i == 0 { k.to_string() } else { format!("{k}{i}") })))
     .chain(crate::rig::armas().map(|w| w.stats().file.to_string()))
     .chain(["salamin".to_string(), "kontrol".to_string()])
     .chain(LOOKS.iter().map(|l| l.0.to_string()))
@@ -138,7 +138,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
     let mut lamps: HashMap<&str, Handle<Image>> = HashMap::new();
     let lm = crate::knob("LM", 330.0);
     for n in &names {
-        let shared = ["container", "jeepb", "jeep", "trike", "motor", "scoot", "ebike", "tank", "hukay", "dozer"].into_iter().find(|k| n.starts_with(k)).unwrap_or(n);
+        let shared = ["container", "jeepb", "jeep", "trike", "motor", "scoot", "ebike", "tank", "hukay", "dozer", "pickup", "trak"].into_iter().find(|k| n.starts_with(k)).unwrap_or(n);
         let (orm, normal) = maps.entry(shared).or_insert_with(|| (img(format!("{shared}_orm.jpg"), false), img(format!("{shared}_n.jpg"), false))).clone();
         let m = StandardMaterial {
             base_color_texture: Some(img(format!("{n}_c.jpg"), true)),
@@ -161,7 +161,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
             let e = img("sunog_e.jpg".into(), true);
             materials.insert("sunog_baga".into(), mats.add(StandardMaterial { emissive: LinearRgba::rgb(2.2, 2.2, 2.2), emissive_texture: Some(e), ..m.clone() }));
         }
-        if let Some(k) = ["motor", "scoot", "ebike", "tank", "hukay", "dozer"].into_iter().find(|k| n.starts_with(k)) {
+        if let Some(k) = ["motor", "scoot", "ebike", "tank", "hukay", "dozer", "pickup", "trak"].into_iter().find(|k| n.starts_with(k)) {
             // may nagmamaneho: bukas ang mga ilaw
             let e = lamps.entry(k).or_insert_with(|| img(format!("{k}_e.jpg"), true)).clone();
             materials.insert(format!("{n}_ilaw"), mats.add(StandardMaterial { emissive: LinearRgba::rgb(3.2, 3.2, 3.2), emissive_texture: Some(e), ..m.clone() }));
@@ -242,7 +242,7 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, mut mats: ResMut<A
 
     commands.insert_resource(Library {
         materials,
-        guns: WeaponId::ALL.into_iter().chain([WeaponId::Kal50]).map(|w| (w, scene(w.stats().file.into()))).collect(),
+        guns: WeaponId::ALL.into_iter().chain([WeaponId::Kal50, WeaponId::Remote]).map(|w| (w, scene(w.stats().file.into()))).collect(),
         people: LOOKS.iter().map(|l| scene(l.0.into())).collect(),
         arms: LOOKS.iter().map(|l| scene(format!("{}_fp", l.0))).collect(),
         leaves,

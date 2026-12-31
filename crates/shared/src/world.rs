@@ -112,11 +112,11 @@ impl Tibay {
             (Tank | Hukay | Dozer, Tibay::Malaki) => (0.0, 0.16),
             (Tank | Hukay | Dozer, Tibay::Kubo) => (0.0, 0.12),
             (Tank | Hukay | Dozer, _) => (0.0, 0.05),
-            (Jeep, Tibay::Saging | Tibay::Gamit) => (0.5, 0.07),
-            (Jeep, Tibay::Niyog) => (2.5, 0.24),
-            (Jeep, Tibay::Kawayan) => (3.0, 0.28),
-            (Jeep, Tibay::Kubo) => (3.0, 0.36),
-            (Jeep, Tibay::Malaki) => (5.0, 0.48),
+            (Jeep | Pickup | Trak, Tibay::Saging | Tibay::Gamit) => (0.5, 0.07),
+            (Jeep | Pickup | Trak, Tibay::Niyog) => (2.5, 0.24),
+            (Jeep | Pickup | Trak, Tibay::Kawayan) => (3.0, 0.28),
+            (Jeep | Pickup | Trak, Tibay::Kubo) => (3.0, 0.36),
+            (Jeep | Pickup | Trak, Tibay::Malaki) => (5.0, 0.48),
             (Trike | Ebike, Tibay::Saging | Tibay::Gamit) => (1.5, 0.22),
             (Trike | Ebike, Tibay::Niyog | Tibay::Kawayan) => (5.0, 0.55),
             (Trike | Ebike, Tibay::Kubo) => (6.0, 0.65),
@@ -248,7 +248,7 @@ impl World {
             w.plants.push(Plant { kind, pos, scale, yaw: c[6] as f32 / 255.0 * std::f32::consts::TAU });
         }
         w.pois = raw.pois.into_iter().map(|(n, x, y, z)| (n, Vec3::new(x, y, z))).collect();
-        w.cars = raw.cars.into_iter().map(|(k, x, z, yaw)| (match k { 0 => crate::Ride::Jeep, 1 => crate::Ride::Trike, 2 => crate::Ride::Motor, 3 => crate::Ride::Scoot, 4 => crate::Ride::Ebike, 6 => crate::Ride::Hukay, 7 => crate::Ride::Dozer, _ => crate::Ride::Tank }, Vec3::new(x, w.height(x, z), z), yaw)).collect();
+        w.cars = raw.cars.into_iter().map(|(k, x, z, yaw)| (match k { 0 => crate::Ride::Jeep, 1 => crate::Ride::Trike, 2 => crate::Ride::Motor, 3 => crate::Ride::Scoot, 4 => crate::Ride::Ebike, 6 => crate::Ride::Hukay, 7 => crate::Ride::Dozer, 8 => crate::Ride::Pickup, 9 => crate::Ride::Trak, _ => crate::Ride::Tank }, Vec3::new(x, w.height(x, z), z), yaw)).collect();
         for (i, b) in w.boxes.iter().enumerate() {
             let (a, c) = (gi(b.min.x), gi(b.max.x));
             for gz in gi(b.min.z)..=gi(b.max.z) {

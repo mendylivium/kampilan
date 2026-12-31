@@ -1,5 +1,11 @@
 Mga nakikita sa update card ng laro. Isang bahagi bawat bersyon: "## bersyon", tapos mga linyang may "- ".
 
+## 0.4.3
+- C4: idikit sa pader o sasakyan, tapos pasabugin gamit ang remote (kanang click)
+- Trip bomb: may alambreng sasabog kapag may dumaan na kalaban
+- Pickup 4x4: apat sa loob, apat sa likod, at may decal na missyoubibi
+- Truck na may bukas na kargahan: walo ang sakay
+
 ## 0.4.2
 - Bagong damit ng mga babae: shorts, tube top, at jersey na may shorts
 - Mas makatotohanang buhok, may pinong hibla at kintab

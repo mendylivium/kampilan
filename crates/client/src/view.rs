@@ -436,6 +436,8 @@ fn habol(k: Option<Ride>) -> (f32, Vec3) {
         Some(Ride::Tank) => (3.0, Vec3::new(0.0, 0.5, 9.6)),
         Some(Ride::Hukay) => (3.2, Vec3::new(2.3, 0.9, 10.2)),
         Some(Ride::Dozer) => (2.8, Vec3::new(0.0, 0.5, 8.8)),
+        Some(Ride::Pickup) => (1.75, Vec3::new(0.0, 0.25, 7.4)),
+        Some(Ride::Trak) => (2.1, Vec3::new(0.0, 0.3, 8.2)),
         Some(Ride::Jeep) => (2.15, Vec3::new(0.0, 0.25, 8.8)),
         Some(Ride::Motor | Ride::Scoot) => (1.35, Vec3::new(0.0, 0.15, 3.9)),
         _ => (1.45, Vec3::new(0.0, 0.2, 5.4)),
@@ -827,6 +829,8 @@ pub fn viewmodel(
             WeaponId::Bolo => Vec3::new(0.17, -0.10, -0.42),
             WeaponId::Balisong => Vec3::new(0.135, -0.088, -0.36),
             WeaponId::Frag | WeaponId::Smoke => Vec3::new(0.13, -0.12, -0.34),
+            WeaponId::C4 | WeaponId::Trip => Vec3::new(0.105, -0.080, -0.36),
+            WeaponId::Remote => Vec3::new(0.105, -0.105, -0.33),
             WeaponId::Molotov => Vec3::new(0.15, -0.125, -0.40),
             WeaponId::Mg5 => Vec3::new(0.115, -0.165, -0.40),
             WeaponId::Kal50 => Vec3::new(0.035, -0.190, -0.47),
@@ -948,6 +952,26 @@ pub fn viewmodel(
                     flip = o * (1.6 - 0.6 * o) * std::f32::consts::TAU * 1.5;
                 }
             }
+            WeaponId::Remote => {
+                // itataas nang kaunti at pipisilin
+                let k = if f.swing > 0.0 { pulse(1.0 - f.swing, 0.0, 0.16, 0.34, 0.95) } else { 0.0 };
+                p += Vec3::new(-0.045, 0.030, -0.035) * k;
+                r = Quat::from_euler(EulerRot::YXZ, 0.28 * k, 0.16 * k, 0.12 * k) * r;
+            }
+            WeaponId::Trip => {
+                // idinidiin paharap at pababa
+                let k = if f.swing > 0.0 { pulse(1.0 - f.swing, 0.0, 0.26, 0.36, 0.95) } else { 0.0 };
+                p += Vec3::new(-0.10, 0.02, -0.30) * k;
+                r = Quat::from_rotation_x(-0.45 * k) * r;
+            }
+            WeaponId::C4 => {
+                // bwelo sa ibaba ng dibdib, saka abot paharap
+                let w = smooth(m.wind);
+                let s = 1.0 - f.swing;
+                let (sw, left) = if f.swing > 0.0 { (pulse(s, 0.0, 0.24, 0.36, 0.95), 1.0 - smooth(s / 0.16)) } else { (0.0, w) };
+                p += Vec3::new(0.025, 0.015, 0.10) * left + Vec3::new(-0.10, 0.10, -0.34) * sw;
+                r = Quat::from_euler(EulerRot::YXZ, 0.0, 0.35 * left - 0.85 * sw, 0.0) * r;
+            }
             WeaponId::Frag | WeaponId::Smoke | WeaponId::Molotov => {
                 // hugot ng pin, bwelo sa likod ng balikat, saka hagis paharap
                 let w = smooth(m.wind);
@@ -963,7 +987,7 @@ pub fn viewmodel(
         }
         *t = Transform { translation: p, rotation: r, scale: Vec3::ONE };
         i.gun = *t;
-        if v.w.throwable() && f.swing > 0.30 {
+        if v.w.throwable() && v.w != WeaponId::Remote && f.swing > 0.30 {
             // nabitawan na
             t.scale = Vec3::splat(0.0001);
         }
@@ -1071,6 +1095,15 @@ pub fn own_effects(mut msgs: MessageReader<GameMsg>, session: Option<Res<Session
                 feel.swing = 1.0;
                 feel.thrown = Some(weapon);
                 sfx.play("throw", 0.8, None);
+            }
+            SimEvent::Lagay { .. } => {
+                feel.swing = 1.0;
+                feel.thrown = Some(WeaponId::Trip);
+            }
+            SimEvent::Pasabog => {
+                feel.swing = 1.0;
+                feel.thrown = Some(WeaponId::Remote);
+                sfx.play("pihit", 0.9, None);
             }
             SimEvent::DryFire => sfx.play("dry", 0.8, None),
             SimEvent::Reload => {

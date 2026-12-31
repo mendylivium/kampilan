@@ -38,6 +38,8 @@ pub enum Item {
     Smoke,
     Molotov,
     Drone,
+    C4,
+    Trip,
 }
 impl Item {
     pub fn name(self) -> String {
@@ -52,6 +54,8 @@ impl Item {
             Item::Smoke => "Smoke".into(),
             Item::Molotov => "Molotov".into(),
             Item::Drone => "FPV Drone".into(),
+            Item::C4 => "C4".into(),
+            Item::Trip => "Trip Bomb".into(),
         }
     }
 }
@@ -68,6 +72,7 @@ pub const REVIVE_HP: f32 = 30.0;
 /// Segundo bago maubusan ng dugo: una, ikalawa, ikatlong down, at mga kasunod.
 pub const BLEED: [f32; 4] = [60.0, 40.0, 25.0, 12.0];
 pub const MAX_THROW: u8 = 4;
+pub const MAX_BOMBA: u8 = 3;
 
 /// (segundo, hanggang anong HP, dagdag)
 pub const HEALS: [(f32, u8, u8); 2] = [(3.0, 75, 15), (6.0, 100, 100)];

@@ -7,9 +7,9 @@ Dapat magkatabi ang program at ang assets folder. Kapag nag-crash, may crash.txt
 WASD galaw at lipad | Shift takbo | Space talon, tawid sa railing at bintana, lundag sa eroplano, parachute
 Ctrl/C yuko | Z dapa
 Mouse 1 putok | Mouse 2 tutok | R reload | F pulot, buksan ang crate, sakay o baba | X bitaw ng armas
-1 2 mahabang baril | 3 pistola | 4 bolo o balisong | 5 o G granada, molotov, smoke (pindutin ulit para lumipat)
+1 2 mahabang baril | 3 pistola | 4 bolo o balisong | 5 o G granada, C4, trip bomb, molotov, smoke (pindutin ulit para lumipat)
 6 bandage | 7 first aid | H gamot | Q huling armas
-Jeep, tricycle, Rider 150, Touch 150, TROPA EV: WASD maneho | Space preno | Mouse 1 busina | Mouse 2 bomba (jeep) | E lipat ng upuan
+Jeep, pickup, truck, tricycle, Rider 150, Touch 150, TROPA EV: WASD maneho | Space preno | Mouse 1 busina | Mouse 2 bomba (jeep) | E lipat ng upuan
 Tanke: nasa Kampo, o hulog ng eroplano. WASD takbo | mouse turret | Mouse 1 putok ng kanyon | Mouse 2 scope. RPG, mortar at granada lang ang nakakasira.
   Mabigat ang turret: mga 7 segundo ang kalahating ikot. Iharap agad ang tanke sa kalaban.
   Apat ang sakay: driver, gunner sa taas (Kal .50: Mouse 1 putok, Mouse 2 tutok, R palit sinturon), at dalawang pasahero. E lipat ng upuan.
@@ -20,6 +20,10 @@ Backhoe at bulldozer: nasa ginagawang kalsada sa San Pedro. WASD takbo | Mouse 2
   Backhoe: mouse ikot at braso, Mouse 1 hampas ng pala. Bulldozer: Mouse 1 angat o baba ng talim.
 Squad: kapag naubos ang buhay, NAKADOWN muna: nakakausog nang mabagal pero hindi makakabaril. HAWAKAN ang F sa tabi ng kakampi nang 6 segundo para buhayin.
 Granada, molotov, smoke: hawakan ang Mouse 1 para bumwelo at makita ang guhit ng babagsakan, bitawan para ihagis. Mas malayo kapag tumalon o tumatakbo.
+C4: ihagis gaya ng granada; dumidikit sa pader, lupa o sasakyan. Mouse 2 para pasabugin lahat ng nakalagay mo. Kapag napatay ka, patay din ang remote.
+Trip bomb: itapat sa pader o lupa (hanggang 3 m), tingnan ang berdeng guhit, saka i-click. Sasabog kapag may kalabang dumaan. Ligtas ang kakampi.
+  Berde ang ilaw ng bomba ng squad mo, pula ang sa kalaban. Puwede itong barilin para sumabog.
+Pickup: apat sa loob, apat sa likod. Truck: dalawa sa loob, anim sa kargahan. Pwedeng bumaril ang nasa likod.
 Sabit: lumapit sa likod ng jeep na may driver, tapos F. Pwedeng bumaril habang nakasabit.
 Boses: hawakan ang V (hanggang 45 m) | N mute ng lahat
 B 1st o 3rd person (kusang 3rd person kapag nakasakay; B din ang palit) | P simulan na ang laban (host ng room)

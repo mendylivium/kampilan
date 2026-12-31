@@ -94,6 +94,7 @@ pub struct Session {
     pub cars: HashMap<u8, CarSeen>,
     pub crates: HashMap<u8, Krate>,
     pub drones: HashMap<u8, DroneSeen>,
+    pub bomba: Vec<net::NetBomba>,
     pub loot: HashMap<u16, Loot>,
     /// Nagbago ba ang mga gamit sa lupa mula noong huling tingin.
     pub loot_rev: u32,
@@ -198,7 +199,7 @@ impl Session {
         Session {
         net, room: None, hello: false, auto: true, world, id: None, server: String::new(), roster: HashMap::new(), me: None,
         prev: None, pending: VecDeque::new(), seq: 0, acc: 0.0, error: Vec3::ZERO, corrections: 0, hp: 0, tick: None, last_snap: 0,
-        remotes: HashMap::new(), frags: HashMap::new(), cars: HashMap::new(), crates: HashMap::new(), drones: HashMap::new(), loot: HashMap::new(), loot_rev: 0, zone: Zone { from: (Vec2::ZERO, 9999.0), to: (Vec2::ZERO, 9999.0), start: 0, end: 1, stage: 0, dps: 0.0 }, plane: None, alive: 0, squads: 0, left: 0, phase: Phase::Lobby, result: None, watch: None, dead_for: 0.0, bleed: HashMap::new(), helps: HashMap::new(),
+        remotes: HashMap::new(), frags: HashMap::new(), cars: HashMap::new(), crates: HashMap::new(), drones: HashMap::new(), loot: HashMap::new(), bomba: vec![], loot_rev: 0, zone: Zone { from: (Vec2::ZERO, 9999.0), to: (Vec2::ZERO, 9999.0), start: 0, end: 1, stage: 0, dps: 0.0 }, plane: None, alive: 0, squads: 0, left: 0, phase: Phase::Lobby, result: None, watch: None, dead_for: 0.0, bleed: HashMap::new(), helps: HashMap::new(),
         }
     }
 }
@@ -463,6 +464,7 @@ pub fn receive(
                     }
                 }
                 ServerMsg::Zone(z) => s.zone = *z,
+                ServerMsg::Bomba(l) => s.bomba.clone_from(l),
                 ServerMsg::Loot { add, del } => {
                     for d in del {
                         s.loot.remove(d);

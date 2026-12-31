@@ -76,10 +76,11 @@ pub fn iguhit(
     };
     *fade = (*fade + time.delta_secs() * 6.0).min(1.0) * smooth_start(wind);
     let eye = eye.translation();
-    let (path, hit) = landas(&isla.0, from, vel);
+    let (path, hit) = if w == WeaponId::C4 { landas_dikit(&isla.0, from, vel) } else { landas(&isla.0, from, vel) };
     let (tint, wide) = match w {
         WeaponId::Smoke => (Vec3::new(0.10, 0.62, 1.0), 4.0),
         WeaponId::Molotov => (Vec3::new(1.0, 0.16, 0.01), 2.6),
+        WeaponId::C4 => (Vec3::new(1.0, 0.40, 0.01), 7.4),
         _ => (Vec3::new(1.0, 0.40, 0.01), 6.0),
     };
     let mut t = Tela::default();
@@ -143,7 +144,9 @@ pub fn iguhit(
         let k = (far / 14.0).clamp(1.0, 2.6);
         ring((0.42 + 0.06 * pulse) * k, 0.10 * k, 0.95, false, false);
         ring(0.13 * k, 0.13 * k, 0.95, false, false);
-        ring(wide, 0.10 * k, 0.60, true, true);
+        if n.y > 0.5 {
+            ring(wide, 0.10 * k, 0.60, true, true);
+        }
     }
     if let Some(mut m) = meshes.get_mut(&mesh.0) {
         *m = t.mesh();

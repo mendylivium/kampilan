@@ -18,7 +18,9 @@
 | ![The gunner on top of the tank](docs/screenshots/gunner.jpg) | ![The FPV drone with its warhead](docs/screenshots/drone.jpg) |
 | ![Aiming the RPG in third person](docs/screenshots/rpg.jpg) | ![An explosion next to supply crates](docs/screenshots/putok.jpg) |
 | ![A supply crate coming down on a parachute](docs/screenshots/crate.jpg) | ![Setting up a mortar](docs/screenshots/mortar.jpg) |
-| ![Third person view, with sparks from a jeepney's side](docs/screenshots/third.jpg) | ![Faces and clothes in golden hour light](docs/screenshots/mukha.jpg) |
+| ![A pickup with two squad mates in the bed](docs/screenshots/pickup.jpg) | ![Faces and clothes in golden hour light](docs/screenshots/mukha.jpg) |
+| ![C4 in hand](docs/screenshots/c4.jpg) | ![A trip bomb with its wire across the road](docs/screenshots/tripbomb.jpg) |
+| ![A truck with an open cargo bed](docs/screenshots/trak.jpg) | ![All twenty weapons](docs/screenshots/mga-armas.jpg) |
 | ![Driving a jeepney past puddles](docs/screenshots/jeep.jpg) | ![Two players hanging on the back of a jeepney](docs/screenshots/sabit.jpg) |
 | ![Puregreen supermarket](docs/screenshots/puregreen.jpg) | ![MangRonalds](docs/screenshots/mangronalds.jpg) |
 | ![Beelijins](docs/screenshots/beelijins.jpg) | ![Betamart](docs/screenshots/betamart.jpg) |
@@ -51,7 +53,8 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **A backhoe and a bulldozer** you can drive, parked at the road works in San Pedro
 - **FPV drones**: put on the goggles, fly the drone through its own camera with static and all, and blow it up on a target. If the pilot dies, the drone loses its motors and falls, still carrying its speed
 - **A tank** for four, with a gunner on top. It is found only at the military camp or dropped by plane
-- **Jeepneys, tricycles, motorcycles, a scooter and a four-wheel e-bike** you can drive or ride with your squad. There are two jeepney designs and ten liveries, each with its own name. Two people can hang on the back of a jeepney and still shoot
+- **C4 and trip bombs**: stick C4 on a wall, a door or somebody's vehicle and set it off with the remote, or stretch a wire across a path and wait
+- **Jeepneys, pickups, trucks, tricycles, motorcycles, a scooter and a four-wheel e-bike** you can drive or ride with your squad. There are two jeepney designs and ten liveries, each with its own name. Two people can hang on the back of a jeepney and still shoot
 - **Weather** that changes from match to match: golden hour, foggy, overcast or rain with thunder
 - **See where the shooting is**: gunfire near you shows as red marks on the map and the compass, before you get hit
 - **Big explosions**: a fireball that turns into thick smoke, flying dirt and embers, and a shockwave that bends the view, flattens the grass and reaches you a moment later when you are far away
@@ -61,7 +64,7 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 - **Auto pickup** for ammo, healing items and better armor. It never swaps the gun you are holding
 - **Proximity voice chat**: players within 45 m hear you, louder the closer they are
 - **Most buildings can be entered**, and loot is placed inside and around them
-- **Eighteen weapons**, plus vests, helmets, bandages and first aid kits
+- **Twenty weapons**, plus vests, helmets, bandages and first aid kits
 - **Bullets that fly**: every shot has a speed, drops with gravity and slows down in the air. Aim above far targets and ahead of moving ones
 - **Recoil** that climbs and drifts differently on every gun, and that you can pull back down with the mouse
 - **RPG and mortar**, with a map to aim the mortar on
@@ -105,12 +108,20 @@ A match lasts about 7 to 8 minutes with 40 players.
 | GRANADA | Frag grenade | – | 130 | – | – | – |
 | MOLOTOV | Fire that burns for 9 seconds | – | 16 per second | – | – | – |
 | SMOKE | Smoke grenade | – | – | – | – | – |
+| C4 | Sticky bomb set off by remote | – | 175, blast radius 8.4 m | – | – | – |
+| TRIP BOMB | Bomb with a tripwire | – | 145, blast radius 6.6 m | – | – | – |
 
 Damage is for a body hit at close range without armor. Players have 100 HP.
 
 Sights are set for 100 m (50 m for the SM-9, 25 m for the pistols). At 300 m, an LR-7 bullet takes about half a second and falls 1.3 m. The scope has marks for the drop and shows the distance.
 
 **RPG**: fire it at vehicles, windows and groups. Keep clear of the back of the tube.
+
+**C4**: hold Mouse 1 and let go to toss it. It sticks to the first thing it touches, also to a vehicle, and moves along with it. Mouse 2 sets off everything you have placed, from any distance. When your last C4 is out, the remote is in your hand: either mouse button works. If you die, your C4 goes dead.
+
+**Trip bomb**: aim at a wall or the ground within 3 m. The green line shows where the wire will go; click to place it. On a wall, the wire runs straight out to the opposite wall or to a stake in the ground. It arms after a moment and goes off when an enemy or an enemy's vehicle touches the wire. Your squad can walk through it, and it keeps working after you die.
+
+The light on a placed bomb is green for your squad and red for enemies, and you can hear it beep up close. Shooting a bomb, or another blast next to it, sets it off.
 
 **Mortar**: stand in the open with no roof above you, then hold right click to set it up. A map opens: move the mouse to turn and to set the distance, then fire. The shell takes several seconds to land.
 
@@ -153,6 +164,8 @@ Sometimes the plane drops a tank instead, at most one per match.
 |---|---:|---:|---|---|
 | Jeepney | 8 + 2 hanging on the back | about 75 km/h | yes | rev the engine for black smoke; alarm while braking |
 | Tricycle | 4 | about 58 km/h | yes | smaller and quicker to turn |
+| Pickup 4x4 | 4 + 4 in the bed | about 99 km/h | yes | three colors; people in the bed can shoot all around |
+| Truck | 2 + 6 in the open cargo bed | about 70 km/h | yes | three liveries; slow to start but tough |
 | Rider 150 | 2 | about 108 km/h | yes | the fastest, but a hard crash throws the riders off; eight colors |
 | Touch 150 | 2 | about 99 km/h | yes | scooter that gets up to speed quickly; five colors |
 | TROPA EV | 4 | about 48 km/h | yes | four-wheel e-bike, almost silent |
@@ -162,7 +175,7 @@ Sometimes the plane drops a tank instead, at most one per match.
 
 Vehicles take damage from bullets, grenades and crashes. A burning one explodes after a few seconds, so get out. Hard hits leave dents, and an exploded vehicle stays on the road as a wreck.
 
-Vehicles can drive through trees, huts, wooden fences, crates and barrels. Each one costs speed: a jeepney needs about 9 km/h for a coconut tree and 18 km/h for a mango tree, tricycles can only take the thin ones, and motorcycles only banana plants. The tank, backhoe and bulldozer barely slow down.
+Vehicles can drive through trees, huts, wooden fences, crates and barrels. Each one costs speed: a jeepney, pickup or truck needs about 9 km/h for a coconut tree and 18 km/h for a mango tree, tricycles can only take the thin ones, and motorcycles only banana plants. The tank, backhoe and bulldozer barely slow down.
 
 Motorcycles lean into turns, and the faster you go, the wider they turn.
 
@@ -201,7 +214,7 @@ The in-game text is in Taglish (Tagalog and English).
 |---|---|---|---|
 | WASD | move, swim, steer in the air | 1 2 | main weapons |
 | Shift | sprint | 3 4 | pistol, bolo or balisong |
-| Space | jump, vault, leave the plane, open the parachute | 5 or G | grenade, molotov or smoke; press again to switch. Hold Mouse 1 to get ready: a line shows the path and a ring shows where it lands. Let go to throw |
+| Space | jump, vault, leave the plane, open the parachute | 5 or G | grenade, C4, trip bomb, molotov or smoke; press again to switch. Hold Mouse 1 to get ready: a line shows the path and a ring shows where it lands. Let go to throw |
 | Ctrl or C | crouch | 6 7 | bandage, first aid kit |
 | Z | go prone, stand up | V | hold to talk |
 | N | mute or unmute everyone's voice | E | change seats in a vehicle |
@@ -211,7 +224,7 @@ The in-game text is in Taglish (Tagalog and English).
 | M | map | T | chat |
 | Tab | player list | Esc | menu |
 | B | first person or third person; vehicles switch to third person by themselves | P | start the match now (the room's host) |
-| K | put on the FPV drone's goggles, or take them off | | |
+| K | put on the FPV drone's goggles, or take them off | Mouse 2 with C4 or the remote | set off your C4 |
 
 Driving: WASD to steer, Space to brake, Mouse 1 for the horn (the cannon in the tank, the bucket in the backhoe, the blade in the bulldozer), Mouse 2 to rev the jeepney.
 

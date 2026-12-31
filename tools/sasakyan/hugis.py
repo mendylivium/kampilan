@@ -22,9 +22,9 @@ class Hugis:
                 labas = n[k] * c[k] > 0 if s.name != "trike" else (n[k] * (c - V((.52, -.2, 0)))[k] > 0 if c.x > -.1 else k == 1 and n.y > 0)
                 if s.name in ("tank", "hukay", "dozer") and k == 2: r = S["T"]; b = None; w2 = 1.7 if s.name == "dozer" else 1.6; a = [((q.y - S["yb"]) / (S["yf"] - S["yb"]), S["z1"] - (q.x + w2) / (2 * w2) * (S["z1"] - S["z0"])) for q in P]
                 elif k == 0 and labas: r = S["R" if n.x > 0 else "L"]; a = [((q.y - S["yb"]) / (S["yf"] - S["yb"]), q.z) for q in P]; a = a if n.x > 0 else [(1 - u, z) for u, z in a]
-                elif k == 1 and labas: w = dict(jeep=1.1, jeepb=1.1, trike=1.25, motor=.45, scoot=.45, ebike=.55, tank=1.6, hukay=1.6, dozer=1.7)[s.name]; r = S["F" if n.y > 0 else "B"]; a = [((q.x + w) / (2 * w), q.z) for q in P]; a = [(1 - u, z) for u, z in a] if n.y > 0 else a
+                elif k == 1 and labas: w = dict(jeep=1.1, jeepb=1.1, trike=1.25, motor=.45, scoot=.45, ebike=.55, tank=1.6, hukay=1.6, dozer=1.7).get(s.name) or S["w"]; r = S["F" if n.y > 0 else "B"]; a = [((q.x + w) / (2 * w), q.z) for q in P]; a = [(1 - u, z) for u, z in a] if n.y > 0 else a
                 if r: b = [(r[0] + u * r[2], r[1] + (S["z1"] - z) / (S["z1"] - S["z0"]) * r[3]) for u, z in a]
-                else: t = "main" if s.name in ("motor", "scoot", "ebike", "tank", "hukay", "dozer") else "galva"
+                else: t = "main" if s.name in ("motor", "scoot", "ebike", "tank", "hukay", "dozer", "trak", "pickup") else "galva"
             elif how in ("hl", "tl"):   # mga ilaw: diretsong tama ng larawan mula sa harap (hl) o likod (tl)
                 x0, x1, z0, z1 = S[how]; r = S[how.upper()]; cl = lambda v: min(.995, max(.005, v)); b = [(r[0] + (cl((x1 - q.x) / (x1 - x0)) if how == "hl" else cl((q.x - x0) / (x1 - x0))) * r[2], r[1] + cl((z1 - q.z) / (z1 - z0)) * r[3]) for q in P]
             elif how == "bubong":
@@ -107,7 +107,7 @@ class Hugis:
         o = join(s.parts, name); tatlo(o); o.location = at; s.parts = keep; return o
     def ilaw(s, at, r, d=1): s.lathe([(r * .7, -.10), (r * 1.12, -.02), (r * 1.15, .025), (r, .03)], at, "Y" if d > 0 else "-Y", "chrome", 18); s.lathe([(r, .02), (r * .8, .045), (r * .4, .06), (.001, .064)], at, "Y" if d > 0 else "-Y", "ilaw" if d > 0 else "pula", 18)
     def tapos(s, wheels):
-        b = join(s.parts, "katawan"); tatlo(b); me = b.data.copy(); lo = bpy.data.objects.new("malayo", me); bpy.context.scene.collection.objects.link(lo); q = lo.modifiers.new("d", "DECIMATE"); q.ratio = .16 if s.name[0] in "jt" else .30; bpy.context.view_layer.objects.active = lo; bpy.ops.object.select_all(action="DESELECT"); lo.select_set(True); bpy.ops.object.modifier_apply(modifier="d"); wheels = wheels + [lo]; export(f"{MODELS}/{s.name}.glb", [b] + wheels); print(s.name, sum(len(p.vertices) - 2 for o in [b] + wheels for p in o.data.polygons), "tatsulok", [round(v, 2) for v in b.dimensions])
+        b = join(s.parts, "katawan"); tatlo(b); me = b.data.copy(); lo = bpy.data.objects.new("malayo", me); bpy.context.scene.collection.objects.link(lo); q = lo.modifiers.new("d", "DECIMATE"); q.ratio = .16 if s.name[0] in "jt" else .30; bpy.context.view_layer.objects.active = lo; bpy.ops.object.select_all(action="DESELECT"); lo.select_set(True); bpy.ops.object.modifier_apply(modifier="d"); lo.data.validate(); wheels = wheels + [lo]; export(f"{MODELS}/{s.name}.glb", [b] + wheels); print(s.name, sum(len(p.vertices) - 2 for o in [b] + wheels for p in o.data.polygons), "tatsulok", [round(v, 2) for v in b.dimensions])
 
 
 def sulok(q, off, n=7, dulo=-2.36, simula=.50):

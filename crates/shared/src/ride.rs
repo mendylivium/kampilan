@@ -17,6 +17,9 @@ pub enum Ride {
     /// Backhoe at bulldozer: sa ginagawang kalsada lang.
     Hukay,
     Dozer,
+    /// Double cab na pickup at truck na may bukas na kargahan.
+    Pickup,
+    Trak,
 }
 /// Pinakamaraming upuan, at ang unang upuan ng nakasabit sa likod ng jeep.
 pub const SEATS: usize = 10;
@@ -102,6 +105,20 @@ impl Ride {
                 seats: &[(0.0, 1.60, -0.55, 0.0), (1.0, 1.24, 0.20, -Q), (-1.0, 1.24, 0.20, Q)],
                 plates: &[([-1.62, 0.05, 2.18], [1.62, 1.26, 2.52]), ([-0.58, 0.55, 0.05], [0.58, 1.72, 1.80]), ([-1.28, 0.05, -1.70], [1.28, 1.08, 1.70]), ([-0.85, 1.08, -1.65], [0.85, 1.75, -0.95])],
             },
+            Ride::Pickup => &RideStats {
+                name: "PICKUP 4x4", file: "pickup", hull: &[(0.0, 1.75), (0.0, 0.60), (0.0, -0.60), (0.0, -1.72)], radius: 0.92, tall: 1.80,
+                wheels: &[(-0.79, 1.62, 0.39), (0.79, 1.62, 0.39), (-0.79, -1.55, 0.39), (0.79, -1.55, 0.39)], steers: 2, paints: 3, base: 3.17, top: 27.5, accel: 6.2, turn: 0.60, hp: 1700.0,
+                seats: &[(-0.40, 0.82, 0.12, 0.0), (0.40, 0.82, 0.12, 0.0), (0.41, 0.84, -0.50, 0.0), (-0.41, 0.84, -0.50, 0.0),
+                    // sa kargahan: nakaupo sa gilid, nakaharap sa gitna
+                    (0.74, 1.20, -1.35, Q), (-0.74, 1.20, -1.35, -Q), (0.74, 1.20, -2.10, Q), (-0.74, 1.20, -2.10, -Q)],
+                plates: &[([-0.92, 0.48, -0.86], [0.92, 1.15, 2.40]), ([-0.92, 0.55, -2.62], [-0.80, 1.20, -0.86]), ([0.80, 0.55, -2.62], [0.92, 1.20, -0.86]), ([-0.78, 0.66, -2.64], [0.78, 1.20, -2.54]), ([-0.72, 1.70, -0.80], [0.72, 1.80, 0.36])],
+            },
+            Ride::Trak => &RideStats {
+                name: "TRUCK", file: "trak", hull: &[(0.0, 1.45), (0.0, 0.25), (0.0, -0.75), (0.0, -1.52)], radius: 0.98, tall: 2.12,
+                wheels: &[(-0.80, 1.55, 0.38), (0.80, 1.55, 0.38), (-0.74, -1.45, 0.38), (0.74, -1.45, 0.38)], steers: 2, paints: 3, base: 3.0, top: 19.5, accel: 3.9, turn: 0.62, hp: 2300.0,
+                seats: &[(-0.44, 1.20, 1.44, 0.0), (0.40, 1.20, 1.44, 0.0), (0.84, 1.40, 0.35, Q), (-0.84, 1.40, 0.35, -Q), (0.84, 1.40, -0.70, Q), (-0.84, 1.40, -0.70, -Q), (0.84, 1.40, -1.75, Q), (-0.84, 1.40, -1.75, -Q)],
+                plates: &[([-0.95, 0.70, 1.00], [0.95, 1.32, 2.42]), ([-0.93, 1.98, 1.00], [0.93, 2.12, 2.05]), ([-1.0, 0.86, -2.52], [1.0, 0.98, 0.84]), ([-1.02, 0.97, -2.52], [-0.96, 1.37, 0.84]), ([0.96, 0.97, -2.52], [1.02, 1.37, 0.84]), ([-1.0, 0.97, -2.54], [1.0, 1.37, -2.46]), ([-0.98, 0.97, 0.78], [0.98, 1.50, 0.86])],
+            },
         }
     }
     /// Gumagapang sa uod: umiikot kahit nakahinto, at hindi natutumba o nayuyupi.
@@ -111,6 +128,10 @@ impl Ride {
     /// Dinudurog ang nababangga.
     pub fn durog(self) -> bool {
         matches!(self, Ride::Tank | Ride::Dozer)
+    }
+    /// Nakaupo sa gilid ng bukas na kargahan?
+    pub fn kargahan(self, seat: u8) -> bool {
+        matches!((self, seat), (Ride::Pickup, 4..=7) | (Ride::Trak, 2..=7))
     }
     /// Nakabaluti: hindi tinatablan ng bala, at nakatago ang driver.
     pub fn armor(self) -> bool {

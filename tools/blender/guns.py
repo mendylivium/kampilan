@@ -336,7 +336,43 @@ def kontrol():
     b = [plate([(-.056, -.014), (.050, -.014), (.056, -.006), (.056, .008), (.050, .014), (-.056, .016), (-.064, .008), (-.064, -.006)], .1650, PO, bevel=.0075, seg=4)] + [plate([(-.060, -.016), (.012, -.018), (.020, .000), (.012, .014), (-.060, .016), (-.076, .000)], .0360, "rubber", x=s_ * .0790, bevel=.0110, seg=4) for s_ in (1, -1)]
     for s_ in (1, -1): b += [cyl((s_ * .0480, .010, .014), (s_ * .0480, .010, .020), .0230, DK, seg=32, bevel=.002), cyl((s_ * .0480, .010, .018), (s_ * .0480, .010, .042), .0032, BR, seg=12), cyl((s_ * .0480, .010, .040), (s_ * .0480, .010, .047), .0066, BR, seg=20, bevel=.0015), cyl((s_ * .0660, .050, .012), (s_ * .0660, .058, .030), .0030, BR, seg=10), cyl((s_ * .0480, .050, .012), (s_ * .0480, .058, .030), .0030, BR, seg=10)]
     return b + [box((-.0260, -.050, .0145), (.0260, -.016, .0170), "lens", .001), box((-.0100, .006, .0145), (.0100, .014, .0175), "red", .001), cyl((0, .050, .010), (0, .068, .050), .0040, DK, seg=10), cyl((0, .064, .042), (0, .086, .100), .0066, DK, seg=16, bevel=.003), text("KMP", V((0, 0, 0)), .010, 1, "white")], [], dict(muzzle=(0, .05, 0), grip_r=(.079, -.02, 0), grip_l=(-.079, -.02, 0))
-ALL = dict(kal50=kal50, drone=drone, salamin=salamin, kontrol=kontrol, rpg=rpg, rocket=rocket, mortar=mortar, mortar_t=mortar_t, bala81=bala81, balisong=balisong, molotov=molotov, ar4=ar4, rk7=rk7, sm9=sm9, lr7=lr7, p12=p12, frag=frag, vk12=vk12, mg5=mg5, dm14=dm14, au5=au5, smoke=smoke); SCAN = dict(k30=k30, s38=s38); SKINS = dict(ar4=L(136, 118, 88), lr7=L(92, 94, 70), p12=L(52, 52, 51), dm14=L(104, 96, 76), au5=L(84, 90, 66))
+def kable(P, r, m, seg=8):
+    """Nakakurbang kawad na dumadaan sa mga puntong P"""
+    cu = bpy.data.curves.new("k", "CURVE"); cu.dimensions = "3D"; cu.bevel_depth = r; cu.bevel_resolution = 2; cu.resolution_u = 6; s = cu.splines.new("BEZIER"); s.bezier_points.add(len(P) - 1)
+    for p, c in zip(s.bezier_points, P): p.co = c; p.handle_left_type = p.handle_right_type = "AUTO"
+    o = bpy.data.objects.new("k", cu); bpy.context.scene.collection.objects.link(o); bpy.context.view_layer.update(); me = bpy.data.meshes.new_from_object(o); bpy.data.objects.remove(o); bm = bmesh.new(); bm.from_mesh(me); return obj_from_bm(bm, "k", m)
+KAMAY = dict(muzzle=(0, 0, .06), sight=(0, 0, .05), eject=(0, 0, 0), grip_r=(0, 0, 0), grip_l=(0, 0, 0))
+def c4():
+    """Dalawang bloke na nakatali ng tape, may timer at antena; ang harap (-Y) ang nakikita kapag nakadikit"""
+    b = [box((s_ * .0220 - .0205, -.0140, -.0660), (s_ * .0220 + .0205, .0170, .0660), TN, .0035, 3) for s_ in (1, -1)]
+    b += [box((-.0434, -.0149, z - .0090), (.0434, .0179, z + .0090), DK, .0030, 2) for z in (-.0440, .0440)]
+    b += [box((-.0270, -.0270, -.0260), (.0270, -.0130, .0290), PO, .0030, 3), box((-.0200, -.0282, .0040), (.0200, -.0262, .0230), "lens", .0008), box((-.0225, -.0278, .0020), (.0225, -.0268, .0250), DK, .0010)]
+    b += [cyl((-.0155 + k * .0105, -.0266, -.0080), (-.0155 + k * .0105, -.0288, -.0080), .0036, "rubber", seg=14, bevel=.0008) for k in range(3)] + [cyl((.0170, -.0266, -.0085), (.0170, -.0296, -.0085), .0030, "red", seg=14, bevel=.0010)]
+    b += [q for x in (-.0230, .0230) for z in (-.0215, .0250) for q in [cyl((x, -.0266, z), (x, -.0276, z), .0020, BR, seg=10, bevel=.0003)]] + [cyl((.0215, -.0200, .0270), (.0215, -.0200, .0340), .0036, DK, seg=14), cyl((.0215, -.0200, .0330), (.0215, -.0200, .0840), .0012, DK, seg=8, bevel=0), cyl((.0215, -.0200, .0830), (.0215, -.0200, .0860), .0020, DK, seg=10)]
+    for k, (x0, x1, m) in enumerate(((-.0190, -.0270, "red"), (-.0130, -.0150, "dilaw"), (-.0070, .0050, DK), (-.0010, .0260, "red"))): b.append(kable([(x0, -.0200, -.0245), (x0 - .002, -.0265, -.0340), ((x0 + x1) / 2, -.0245, -.0440 - k * .002), (x1, -.0200, -.0530), (x1, -.0120, -.0560)], .0011, m))
+    return b + [text(t, (0, 0, 0), h, 1, MK) for t, h in ()] + [harap("KMP C4", (-.0220, -.0142, .0590), .0060), harap("INGAT", (.0220, -.0142, .0590), .0060), harap("PAMPASABOG", (-.0220, -.0142, -.0590), .0040)], [], KAMAY
+def harap(s, c, h, m=DK):
+    """Nakasulat sa harap (-Y)"""
+    o = text(s, (0, 0, 0), h, 1, m); o.data.transform(Matrix.Translation(c) @ Matrix.Rotation(-math.pi / 2, 4, "Z")); return o
+def trip():
+    """Kahong pampasabog na may ikid ng alambre at singsing sa harap (-Y)"""
+    b = [box((-.0370, -.0150, -.0430), (.0370, .0170, .0330), "olive", .0050, 3), box((-.0385, -.0040, -.0200), (.0385, .0060, -.0120), "olive", .0020), box((-.0385, -.0040, .0120), (.0385, .0060, .0200), "olive", .0020), box((-.0290, -.0175, -.0350), (.0290, -.0140, -.0060), "olive", .0014)]
+    b += [box((-.0250, -.0060, .0320), (.0250, .0100, .0400), GM, .0022)] + [cyl((x, .0020, .0560), (x + .0022, .0020, .0560), .0190, GM, seg=32, bevel=.0008) for x in (-.0175, .0153)] + [cyl((-.0160, .0020, .0560), (.0160, .0020, .0560), .0140, BR, seg=30, bevel=0)]
+    b += [ring_((-.0150 + k * .0020, .0020, .0560), .0143, .0011, "red" if k % 5 == 4 else BR) for k in range(16)]
+    b += [plate([(-.0060, .0380), (.0100, .0380), (.0060, .0600), (-.0020, .0600)], .0026, GM, x=s_ * .0205, bevel=.0008) for s_ in (1, -1)] + [cyl((-.0225, .0020, .0560), (.0225, .0020, .0560), .0030, BR, seg=12)]
+    b += [cyl((0, -.0150, .0100), (0, -.0250, .0100), .0052, BR, seg=18, bevel=.0010), cyl((0, -.0240, .0100), (0, -.0290, .0100), .0030, GM, seg=14)]; r = ring_((0, 0, 0), .0085, .0010, BR); r.data.transform(Matrix.Translation((0, -.0360, .0100))); b.append(r)
+    b += [cyl((x, .0010, -.0430), (x, .0010, -.0480), .0060, GM, seg=16) for x in (-.0230, .0230)] + [cyl((.0280, -.0140, .0240), (.0280, -.0180, .0240), .0030, "red", seg=14, bevel=.0010)]
+    return b + [harap("KMP T-2", (0, -.0176, -.0150), .0085, "dilaw"), harap("HARAP SA KALABAN", (0, -.0176, -.0270), .0046, "dilaw")], [], KAMAY
+def ring_(c, R_, r, m):
+    bm = bmesh.new(); n, k = 28, 8; v = [[bm.verts.new((c[0] + r * math.sin(j / k * math.tau), c[1] + (R_ + r * math.cos(j / k * math.tau)) * math.cos(i / n * math.tau), c[2] + (R_ + r * math.cos(j / k * math.tau)) * math.sin(i / n * math.tau))) for j in range(k)] for i in range(n)]
+    [bm.faces.new((v[i][j], v[(i + 1) % n][j], v[(i + 1) % n][(j + 1) % k], v[i][(j + 1) % k])) for i in range(n) for j in range(k)]; bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); return obj_from_bm(bm, "ring", m)
+def remote():
+    """Hawak na pampasabog: pulang pindutan sa ibabaw na may takip, ilaw at antena"""
+    b = [plate([(-.0190, -.0600), (.0170, -.0600), (.0200, -.0520), (.0190, .0000), (.0210, .0300), (.0210, .0440), (.0170, .0480), (-.0200, .0480), (-.0230, .0420), (-.0220, .0080), (-.0200, -.0300)], .0330, PO, bevel=.0070, seg=4)] + [box((-.0172, -.0206 + (k % 2) * .0002, -.0480 + k * .0085), (.0172, -.0180, -.0440 + k * .0085), "rubber", .0010, 1) for k in range(6)]
+    b += [cyl((0, -.0040, .0470), (0, -.0040, .0520), .0105, GM, seg=26, bevel=.0010), cyl((0, -.0040, .0510), (0, -.0040, .0585), .0080, "red", seg=26, bevel=.0022)] + [plate([(-.0190, .0470), (.0110, .0470), (.0110, .0540), (.0060, .0560), (-.0140, .0560), (-.0190, .0520)], .0022, DK, x=s_ * .0128, bevel=.0007) for s_ in (1, -1)]
+    b += [box((-.0140, -.0226, .0140), (.0140, -.0200, .0330), "lens", .0008), cyl((-.0090, -.0215, .0400), (-.0090, -.0240, .0400), .0026, "red", seg=12, bevel=.0008), cyl((.0090, -.0215, .0400), (.0090, -.0240, .0400), .0026, "berde", seg=12, bevel=.0008)]
+    return b + [cyl((.0095, .0135, .0460), (.0095, .0135, .0560), .0046, DK, seg=16), cyl((.0095, .0135, .0550), (.0095, .0135, .1180), .0017, DK, seg=10, bevel=0), cyl((.0095, .0135, .1170), (.0095, .0135, .1210), .0027, DK, seg=12)], [], KAMAY
+ALL = dict(c4=c4, trip=trip, remote=remote, kal50=kal50, drone=drone, salamin=salamin, kontrol=kontrol, rpg=rpg, rocket=rocket, mortar=mortar, mortar_t=mortar_t, bala81=bala81, balisong=balisong, molotov=molotov, ar4=ar4, rk7=rk7, sm9=sm9, lr7=lr7, p12=p12, frag=frag, vk12=vk12, mg5=mg5, dm14=dm14, au5=au5, smoke=smoke); SCAN = dict(k30=k30, s38=s38); SKINS = dict(ar4=L(136, 118, 88), lr7=L(92, 94, 70), p12=L(52, 52, 51), dm14=L(104, 96, 76), au5=L(84, 90, 66))
 def define(name, gun):
     n = Nodes(mat(name)); bev = n("Bevel", samples=6); bev.inputs["Radius"].default_value = .0011; e = n("Bevel", samples=6); e.inputs["Radius"].default_value = .0016; dt = n("VectorMath", operation="DOT_PRODUCT"); n.t.links.new(e.outputs[0], dt.inputs[0]); n.t.links.new(n.g.outputs["Normal"], dt.inputs[1]); edge = n.ramp(dt.outputs["Value"], .995, .90)
     cav = n.ramp(n.ao(.012), .3, .95); big, mid, fine = n.noise(18, 5), n.noise(75, 5, .65), n.noise(1400, 2); scr = n("TexNoise"); mp = n("Mapping"); mp.inputs["Scale"].default_value = (900, 28, 900); n.t.links.new(n.pos, mp.inputs[0]); n.t.links.new(mp.outputs[0], scr.inputs["Vector"]); scr.inputs["Scale"].default_value = 1; sc = n.math("MULTIPLY", n.ramp(scr.outputs[0], .72, .80), n.ramp(n.noise(22, 3), .5, .62)); wear = n.math("MULTIPLY", edge, n.ramp(mid, .36, .60)); dust = L(120, 104, 80)
@@ -357,6 +393,8 @@ def define(name, gun):
     if name == "tela": return fin(n.mix(n.ramp(mid, .35, .7), L(188, 178, 158), L(120, 92, 62)), .92, 0., n.math("ADD", fine, n.math("MULTIPLY", mid, .5)), .0005)
     if name == "white": return fin(L(196, 194, 186), .6, 0.)
     if name == "lens": return L(20, 26, 40), .08, .2, None, 0, None
+    if name == "dilaw": return L(214, 168, 34), .6, 0., None, 0, None
+    if name == "berde": return L(40, 190, 70), .4, 0., None, 0, None
     if name == "red": return L(200, 40, 24), .5, 0., None, 0, None
     raise SystemExit(name)
 def bake(obs, gun, res):

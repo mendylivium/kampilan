@@ -27,6 +27,10 @@ pub enum WeaponId {
     /// Machine gun sa bubong ng tanke, at ang pampasabog ng FPV drone; wala rin sa `ALL`.
     Kal50,
     Drone,
+    /// Bombang idinidikit at pinapasabog ng remote; bombang may alambre; at ang remote mismo (kusang nasa kamay kapag may nakalagay na C4, wala sa `ALL`).
+    C4,
+    Trip,
+    Remote,
 }
 
 pub struct Weapon {
@@ -70,15 +74,15 @@ pub struct Weapon {
 }
 
 impl WeaponId {
-    pub const ALL: [WeaponId; 18] = [
-        Self::Ar4, Self::Au5, Self::Rk7, Self::Sm9, Self::Vk12, Self::Mg5, Self::Dm14, Self::K30, Self::Lr7, Self::P12, Self::S38, Self::Bolo, Self::Frag, Self::Smoke, Self::Balisong, Self::Molotov, Self::Rpg, Self::Mortar,
+    pub const ALL: [WeaponId; 20] = [
+        Self::Ar4, Self::Au5, Self::Rk7, Self::Sm9, Self::Vk12, Self::Mg5, Self::Dm14, Self::K30, Self::Lr7, Self::P12, Self::S38, Self::Bolo, Self::Frag, Self::Smoke, Self::Balisong, Self::Molotov, Self::Rpg, Self::Mortar, Self::C4, Self::Trip,
     ];
     /// Slot na kinalalagyan: 0 mahabang baril (dalawa ang lagayan), 2 pistola, 3 patalim, 4 ibinabato.
     pub const fn class(self) -> u8 {
         match self {
             Self::P12 | Self::S38 => 2,
             Self::Bolo | Self::Balisong => 3,
-            Self::Frag | Self::Smoke | Self::Molotov => 4,
+            Self::Frag | Self::Smoke | Self::Molotov | Self::C4 | Self::Trip | Self::Remote => 4,
             _ => 0,
         }
     }
@@ -175,6 +179,13 @@ impl WeaponId {
                     aim_fov: 0.66, falloff: (180.0, 0.8), range: 900.0, speed: 620.0, drag: 0.0003, pull: 0.2, desc: "Machine gun ng tanke", ..BASE
                 }
             },
+            Self::C4 => &const {
+                Weapon { name: "C4", file: "c4", auto: false, damage: 175.0, head_mult: 1.0, rpm: 90.0, mag: 0, draw: 0.55, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, blast: Some((8.4, 175.0, 2400.0)), desc: "Dumidikit kahit saan; RIGHT CLICK para pasabugin", ..BASE }
+            },
+            Self::Trip => &const {
+                Weapon { name: "TRIP BOMB", file: "trip", auto: false, damage: 145.0, head_mult: 1.0, rpm: 80.0, mag: 0, draw: 0.55, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, blast: Some((6.6, 145.0, 900.0)), desc: "May alambre: sasabog kapag may dumaan na kalaban", ..BASE }
+            },
+            Self::Remote => &const { Weapon { name: "REMOTE", file: "remote", auto: false, damage: 0.0, rpm: 90.0, mag: 0, draw: 0.35, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, move_mult: 1.05, desc: "Pampasabog ng C4", ..BASE } },
             Self::Drone => &const {
                 Weapon { name: "FPV DRONE", file: "drone", auto: false, damage: 155.0, head_mult: 1.0, mag: 1, spread: [0.0; 4], recoil: (0.0, 0.0), aim_fov: 1.0, blast: Some((6.4, 155.0, 2300.0)), desc: "Lumilipad na pampasabog", ..BASE }
             },

@@ -498,7 +498,7 @@ def tapos(P, spec, name, extra):
     out = base * (1 - al) + col * al; metal = np.clip((1 - al[..., 0]) * .85 + ch, 0, 1) * (1 - al[..., 0] * (1 - ch)); rough = np.where(al[..., 0] > .5, .34 + .2 * (n1 - .5), .30 + .05 * (sp - .5) + .10 * (n1 - .5) if name.startswith('jeepb') else .46 + .16 * (sp - .5)) * (1 - ch) + .16 * ch
     # swatches
     if getattr(P, 'pinta', None): rough = np.where(al[..., 0] > .5, P.pinta + .16 * (n1 - .5), rough) * (1 - ch) + .16 * ch
-    if name.startswith(('motor', 'scoot', 'ebike', 'tank', 'hukay', 'dozer')): SW2 = dict(led=((.92, .95, .97), 0., .10), amber=((.80, .33, .04), 0., .10), ledpula=((.72, .03, .03), 0., .10), rgb=((.2, .6, .9), 0., .1), bakal=((.50, .50, .51), 1., .34), kintab=((.012, .012, .014), 0., .10), dalawa=(P.dalawa, 0., getattr(P, 'pinta', .30)), usok=((.03, .032, .036), .0, .06))
+    if name.startswith(('motor', 'scoot', 'ebike', 'tank', 'hukay', 'dozer', 'trak', 'pickup')): SW2 = dict(led=((.92, .95, .97), 0., .10), amber=((.80, .33, .04), 0., .10), ledpula=((.72, .03, .03), 0., .10), rgb=((.2, .6, .9), 0., .1), bakal=((.50, .50, .51), 1., .34), kintab=((.012, .012, .014), 0., .10), dalawa=(P.dalawa, 0., getattr(P, 'pinta', .30)), usok=((.03, .032, .036), .0, .06))
     else: SW2 = {}
     SW = dict(galva=None, main=(P.k[0], .0, .35), chrome=((.70, .71, .72), 1., .14), goma=((.030, .030, .032), 0., .85), loob=((.13, .13, .135), .3, .7), upuan=(getattr(P, 'rim', P.k[1]), 0., .32 if hasattr(P, 'rim') else .55), ilaw=((.93, .93, .88), .0, .08), pula=((.65, .03, .02), .0, .15))
     SW.update(SW2)

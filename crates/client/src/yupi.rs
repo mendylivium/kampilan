@@ -85,6 +85,8 @@ fn size(k: Ride) -> Vec3 {
         Ride::Tank => Vec3::new(1.5, 2.2, 2.8),
         Ride::Hukay => Vec3::new(1.2, 2.6, 1.7),
         Ride::Dozer => Vec3::new(1.3, 2.6, 1.9),
+        Ride::Pickup => Vec3::new(0.92, 1.8, 2.6),
+        Ride::Trak => Vec3::new(1.0, 2.1, 2.5),
     }
 }
 /// Mga putok ng kanyon sa frame na ito, para sa urong ng baril at alikabok.

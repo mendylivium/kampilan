@@ -269,6 +269,18 @@ pub enum Cause {
     Car(Ride),
 }
 
+/// Nakalagay na C4 o trip bomb. Kapag nakadikit sa sasakyan, ang `a` at `n` ay ayon sa sasakyan.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct NetBomba {
+    pub id: u16,
+    pub by: PlayerId,
+    pub c4: bool,
+    pub a: Vec3,
+    pub b: Vec3,
+    pub n: Vec3,
+    pub car: Option<u8>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub enum ServerMsg {
     /// Server na maraming room: pumili o gumawa muna bago makapaglaro.
@@ -307,6 +319,8 @@ pub enum ServerMsg {
     /// `size`: 1 = granada.
     Boom { pos: Vec3, size: f32 },
     Smoke { pos: Vec3 },
+    /// Lahat ng nakalagay na bomba ngayon.
+    Bomba(Vec<NetBomba>),
     Horn { car: u8 },
     /// Bomba ng makina ng jeep.
     Rev { car: u8 },

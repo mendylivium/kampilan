@@ -97,7 +97,7 @@ impl Grips {
 
 /// Lahat ng may modelong hawak: pati ang machine gun ng tanke at ang controller ng drone.
 pub fn armas() -> impl Iterator<Item = WeaponId> {
-    WeaponId::ALL.into_iter().chain([WeaponId::Kal50, WeaponId::Drone])
+    WeaponId::ALL.into_iter().chain([WeaponId::Kal50, WeaponId::Drone, WeaponId::Remote])
 }
 
 pub struct Marks {
@@ -130,7 +130,7 @@ pub fn marks(w: WeaponId) -> Marks {
         WeaponId::Bolo => m([0., 0.4, 0.], [0., 0., 0.05], 0.0, false),
         WeaponId::Balisong => m([0., 0.11, 0.], [0., 0., 0.03], 0.0, false),
         WeaponId::Molotov => m([0., 0., 0.16], [0., 0., 0.05], 0.0, false),
-        WeaponId::Frag | WeaponId::Smoke => m([0., 0.05, 0.], [0., 0., 0.05], 0.0, false),
+        WeaponId::Frag | WeaponId::Smoke | WeaponId::C4 | WeaponId::Trip | WeaponId::Remote => m([0., 0.05, 0.], [0., 0., 0.05], 0.0, false),
     }
 }
 
@@ -530,6 +530,8 @@ pub fn solve(rest: &Rest, hold: &Hold, i: &PoseIn, ground: &dyn Fn(f32, f32) -> 
             // nakaupo sa likod ng tanke, nakaunat ang paa sa bakal
             Ride::Tank => (0.30, -0.58, 0.14),
             Ride::Hukay | Ride::Dozer => (0.02, -0.44, 0.15),
+            Ride::Pickup => (0.0, -0.44, 0.14),
+            Ride::Trak => (0.0, -0.42, 0.15),
         };
         for (k, m) in [(0usize, 1.0f32), (1, -1.0)] {
             feet[k] = (turn * Vec3::new(wide * m, b.rest(SIDE[k] + FOOT).y + y, z + 0.04 * m), turn * Quat::from_rotation_y(-0.15 * m), 0.0);
@@ -993,7 +995,9 @@ fn driving(rest: &Rest, i: &PoseIn) -> (Joints, Transform, Vec3) {
     let motor = matches!(i.ride, Some((Ride::Motor, ..)));
     let scoot = matches!(i.ride, Some((Ride::Scoot, ..)));
     let ebike = matches!(i.ride, Some((Ride::Ebike, ..)));
-    let wheel = jeep || ebike;
+    // pickup at truck: manibela, mas mababa at mas malapit sa pickup
+    let kotse = i.ride.and_then(|r| match r.0 { Ride::Pickup => Some((Vec3::new(0.0, 0.605, -0.40), -0.45, 0.185)), Ride::Trak => Some((Vec3::new(0.0, 0.58, -0.45), -0.95, 0.205)), _ => None });
+    let wheel = jeep || ebike || kotse.is_some();
     let st = i.side.clamp(-0.65, 0.65);
     let hum = (i.time * 23.0).sin() * 0.0015;
     b.p[0] = Vec3::new(0.0, 0.50 + hum, 0.03);
@@ -1010,7 +1014,7 @@ fn driving(rest: &Rest, i: &PoseIn) -> (Joints, Transform, Vec3) {
         let m = if k == 0 { 1.0 } else { -1.0 };
         let (w, q) = if wheel {
             // manibela: nakahilig na bilog, sa alas-tres at alas-nuwebe
-            let (c, slant, r) = if jeep { (Vec3::new(0.0, 0.68, -0.42), -0.55, 0.185) } else { (Vec3::new(0.0, 0.64, -0.33), -0.82, 0.165) };
+            let (c, slant, r) = if let Some(k) = kotse { k } else if jeep { (Vec3::new(0.0, 0.68, -0.42), -0.55, 0.185) } else { (Vec3::new(0.0, 0.64, -0.33), -0.82, 0.165) };
             let tilt = Quat::from_rotation_x(slant);
             let a = st * 1.6;
             let on = tilt * Quat::from_rotation_z(a) * Vec3::new(r * m, 0.03, 0.0);

@@ -685,7 +685,7 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                     color = Some(if n * 4 <= m.weapon().stats().mag { RED } else { PAPER });
                     n.to_string()
                 }
-                None => me.map_or("-".into(), |m| match m.weapon() { WeaponId::Frag => m.frags.to_string(), WeaponId::Smoke => m.smokes.to_string(), _ => "-".into() }),
+                None => me.map_or("-".into(), |m| m.throws().iter().find(|t| t.0 == m.weapon()).map_or("-".into(), |t| t.1.to_string())),
             },
             T::Reserve => me.and_then(|m| m.rounds()).map_or(String::new(), |r| if r.1 == u16::MAX { "SINTURON".into() } else { r.1.to_string() }),
             T::Weapon if me.is_some_and(|m| m.mount.is_some()) => "Kal .50".into(),
@@ -776,6 +776,8 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                         Item::Vest(v) => format!("Bawas-tama {:.0}%", VEST[v as usize].0 * 100.0),
                         Item::Helmet(v) => format!("Bawas-tama sa ulo {:.0}%", HELMET[v as usize].0 * 100.0),
                         Item::Medkit => "Punong buhay sa 6 segundo".into(),
+                        Item::C4 => format!("x{}   dumidikit; RIGHT CLICK para pasabugin", l.n),
+                        Item::Trip => format!("x{}   itapat sa pader o lupa, saka i-click", l.n),
                         Item::Drone => "K para isuot ang goggles at paliparin".into(),
                         Item::Bandage => format!("x{}   +15 HP bawat isa", l.n),
                         _ => format!("x{}", l.n),

@@ -8,6 +8,7 @@ use crate::view::MainCam;
 use bevy::audio::Volume;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::gltf::GltfMaterialName;
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use shared::net::*;
 use shared::*;
@@ -19,6 +20,7 @@ pub struct CarBody {
     kind: Ride,
     paint: u8,
     wheels: Vec<(Entity, usize)>,
+    salamin: Vec<Entity>,
     skin: Vec<Entity>,
     burnt: bool,
     /// Bukas ang ilaw: may nagmamaneho.
@@ -65,10 +67,10 @@ impl CarBody {
 #[derive(Resource)]
 pub struct CarScenes(HashMap<&'static str, Handle<WorldAsset>>);
 pub fn load(mut commands: Commands, server: Res<AssetServer>) {
-    commands.insert_resource(CarScenes(["jeep", "jeepb", "trike", "motor", "scoot", "ebike", "tank", "hukay", "dozer"].into_iter().map(|f| (f, server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{f}.glb"))))).collect()));
+    commands.insert_resource(CarScenes(["jeep", "jeepb", "trike", "motor", "scoot", "ebike", "tank", "hukay", "dozer", "pickup", "trak"].into_iter().map(|f| (f, server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{f}.glb"))))).collect()));
 }
 pub fn spawn_car(commands: &mut Commands, scenes: &CarScenes, id: u8, kind: Ride, paint: u8, at: Transform) -> Entity {
-    commands.spawn((CarBody { id, kind, paint, wheels: vec![], skin: vec![], burnt: false, lit: false, roll: 0.0, steer: 0.0, smoke: 0.0, dead: 0.0, soot: 0.0, puff: 0.0, hurt: default(), dug: false, top: [None; 4], links: vec![], rolled: [0.0; 2], last_yaw: 0.0, mg: None, rock: Vec2::ZERO, rock_v: Vec2::ZERO, recoil: 9.0 }, WorldAssetRoot(scenes.0[crate::assets::body(kind, paint).0].clone()), at, Visibility::Inherited)).id()
+    commands.spawn((CarBody { id, kind, paint, wheels: vec![], skin: vec![], salamin: vec![], burnt: false, lit: false, roll: 0.0, steer: 0.0, smoke: 0.0, dead: 0.0, soot: 0.0, puff: 0.0, hurt: default(), dug: false, top: [None; 4], links: vec![], rolled: [0.0; 2], last_yaw: 0.0, mg: None, rock: Vec2::ZERO, rock_v: Vec2::ZERO, recoil: 9.0 }, WorldAssetRoot(scenes.0[crate::assets::body(kind, paint).0].clone()), at, Visibility::Inherited)).id()
 }
 
 pub fn sync(mut commands: Commands, session: Option<Res<Session>>, scenes: Res<CarScenes>, kits: Res<Kits>, q: Query<(Entity, &CarBody), (Without<Parade>, Without<Hulog>)>) {
@@ -140,7 +142,7 @@ impl Uod {
 }
 
 /// Hanapin ang mga gulong at lagyan ng tamang pintura.
-pub fn index(mut commands: Commands, mut q: Query<(Entity, &mut CarBody, Has<Parade>)>, kids: Query<&Children>, names: Query<&Name>, up: Query<&ChildOf>, mats: Query<(), With<GltfMaterialName>>, lib: Res<Library>, kits: Res<Kits>, shapes: Query<&Mesh3d>) {
+pub fn index(mut commands: Commands, mut q: Query<(Entity, &mut CarBody, Has<Parade>)>, kids: Query<&Children>, names: Query<&Name>, up: Query<&ChildOf>, mats: Query<&GltfMaterialName>, lib: Res<Library>, kits: Res<Kits>, shapes: Query<&Mesh3d>) {
     for (root, mut c, show) in &mut q {
         if c.kind == Ride::Tank && c.mg.is_none() && kits.ready() {
             let e = commands.spawn((Transform::from_xyz(0.0, -9.0, 0.0), Visibility::Inherited, ChildOf(root))).id();
@@ -170,6 +172,12 @@ pub fn index(mut commands: Commands, mut q: Query<(Entity, &mut CarBody, Has<Par
                 let topside = std::iter::once(d).chain(up.iter_ancestors(d)).filter_map(|e| names.get(e).ok()).any(|n| TAAS.contains(&n.as_str()));
                 let far = std::iter::once(d).chain(up.iter_ancestors(d)).filter_map(|e| names.get(e).ok()).any(|n| n.starts_with("malayo"));
                 let r = if topside { VisibilityRange { start_margin: 0.0..0.0, end_margin: 700.0..700.0, use_aabb: false } } else if far { VisibilityRange { start_margin: 55.0..55.0, end_margin: 700.0..700.0, use_aabb: false } } else { VisibilityRange { start_margin: 0.0..0.0, end_margin: 55.0..55.0, use_aabb: false } };
+                if mats.get(d).is_ok_and(|m| m.0 == "glass") {
+                    // malinaw na salamin; nawawala kapag sumabog
+                    commands.entity(d).insert((r, NotShadowCaster));
+                    c.salamin.push(d);
+                    continue;
+                }
                 commands.entity(d).insert((r, MeshMaterial3d(lib.car(c.kind, c.paint, false, c.lit))));
                 found.push(d);
             }
@@ -312,6 +320,9 @@ pub fn animate(mut commands: Commands, session: Option<Res<Session>>, time: Res<
         let lit = !burnt && driven.contains(&c.id);
         if (burnt, lit) != (c.burnt, c.lit) && !c.skin.is_empty() {
             (c.burnt, c.lit) = (burnt, lit);
+            for e in &c.salamin {
+                commands.entity(*e).insert(if burnt { Visibility::Hidden } else { Visibility::Inherited });
+            }
             for e in &c.skin {
                 commands.entity(*e).try_insert(MeshMaterial3d(if burnt { lib.materials["sunog_baga"].clone() } else { lib.car(c.kind, c.paint, burnt, lit) }));
             }
@@ -383,6 +394,8 @@ pub fn animate(mut commands: Commands, session: Option<Res<Session>>, time: Res<
             Ride::Trike => n.now.at(-0.3, 1.0, 0.2),
             Ride::Motor | Ride::Scoot => n.now.at(0.0, 0.6, 0.1),
             Ride::Ebike => n.now.at(0.0, 0.9, 0.9),
+            Ride::Pickup => n.now.at(0.0, 1.1, 1.8),
+            Ride::Trak => n.now.at(0.0, 0.9, 1.9),
         };
         let up = Vec3::Y * 1.6 + Vec3::new(0.35, 0.0, 0.15);
         if burnt && c.dead < 45.0 {
@@ -446,7 +459,7 @@ pub fn sounds(mut commands: Commands, session: Option<Res<Session>>, set: Res<Se
             revs.push(*car);
         }
         if let GameMsg::Net(ServerMsg::Horn { car }) = m && let Some(c) = s.cars.get(car) {
-            sfx.far(["busina_jeep", "busina_trike", "busina_motor", "busina_scoot", "busina_ebike", "busina_jeep", "busina_jeep", "busina_jeep"][c.now.kind as usize], 0.9, c.now.pos + Vec3::Y, 45.0);
+            sfx.far(["busina_jeep", "busina_trike", "busina_motor", "busina_scoot", "busina_ebike", "busina_jeep", "busina_jeep", "busina_jeep", "busina_jeep", "busina_jeep"][c.now.kind as usize], 0.9, c.now.pos + Vec3::Y, 45.0);
         }
     }
     let dt = time.delta_secs();
@@ -463,7 +476,7 @@ pub fn sounds(mut commands: Commands, session: Option<Res<Session>>, set: Res<Se
         let at = c.now.pos + Vec3::Y;
         let beside = ear + (at - ear).normalize_or(Vec3::Z);
         let looped = |v: f32| PlaybackSettings::LOOP.with_volume(Volume::Linear(v)).with_spatial(true).with_spatial_scale(bevy::audio::SpatialScale::new(1.0));
-        let v = live.entry(*id).or_insert_with(|| Voices { engine: commands.spawn((AudioPlayer::new(snd.get(["makina_jeep", "makina_trike", "makina_motor", "makina_scoot", "makina_ebike", "makina_tank", "makina_tank", "makina_tank"][c.now.kind as usize])), looped(0.0), Transform::from_translation(beside))).id(), turn: None, alarm: None, rev: 0.0, shot: None, count: 0, gun: c.now.gun, work: 0.0, still: 1.0 });
+        let v = live.entry(*id).or_insert_with(|| Voices { engine: commands.spawn((AudioPlayer::new(snd.get(["makina_jeep", "makina_trike", "makina_motor", "makina_scoot", "makina_ebike", "makina_tank", "makina_tank", "makina_tank", "makina_jeep", "makina_jeep"][c.now.kind as usize])), looped(0.0), Transform::from_translation(beside))).id(), turn: None, alarm: None, rev: 0.0, shot: None, count: 0, gun: c.now.gun, work: 0.0, still: 1.0 });
         let d = at.distance(ear);
         let fall = |reach: f32| set.volume / (1.0 + (d / reach).powf(1.7));
         // apat na kambyo: tumataas ang ugong tapos bumababa sa bawat lipat
@@ -505,6 +518,8 @@ pub fn sounds(mut commands: Commands, session: Option<Res<Session>>, set: Res<Se
                 Ride::Motor => 0.75 + 2.5 * v.rev,
                 Ride::Scoot => 0.80 + 1.7 * v.rev,
                 Ride::Ebike => 0.55 + 1.5 * v.rev,
+                Ride::Pickup => 1.02 + 1.10 * v.rev,
+                Ride::Trak => 0.70 + 0.95 * v.rev,
                 Ride::Tank => 0.72 + 0.75 * v.rev,
                 Ride::Hukay => 1.02 + 0.55 * v.rev.max(v.work),
                 Ride::Dozer => 0.88 + 0.70 * v.rev.max(v.work),

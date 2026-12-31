@@ -621,6 +621,9 @@ fn loot_model(i: Item) -> (String, Quat, f32) {
         Item::Medkit => ("l_medkit".into(), Quat::from_rotation_x(-1.5708), 0.055),
         Item::Frag => ("frag_lo".into(), Quat::from_rotation_z(1.4), 0.032),
         Item::Molotov => ("molotov_lo".into(), Quat::from_rotation_z(1.5708), 0.032),
+        // nakahiga, nakaharap sa langit ang timer
+        Item::C4 => ("c4_lo".into(), Quat::from_rotation_x(-1.5708), 0.018),
+        Item::Trip => ("trip_lo".into(), Quat::IDENTITY, 0.047),
         Item::Drone => ("drone".into(), Quat::IDENTITY, 0.085),
         Item::Smoke => ("smoke_lo".into(), Quat::from_rotation_z(1.5708), 0.032),
     }

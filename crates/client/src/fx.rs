@@ -610,7 +610,7 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
                     let k = 1.0 - (-22.0 * time.delta_secs()).exp();
                     let d = *p - t.translation;
                     t.translation += d * k;
-                    t.rotate_local_x(d.length() * 6.0);
+                    t.rotate_local_x(d.length() * if *what == WeaponId::C4 { 2.2 } else { 6.0 });
                 }
             }
             None => {
@@ -627,7 +627,8 @@ pub fn frags(mut commands: Commands, session: Option<Res<Session>>, lib: Res<Lib
 
 #[derive(Resource)]
 pub struct Sounds(HashMap<String, Handle<AudioSource>>);
-const NAMES: [&str; 108] = [
+const NAMES: [&str; 112] = [
+    "bip", "kabit", "pihit", "alambre",
     "kal50", "elisi", "static", "goggles",
     "bali", "kaluskos", "bagsak", "guho",
     "boom_far", "tilamsik", "tinig", "ikot_tore",

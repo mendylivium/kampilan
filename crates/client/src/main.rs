@@ -9,6 +9,7 @@ mod fpv;
 mod fx;
 mod gait;
 mod ganda;
+mod bomba;
 mod hagis;
 mod hud;
 mod isla;
@@ -142,7 +143,7 @@ fn main() {
             (view::controls, session::predict).chain(),
             (cars::sync, cars::index, cars::animate, yupi::damage, yupi::debris, yupi::show, cars::sounds, voice::update).chain(),
             (lambot::listen, soldiers::squad, soldiers::sync, soldiers::index, soldiers::animate, soldiers::own, soldiers::dummies, buhok::galaw, soldiers::blobs, soldiers::loot).chain(),
-            ((fpv::look, view::camera, fpv::drones).chain(), view::index_nodes, view::spawn_benda, view::viewmodel, hagis::iguhit, view::own_effects, view::own_steps, soldiers::events, lipad::fly, lipad::aim, lipad::tubes, krate::sync, fx::alon, fx::pelikula, fx::frags, fx::fires, fx::wicks).chain(),
+            ((fpv::look, view::camera, fpv::drones).chain(), view::index_nodes, view::spawn_benda, view::viewmodel, (hagis::iguhit, bomba::sync), view::own_effects, view::own_steps, soldiers::events, lipad::fly, lipad::aim, lipad::tubes, krate::sync, fx::alon, fx::pelikula, fx::frags, fx::fires, fx::wicks).chain(),
             (sira::update, sira::galaw, sira::sigaan).chain(),
             (hud::events, hud::whizzes, hud::expire, hud::texts, hud::marks, hud::mils, hud::maps, hud::tags, hud::kanyon, hud::silip, hud::board, hud_visible).chain(),
             update::show,

@@ -528,6 +528,14 @@ const PHOTOS: &[(&str, Vec3, Vec3, f32)] = &[
     ("headlight", Vec3::new(-0.35, 1.05, -79.75), Vec3::new(0.24, 0.80, -81.2), 40.0),
     ("backhoe", Vec3::new(34.0, 1.9, -123.8), Vec3::new(41.0, 1.7, -129.9), 60.0),
     ("dozer", Vec3::new(30.6, 1.8, -117.2), Vec3::new(24.6, 1.25, -121.7), 60.0),
+    ("pickup", Vec3::new(-4.6, 1.75, -162.6), Vec3::new(0.2, 0.85, -168.0), 58.0),
+    ("bomba", Vec3::new(-2.5, 1.15, -165.9), Vec3::new(-0.75, 0.85, -168.0), 48.0),
+    ("alambre", Vec3::new(-1.9, 0.70, -165.9), Vec3::new(-2.5, 0.30, -167.3), 50.0),
+    ("maneho", Vec3::new(1.9, 1.62, -166.1), Vec3::new(0.35, 1.05, -167.6), 56.0),
+    ("maneho_trak", Vec3::new(2.3, 2.05, -177.6), Vec3::new(0.5, 1.45, -179.6), 56.0),
+    ("pickup_likod", Vec3::new(-2.8, 1.75, -173.6), Vec3::new(0.2, 0.90, -168.6), 58.0),
+    ("trak", Vec3::new(-4.4, 2.1, -174.4), Vec3::new(0.3, 1.55, -181.0), 60.0),
+    ("trak_likod", Vec3::new(-4.4, 2.3, -186.8), Vec3::new(0.3, 1.05, -181.6), 60.0),
     ("tanke", Vec3::new(-6.2, 1.9, -119.0), Vec3::new(0.2, 1.25, -126.0), 58.0),
     ("gunner", Vec3::new(-2.6, 3.3, -122.9), Vec3::new(-0.1, 2.75, -125.8), 46.0),
     ("gunner_likod", Vec3::new(3.0, 3.6, -128.2), Vec3::new(0.0, 2.65, -125.8), 50.0),
@@ -650,6 +658,13 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
         put(19, 6, -2.0, -5.6, -0.1, 0b0000, PoseIn { prone: 1.0, crouch: 1.0, fwd: 0.9, phase: 1.2, weapon: W::Vk12, ..b }, 0.0);
         put(20, 1, 1.0, -7.4, 2.2, 0b0101, PoseIn { vault: 1.0, crouch: 1.0, weapon: W::Rk7, ..b }, 0.9);
         put(21, 5, 2.2, -7.0, 2.2, 0b0000, PoseIn { prone: 0.5, crouch: 1.0, weapon: W::Sm9, ..b }, 0.0);
+        // C4 sa pinto ng pickup at trip bomb sa harap nito
+        let c = Car::park(Ride::Pickup, SPOT.x + 0.2, SPOT.z - 168.0, pi + 0.1, &isla.0);
+        let q = |x: f32, z: f32| kawad(&isla.0, up(SPOT + Vec3::new(x, 1.5, z)), Vec3::new(0.55, -1.0, -0.35).normalize());
+        let bomba = |id: u16, c4: bool, a: Vec3, b: Vec3, n: Vec3| net::NetBomba { id, by: 0, c4, a, b, n, car: None };
+        let mut l = vec![bomba(1, true, c.at(0.925, 0.86, 0.45), Vec3::ZERO, c.rot() * Vec3::X), bomba(2, true, c.at(0.915, 0.80, -0.75), Vec3::ZERO, c.rot() * Vec3::X)];
+        l.extend(q(-2.6, -165.6).map(|(a, b, n)| bomba(3, false, a, b, n)));
+        commands.insert_resource(crate::bomba::Tanghal(l, q(-1.4, -164.6).map(|k| (k.0, k.1))));
         // mga sasakyan na may sakay
         let mut ride = |id: u8, k: Ride, paint: u8, x: f32, z: f32, yaw: f32, who: &[(u8, u8, f32, W)]| {
             let mut car = Car::park(k, SPOT.x + x, SPOT.z + z, yaw, &isla.0);
@@ -695,6 +710,11 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
         // sa ginagawang kalsada, kung saan talaga sila nakaparada
         ride(20, Ride::Hukay, 0, 42.0, -129.9, 2.1, &[(0, 1, 0.0, W::Ar4)]);
         ride(21, Ride::Dozer, 0, 24.0, -121.6, -1.45, &[(0, 7, 0.0, W::Ar4), (1, 4, 0.3, W::Sm9)]);
+        // pickup at truck
+        ride(22, Ride::Pickup, 0, 0.2, -168.0, pi + 0.1, &[(0, 1, 0.0, W::Ar4), (1, 4, 0.4, W::Sm9), (4, 0, 0.0, W::Rk7), (5, 6, 0.0, W::Ar4)]);
+        ride(23, Ride::Trak, 0, 0.4, -181.0, pi + 0.1, &[(0, 3, 0.0, W::Ar4), (1, 7, 0.0, W::Sm9), (2, 0, 0.0, W::Rk7), (3, 9, 0.0, W::Ar4), (5, 5, 0.0, W::Mg5)]);
+        ride(24, Ride::Pickup, 1, 6.0, -170.0, pi - 0.5, &[]);
+        ride(25, Ride::Trak, 1, 6.6, -183.0, pi - 0.5, &[]);
         // nakahilig sa liko
         ride(14, Ride::Motor, 5, -0.9, -92.0, pi + 0.5, &[(0, 8, 0.0, W::Ar4)]);
         ride(15, Ride::Scoot, 4, 0.7, -93.6, pi + 0.45, &[(0, 4, 0.0, W::Ar4)]);
@@ -768,7 +788,7 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
     }
     // mga hawak sa unang-taong view: fp_<baril>, fpa_ (nakatutok), fpr_ (reload), fps_ (takbo)
     let guns = PHOTOS.len() + PLACES.len() + PREFABS.len() + PUNO.len();
-    let hands = p.i.checked_sub(guns).filter(|k| *k < 19 * 5).map(|k| (WeaponId::ALL.get(k / 5).copied().unwrap_or(WeaponId::Kal50), ["fp", "fpa", "fpr", "fpq", "fps"][k % 5]));
+    let hands = p.i.checked_sub(guns).filter(|k| *k < 22 * 5).map(|k| (WeaponId::ALL.get(k / 5).copied().unwrap_or(if k / 5 == 21 { WeaponId::Remote } else { WeaponId::Kal50 }), ["fp", "fpa", "fpr", "fpq", "fps"][k % 5]));
     let hand_name = hands.map(|(w, k)| format!("{k}_{}", w.stats().file));
     if let Some((w, k)) = hands {
         let mut m = PlayerSim::spawn(SPOT, Vec3::ZERO, Mode::Walk);
@@ -819,13 +839,19 @@ pub fn photo(mut fpv: ResMut<crate::fpv::Goggles>, mut p: ResMut<Photo>, lib: Re
         return;
     };
     if p.only.as_ref().is_some_and(|o| !o.split(',').any(|x| x == name || x == "fp" && hands.is_some())) {
+        // diretso sa susunod na hinihingi
+        let o: Vec<String> = p.only.as_ref().unwrap().split(',').map(String::from).collect();
+        let name_of = |i: usize| all.get(i).map(|x| x.0.to_string()).or_else(|| i.checked_sub(guns).filter(|k| *k < 22 * 5).map(|k| format!("{}_{}", ["fp", "fpa", "fpr", "fpq", "fps"][k % 5], WeaponId::ALL.get(k / 5).copied().unwrap_or(if k / 5 == 21 { WeaponId::Remote } else { WeaponId::Kal50 }).stats().file)));
         p.i += 1;
+        while let Some(n) = name_of(p.i) && !o.iter().any(|x| *x == n || x == "fp" && p.i >= guns) {
+            p.i += 1;
+        }
         return;
     }
     if let Ok((mut t, _, mut pr)) = cam.single_mut() {
         let near = p.i >= 11 && !(PHOTOS.len()..guns).contains(&p.i);
         let g = if near { SPOT } else { Vec3::ZERO };
-        let base = if matches!(name, "rocket" | "mortar" | "rpg") { isla.0.height(SPOT.x + a.x, SPOT.z + a.z) } else if near { isla.0.height(SPOT.x, SPOT.z) } else { 0.0 };
+        let base = if matches!(name, "rocket" | "mortar" | "rpg" | "bomba" | "alambre" | "maneho" | "maneho_trak" | "pickup" | "pickup_likod" | "trak" | "trak_likod") { isla.0.height(SPOT.x + a.x, SPOT.z + a.z) } else if near { isla.0.height(SPOT.x, SPOT.z) } else { 0.0 };
         let (a, b) = if near { (a + g + Vec3::Y * base, b + g + Vec3::Y * base) } else { (up(a), up(b)) };
         p.sky = net::Sky::ALL.into_iter().zip(["_araw", "_hamog", "_kulimlim", "_ulan"]).find(|x| name.ends_with(x.1)).map_or(net::Sky::Araw, |x| x.0);
         *t = Transform::from_translation(a).looking_at(b, Vec3::Y);

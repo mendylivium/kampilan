@@ -137,6 +137,11 @@ pub struct PlayerSim {
     pub frags: u8,
     pub smokes: u8,
     pub molos: u8,
+    pub c4s: u8,
+    pub trips: u8,
+    /// Ilang C4 niya ang nakalagay na at naghihintay ng remote; at kung nakapindot ang right click.
+    pub c4_on: u8,
+    pub kanan: bool,
     pub heals: [u8; 2],
     /// (antas, natitirang tibay)
     pub vest: (u8, u16),
@@ -170,6 +175,10 @@ pub enum SimEvent {
     /// Hinugot ang pin at bumubwelo.
     Windup,
     Throw { weapon: WeaponId, origin: Vec3, vel: Vec3 },
+    /// Naglagay ng trip bomb: ang bomba, ang dulo ng alambre, at ang tayo ng kinakabitan.
+    Lagay { a: Vec3, b: Vec3, n: Vec3 },
+    /// Pinindot ang remote ng C4.
+    Pasabog,
     DryFire,
     Reload,
     Draw,
@@ -215,7 +224,7 @@ impl PlayerSim {
     pub fn spawn(pos: Vec3, vel: Vec3, mode: Mode) -> Self {
         PlayerSim {
             pos, vel, yaw: (-vel.x).atan2(-vel.z), pitch: 0.0, crouch: 0.0, prone: 0.0, vault: None, seat: None, car: None, aim: 0.0, sprint: 0.0, grounded: mode == Mode::Walk, mode, down: false, slots: [None, None, None, Some(WeaponId::Bolo), None],
-            slot: 3, mag: [0; 3], pool: [0; 7], frags: 0, smokes: 0, molos: 0, heals: [0; 2], vest: (0, 0), helmet: (0, 0), cooldown: 0.4, reload: 0.0, heal: 0.0, heal_kind: 0, trigger: true, jump_held: true,
+            slot: 3, mag: [0; 3], pool: [0; 7], frags: 0, smokes: 0, molos: 0, c4s: 0, trips: 0, c4_on: 0, kanan: false, heals: [0; 2], vest: (0, 0), helmet: (0, 0), cooldown: 0.4, reload: 0.0, heal: 0.0, heal_kind: 0, trigger: true, jump_held: true,
             bloom: 0.0, punch: [0.0; 2], give: 0.0, streak: 0.0, shots: 0, wind: 0.0, drones: 0, drone: None, mount: None,
         }
     }
@@ -264,15 +273,19 @@ impl PlayerSim {
     pub fn hagis(&self) -> (Vec3, Vec3) {
         let dir = (look_dir(self.yaw, self.pitch) + Vec3::Y * 0.12).normalize();
         let up = if self.grounded { 0.0 } else { self.vel.y.clamp(-1.0, 6.0) * 0.75 };
-        (self.eye() + dir * 0.3, dir * THROW_V + Vec3::new(self.vel.x * 0.6, up, self.vel.z * 0.6))
+        (self.eye() + dir * 0.3, dir * if self.weapon() == WeaponId::C4 { DIKIT_V } else { THROW_V } + Vec3::new(self.vel.x * 0.6, up, self.vel.z * 0.6))
     }
-    pub fn throws(&self) -> [(WeaponId, u8); 3] {
-        [(WeaponId::Frag, self.frags), (WeaponId::Molotov, self.molos), (WeaponId::Smoke, self.smokes)]
+    pub fn throws(&self) -> [(WeaponId, u8); 6] {
+        [(WeaponId::Frag, self.frags), (WeaponId::C4, self.c4s), (WeaponId::Remote, self.c4_on), (WeaponId::Trip, self.trips), (WeaponId::Molotov, self.molos), (WeaponId::Smoke, self.smokes)]
     }
     /// Ayusin ang slot ng ibinabato ayon sa dala.
     pub fn sort_throw(&mut self) {
         // manatili sa hawak kung mayroon pa; kung wala, ang una sa listahan
         let have = self.throws();
+        // naubos ang C4 pero may nakalagay pa: remote ang susunod sa kamay
+        if self.slots[4] == Some(WeaponId::C4) && self.c4s == 0 && self.c4_on > 0 {
+            self.slots[4] = Some(WeaponId::Remote);
+        }
         self.slots[4] = have.iter().find(|t| Some(t.0) == self.slots[4] && t.1 > 0).or(have.iter().find(|t| t.1 > 0)).map(|t| t.0);
         if self.slots[self.slot as usize].is_none() {
             self.slot = self.best();
@@ -294,6 +307,8 @@ impl PlayerSim {
             Item::Frag => n.min((MAX_THROW - self.frags.min(MAX_THROW)) as u16),
             Item::Smoke => n.min((MAX_THROW - self.smokes.min(MAX_THROW)) as u16),
             Item::Molotov => n.min((MAX_THROW - self.molos.min(MAX_THROW)) as u16),
+            Item::C4 => n.min((MAX_BOMBA - self.c4s.min(MAX_BOMBA)) as u16),
+            Item::Trip => n.min((MAX_BOMBA - self.trips.min(MAX_BOMBA)) as u16),
             Item::Drone => n.min((MAX_DRONE - self.drones.min(MAX_DRONE)) as u16),
         }
     }
@@ -364,6 +379,8 @@ impl PlayerSim {
             Item::Frag => self.frags += k as u8,
             Item::Smoke => self.smokes += k as u8,
             Item::Molotov => self.molos += k as u8,
+            Item::C4 => self.c4s += k as u8,
+            Item::Trip => self.trips += k as u8,
             Item::Drone => self.drones += k as u8,
             _ => {}
         }
@@ -400,6 +417,8 @@ impl PlayerSim {
         v.push((Item::Frag, self.frags as u16));
         v.push((Item::Smoke, self.smokes as u16));
         v.push((Item::Molotov, self.molos as u16));
+        v.push((Item::C4, self.c4s as u16));
+        v.push((Item::Trip, self.trips as u16));
         v.push((Item::Drone, self.drones as u16));
         if self.slots[3] == Some(WeaponId::Balisong) {
             v.push((Item::Gun(WeaponId::Balisong), 0));
@@ -937,16 +956,36 @@ impl PlayerSim {
                 // pindutin ulit: ang susunod na dala
                 let t = self.throws();
                 let at = t.iter().position(|x| Some(x.0) == self.slots[4]).unwrap_or(0);
-                self.slots[4] = (1..=3).map(|k| t[(at + k) % 3]).find(|x| x.1 > 0).map(|x| x.0);
+                self.slots[4] = (1..=t.len()).map(|k| t[(at + k) % t.len()]).find(|x| x.1 > 0).map(|x| x.0);
             }
             self.slot = i.slot;
             self.draw();
             ev.push(SimEvent::Draw);
             return;
         }
+        // pinindot na ang remote at wala nang C4: susunod na dala
+        if self.slots[4] == Some(WeaponId::Remote) && self.c4_on == 0 && self.cooldown == 0.0 {
+            self.sort_throw();
+        }
         let id = self.weapon();
         let st = id.stats();
         let s = self.slot as usize;
+        let pindot = i.has(btn::AIM) && !self.kanan;
+        self.kanan = i.has(btn::AIM);
+        if matches!(id, WeaponId::C4 | WeaponId::Remote) {
+            let pisil = pindot || id == WeaponId::Remote && i.has(btn::FIRE) && !self.trigger;
+            if pisil && self.c4_on > 0 && self.wind == 0.0 && self.cooldown == 0.0 {
+                self.c4_on = 0;
+                self.cooldown = 0.45;
+                self.shots = self.shots.wrapping_add(1);
+                ev.push(SimEvent::Pasabog);
+            }
+            if id == WeaponId::Remote {
+                self.trigger = i.has(btn::FIRE);
+                self.aim = 0.0;
+                return;
+            }
+        }
 
         let mortar = id == WeaponId::Mortar;
         // sniper: nakasilip pa saglit pagkaputok para makita kung saan tumama, saka ikakasa
@@ -979,6 +1018,24 @@ impl PlayerSim {
         }
         let mut fire = pressed && (st.auto || !self.trigger);
         self.trigger = pressed;
+        if id == WeaponId::Trip {
+            if fire && self.cooldown == 0.0 && self.sprint <= 0.6 && !self.swimming() && self.grounded {
+                match kawad(w, self.eye(), look_dir(self.yaw, self.pitch)) {
+                    Some((a, b, n)) => {
+                        self.cooldown = 60.0 / st.rpm;
+                        self.shots = self.shots.wrapping_add(1);
+                        self.trips = self.trips.saturating_sub(1);
+                        ev.push(SimEvent::Lagay { a, b, n });
+                        self.sort_throw();
+                    }
+                    None => {
+                        self.cooldown = 0.3;
+                        ev.push(SimEvent::DryFire);
+                    }
+                }
+            }
+            return;
+        }
         if id.throwable() {
             // bwelo muna; nananatiling nakataas ang kamay habang hawak ang click, at bibitaw pagkabitaw
             if self.wind == 0.0 {
@@ -1013,10 +1070,12 @@ impl PlayerSim {
             let n = match id {
                 WeaponId::Frag => &mut self.frags,
                 WeaponId::Molotov => &mut self.molos,
+                WeaponId::C4 => &mut self.c4s,
                 _ => &mut self.smokes,
             };
             *n = n.saturating_sub(1);
             let (origin, vel) = self.hagis();
+            self.c4_on += (id == WeaponId::C4) as u8;
             ev.push(SimEvent::Throw { weapon: id, origin, vel });
             self.sort_throw();
             return;
@@ -1135,6 +1194,52 @@ pub fn hit_player(o: Vec3, d: Vec3, p: &Pose) -> Option<(f32, Part)> {
 
 /// Bilis ng bato (m/s).
 pub const THROW_V: f32 = 17.0;
+/// Bilis ng C4: iniaabot lang o inihahagis nang malapit.
+pub const DIKIT_V: f32 = 9.0;
+/// Pinakamahabang alambre ng trip bomb, at taas nito kapag nakatayo sa lupa.
+pub const KAWAD: f32 = 6.0;
+pub const KAWAD_Y: f32 = 0.30;
+/// Saan ilalagay ang trip bomb kung dito nakatingin: ang bomba, ang dulo ng alambre, at ang tayo ng kinakabitan.
+/// Sa pader: papunta sa katapat na pader, o sa tulos sa lupa. Sa lupa: dalawang tulos, pahalang sa tingin mo.
+pub fn kawad(w: &World, eye: Vec3, dir: Vec3) -> Option<(Vec3, Vec3, Vec3)> {
+    let h = w.raycast(eye, dir, 3.0, false)?;
+    let p = eye + dir * h.t;
+    // dulong walang masabitan: tulos sa lupa, kung patag-patag
+    let tulos = |q: Vec3| {
+        let g = w.floor(q, 0.04, q.y + 0.5);
+        ((g - q.y + KAWAD_Y).abs() < 0.75 && g > 0.05).then_some(q.with_y(g + KAWAD_Y))
+    };
+    if h.normal.y < 0.6 {
+        let n = h.normal.with_y(0.0).normalize_or_zero();
+        if n == Vec3::ZERO {
+            return None;
+        }
+        let a = p + n * 0.05;
+        // masyadong mataas: walang tatama
+        if a.y - w.floor(a, 0.04, a.y) > 1.7 {
+            return None;
+        }
+        if let Some(k) = w.raycast(a, n, KAWAD, false).filter(|k| k.t > 0.7) {
+            return Some((a, a + n * k.t, n));
+        }
+        let b = tulos((a + n * 3.2).with_y(w.floor(a + n * 3.2, 0.04, a.y + 0.3) + KAWAD_Y))?;
+        return clear(w, a, b).then_some((a, b, n));
+    }
+    let side = Vec3::new(-dir.z, 0.0, dir.x).normalize_or(Vec3::X);
+    let mid = p + Vec3::Y * KAWAD_Y;
+    let end = |s: Vec3| match w.raycast(mid, s, 1.5, false) {
+        Some(k) if k.t > 0.25 => Some(mid + s * (k.t - 0.02)),
+        Some(_) => None,
+        None => tulos(mid + s * 1.5),
+    };
+    let (a, b) = (end(-side)?, end(side)?);
+    clear(w, a, b).then_some((a, b, Vec3::Y))
+}
+fn clear(w: &World, a: Vec3, b: Vec3) -> bool {
+    let d = b - a;
+    let l = d.length();
+    l > 0.5 && w.raycast(a + d / l * 0.04, d / l, l - 0.08, false).is_none()
+}
 /// Daraanan ng ibinato hanggang sa unang dapo sa lupa: mga punto (30 bawat segundo), ang dadapuan, at ang tayo ng ibabaw nito.
 /// Tumatalbog sa pader gaya ng totoong granada.
 pub fn landas(w: &World, origin: Vec3, vel: Vec3) -> (Vec<Vec3>, Option<(Vec3, Vec3)>) {
@@ -1155,6 +1260,24 @@ pub fn landas(w: &World, origin: Vec3, vel: Vec3) -> (Vec<Vec3>, Option<(Vec3, V
         }
         if f.pos.y < -2.0 {
             break;
+        }
+    }
+    (path, None)
+}
+/// Gaya ng `landas`, pero dumidikit sa unang tatamaan (C4).
+pub fn landas_dikit(w: &World, mut pos: Vec3, mut vel: Vec3) -> (Vec<Vec3>, Option<(Vec3, Vec3)>) {
+    let mut path = vec![pos];
+    for k in 0..240 {
+        vel.y -= 14.0 * DT;
+        let len = vel.length() * DT;
+        let dir = vel.normalize_or(Vec3::NEG_Y);
+        if let Some(h) = w.raycast(pos, dir, len + 0.05, false) {
+            path.push(pos + dir * h.t);
+            return (path, Some((pos + dir * h.t, h.normal)));
+        }
+        pos += dir * len;
+        if k % 2 == 1 {
+            path.push(pos);
         }
     }
     (path, None)

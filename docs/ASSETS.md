@@ -48,10 +48,11 @@ A 4096 bake needs about 5 GB of free memory. Run one bake at a time.
 
 ```sh
 python3 tools/blender/guns.py            # or only some: guns.py ar4 rk7
-# also: guns.py kal50 drone salamin kontrol (tank machine gun, FPV drone, goggles, controller)
+# also: guns.py kal50 drone salamin kontrol (tank machine gun, FPV drone, goggles, controller), c4 trip remote (bombs)
 python3 tools/blender/lowguns.py         # light versions for other players and loot
 python3 tools/blender/gamit.py           # plane, parachute, vests, helmets, pickups, supply crates
 python3 tools/audio/bala.py              # bullets passing by, rocket, mortar, crates
+python3 tools/audio/bomba.py             # C4 and trip bomb: beep, sticking, remote, wire
 ```
 
 ## Vehicles
@@ -59,6 +60,8 @@ python3 tools/audio/bala.py              # bullets passing by, rocket, mortar, c
 ```sh
 python3 tools/sasakyan/pinta.py          # paint and lettering of every vehicle (needs the fonts in docs/CREDITS.md)
 python3 tools/sasakyan/hugis.py          # every vehicle
+python3 tools/sasakyan/kargada.py        # pickup and truck: paint, lettering and models
+python3 tools/isla/karga.py              # puts them on the finished map (once, after lote.py)
 python3 tools/sasakyan/sunog.py          # burnt metal for wrecks
 python3 tools/isla/trapal.py             # road project sign and gravel
 python3 tools/isla/tinda.py              # signs of the abandoned sari-sari stores
