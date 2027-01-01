@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kampilan: a shooter set on a Philippine island</title>
+<meta name="description" content="Battle royale, Invasion and four small-map modes on a Philippine island you can drive across and blow apart. Free download for Windows and Linux.">
+<meta name="theme-color" content="#1b3c9b">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Kampilan">
+<meta property="og:description" content="A shooter set on a Philippine island. Drive a jeepney, hang off the back of one, or bring the house down. Windows and Linux.">
+<meta property="og:image" content="https://raw.githubusercontent.com/mendylivium/kampilan/master/docs/screenshots/jeep.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.png">
+<link rel="preload" href="fonts/bungee.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#download">Skip to download</a>
+
+<header class="hero">
+  <div class="headboard">
+    <h1>Kampilan</h1>
+  </div>
+  <div class="windshield">
+    <img src="img/jeep.webp" srcset="img/jeep-960.webp 960w, img/jeep.webp 1920w" sizes="100vw" width="1920" height="1080" fetchpriority="high" alt="A blue jeepney covered in painted names, driving past puddles in San Pedro">
+  </div>
+  <div class="bumper">
+    <p>A shooter set on a Philippine island. Play alone with bots or with up to 60 players, on Windows and Linux PCs.</p>
+    <div class="get">
+      <a class="plate" data-os="windows" href="https://github.com/mendylivium/kampilan/releases/latest/download/Kampilan-Setup.exe">Download for Windows</a>
+      <a class="plate alt" data-os="linux" href="https://github.com/mendylivium/kampilan/releases/latest/download/Kampilan-Setup-Linux">Download for Linux</a>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="route" aria-labelledby="route-h">
+  <div class="intro">
+    <h2 id="route-h">Take the island, two stops at a time</h2>
+    <p>In Invasion, attackers land at the Pier and the Resort and fight their way up to the mountain. Lose a place and you have 2 minutes to win it back. After that it is theirs, and they spawn there.</p>
+  </div>
+  <div class="board">
+    <div class="mapbox">
+      <div class="map" id="map"><img src="img/mapa.webp" width="1600" height="1600" loading="lazy" alt="Map of the island with its ten places"></div>
+      <p class="key"><span class="k ours">Taken</span><span class="k live">Under attack</span><span class="k theirs">Still defended</span></p>
+    </div>
+    <ol class="stops" id="stops">
+      <li><button type="button" aria-pressed="true"><b><i>A</i> Pier</b><b><i>B</i> Resort</b><span>The landing. Both sit on the southeast coast, 500 m apart.</span></button></li>
+      <li><button type="button" aria-pressed="false"><b><i>C</i> San Pedro</b><b><i>D</i> Tabing-Dagat</b><span>The biggest town on the island, and the houses along the south shore.</span></button></li>
+      <li><button type="button" aria-pressed="false"><b><i>E</i> Bukid</b><b><i>F</i> Kampo</b><span>A farming village in the east, then the fenced military camp above it.</span></button></li>
+      <li><button type="button" aria-pressed="false"><b><i>G</i> Baryo Itaas</b><b><i>H</i> Eskwela</b><span>The northern village and the elementary school on the road to the mountain.</span></button></li>
+      <li><button type="button" aria-pressed="false"><b><i>I</i> Tore</b><b><i>J</i> Minahan</b><span>Last stop: the radio tower at 180 m, and the mine below it.</span></button></li>
+    </ol>
+  </div>
+</section>
+
+<section class="ride" aria-labelledby="ride-h">
+  <figure class="wide">
+    <img src="img/sabit.webp" width="1920" height="1080" loading="lazy" alt="Two players standing on the back step of a red and silver jeepney, one aiming a rifle">
+    <figcaption>
+      <h2 id="ride-h">Sabit counts as a seat</h2>
+      <p>Two people can hang off the back of a jeepney and still shoot. There are ten liveries, each with its own name.</p>
+    </figcaption>
+  </figure>
+  <div class="others">
+    <figure><img src="img/trike.webp" width="1280" height="720" loading="lazy" alt="A green tricycle with a driver and a passenger"><figcaption>Tricycles, motorcycles and a four-wheel e-bike</figcaption></figure>
+    <figure><img src="img/tanke.webp" width="1280" height="720" loading="lazy" alt="A camouflaged tank on a town road"><figcaption>A tank for four, with a gunner on top</figcaption></figure>
+    <figure><img src="img/backhoe.webp" width="1280" height="720" loading="lazy" alt="A yellow backhoe beside a two-storey house"><figcaption>A backhoe and a bulldozer from the road works</figcaption></figure>
+    <figure><img src="img/fpv.webp" width="1280" height="720" loading="lazy" alt="The view from an FPV drone closing in on a tank"><figcaption>An FPV drone you fly through its own camera</figcaption></figure>
+  </div>
+</section>
+
+<section class="guho" aria-labelledby="guho-h">
+  <img src="img/guho.webp" width="1920" height="1080" loading="lazy" alt="A two-storey house collapsing in a cloud of dust">
+  <div>
+    <h2 id="guho-h">No house is safe cover forever</h2>
+    <p>A blast opens a hole where it lands. Knock out most of a floor's walls and everything above it comes down, into rubble you can climb and hide behind. Posts fall when a truck hits them, and take their wires along.</p>
+  </div>
+</section>
+
+<section class="modes" aria-labelledby="modes-h">
+  <h2 id="modes-h">Six ways to play</h2>
+  <dl>
+    <div class="big"><dt>Battle Royale</dt><dd>Jump from the plane, find weapons and stay inside the shrinking zone. Alone or in squads of up to 4. Squad mates can revive you.</dd></div>
+    <div class="big"><dt>Invasion</dt><dd>Two teams fight over the whole island with tanks, jeepneys and supply drops. Teams swap sides after each match.</dd></div>
+    <div><dt>Team Deathmatch</dt><dd>First team to 40 kills.</dd></div>
+    <div><dt>Free for All</dt><dd>First player to 20 kills.</dd></div>
+    <div><dt>Capture Points</dt><dd>Hold A, B and C. First team to 300.</dd></div>
+    <div><dt>Bomb Site</dt><dd>Plant it or defuse it. No respawn, first to 5 rounds.</dd></div>
+  </dl>
+  <p>The last four run on small maps for up to 16 players. Bots fill the empty places in every mode, so you can always start a match.</p>
+</section>
+
+<section class="tao" aria-labelledby="tao-h">
+  <h2 id="tao-h">Pick who you are</h2>
+  <ul>
+    <li><img src="img/lakan.webp" width="300" height="380" loading="lazy" alt="">Lakan</li>
+    <li><img src="img/tala.webp" width="300" height="380" loading="lazy" alt="">Tala</li>
+    <li><img src="img/dagitab.webp" width="300" height="380" loading="lazy" alt="">Dagitab</li>
+    <li><img src="img/amihan.webp" width="300" height="380" loading="lazy" alt="">Amihan</li>
+    <li><img src="img/bantay.webp" width="300" height="380" loading="lazy" alt="">Bantay</li>
+    <li><img src="img/liwayway.webp" width="300" height="380" loading="lazy" alt="">Liwayway</li>
+    <li><img src="img/panday.webp" width="300" height="380" loading="lazy" alt="">Panday</li>
+    <li><img src="img/bituin.webp" width="300" height="380" loading="lazy" alt="">Bituin</li>
+    <li><img src="img/kidlat.webp" width="300" height="380" loading="lazy" alt="">Kidlat</li>
+    <li><img src="img/sinag.webp" width="300" height="380" loading="lazy" alt="">Sinag</li>
+  </ul>
+</section>
+
+<section class="download" id="download" aria-labelledby="dl-h">
+  <div class="inner">
+    <div>
+      <h2 id="dl-h">Get on</h2>
+      <p>Free to download. This is an early version, so expect rough edges and frequent updates. The game updates itself from the menu.</p>
+      <div class="get">
+        <a class="plate" data-os="windows" href="https://github.com/mendylivium/kampilan/releases/latest/download/Kampilan-Setup.exe">Download for Windows</a>
+        <a class="plate alt" data-os="linux" href="https://github.com/mendylivium/kampilan/releases/latest/download/Kampilan-Setup-Linux">Download for Linux</a>
+      </div>
+      <p class="small">Prefer no installer? Get the <a href="https://github.com/mendylivium/kampilan/releases/latest/download/Kampilan-Windows.zip">Windows zip</a> or the <a href="https://github.com/mendylivium/kampilan/releases/latest/download/Kampilan-Linux.tar.gz">Linux archive</a>, about 300 MB each.</p>
+    </div>
+    <ol class="steps">
+      <li>Download the installer. It is about 3 MB.</li>
+      <li>Run it. It fetches the game, about 220 MB, and picks up where it stopped if your connection drops.</li>
+      <li>Open Kampilan and choose <b>Practice with bots</b>.</li>
+    </ol>
+    <div class="notes">
+      <p><b>Windows shows a warning?</b> The installer is not signed yet. Choose <b>More info</b>, then <b>Run anyway</b>.</p>
+      <p><b>On Linux</b>, run <code>chmod +x Kampilan-Setup-Linux</code> first, then open it.</p>
+      <p><b>Playing with friends?</b> You can <a href="https://github.com/mendylivium/kampilan#host-a-server">host your own server</a> with private rooms.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p><a href="https://github.com/mendylivium/kampilan">Source on GitHub</a> <a href="https://github.com/mendylivium/kampilan/releases">All versions</a> <a href="https://github.com/mendylivium/kampilan/issues">Report a problem</a> <a href="https://github.com/mendylivium/kampilan/blob/master/docs/CREDITS.md">Credits</a></p>
+  <p>Pictures are from the game engine. Some are posed scenes.</p>
+</footer>
+<script src="main.js" defer></script>
+</body>
+</html>
