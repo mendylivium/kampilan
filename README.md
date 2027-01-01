@@ -442,6 +442,10 @@ KAMPILAN_OFFICIAL_KEY=... game_server --name "Cebu #1" --public IP:27100 --maste
 Without `KAMPILAN_OFFICIAL_KEY`, the server is listed as a community server: anyone can play on it, but it gives no EXP.
 Do not commit `deploy/.env` or this key.
 
+## Landing page
+
+The website is in `site/`: plain HTML, CSS and JavaScript with no build step. On Cloudflare Pages, connect this repo, leave the build command empty and set the build output directory to `site`. Its download buttons always point to the latest release.
+
 ## Code
 
 | Folder | Contents |

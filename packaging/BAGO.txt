@@ -1,5 +1,8 @@
 Shown on the game's update card. One section per version: "## version", then lines starting with "- ".
 
+## 0.4.9
+- Liwayway and Bituin now wear a sando
+
 ## 0.4.8
 - New mode: Invasion. Two teams of up to 30 fight over the whole island, place by place, from the Pier (A) to the Minahan (J)
 - Attackers take two places at a time. Defenders have 2 minutes to win a lost place back; after that it is gone and attackers can spawn there

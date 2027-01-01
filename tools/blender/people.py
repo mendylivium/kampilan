@@ -95,8 +95,8 @@ WHO = dict(
     panday=dict(mukha="m3", buhok="kalahati", dye=(36, 26, 27), kinang=(104, 80, 78), tali="balat#3a2416", outfit="male_worksuit01", tex=lambda: hue("outfit_male_worksuit01.jpg", "panday.png", lambda im, h, x, y: np.where((h[..., 1:2] > 50), im.mean(-1, keepdims=True) * rgb(74, 88, 104) * 1.9, im * rgb(186, 178, 160))), shoes="shoes04", shoe="#5a4228", gear=bagay_panday),
     tala=dict(mukha="f1", buhok="ponytail", dye=(36, 26, 27), kinang=(104, 80, 78), tali="tela#8f7b5a", outfit="female_casualsuit01", tex=lambda: tee("outfit_female_casualsuit01.jpg", TEE_F, (92, 112, 124), (44, 58, 70), "tala.png"), pants=("plain", "#8f7d5c", .7), shoes="shoes04", shoe="#6b5338", shorts=.50, gear=bagay_tala),
     amihan=dict(mukha="f4", buhok="kalahati", dye=(36, 26, 27), kinang=(104, 80, 78), tali="tela#1f1f22", outfit="male_casualsuit05", tex=lambda: hue(C05, "amihan.png", jacket((52, 54, 60), (84, 30, 30))), pants=("plain", "#26272b", .8), shoes="shoes04", shoe="#1d1c1c", gear=bagay_amihan),
-    liwayway=dict(mukha="f2", buhok="kalahati", dye=(36, 26, 27), kinang=(104, 80, 78), tali="inabel#9c2f26#e7d9b4", outfit="male_casualsuit03", tex=lambda: hue(C03, "liwayway.png", stripes((176, 150, 96))), pants=("plain", "#4d4a34", .8), shoes="shoes04", shoe="#50351f", tube=("inabel#9c2f26#e7d9b4", .125, .082, "tela#e7d9b4"), gear=bagay_liwayway),
-    bituin=dict(mukha="f5", buhok="bun", dye=(52, 27, 26), kinang=(124, 78, 70), tali="tela#4a3f63", outfit="female_casualsuit01", tex=lambda: tee("outfit_female_casualsuit01.jpg", TEE_F, (212, 158, 46), (40, 36, 48), "bituin.png", tatak="araw"), pants=("plain", "#46607e", 1.2), shorts=.40, tube=("tela#d49e2e", .150, .082), shoes="shoes06", shoe="#c9c4ba", gear=bagay_bituin),
+    liwayway=dict(mukha="f2", buhok="kalahati", dye=(36, 26, 27), kinang=(104, 80, 78), tali="inabel#9c2f26#e7d9b4", outfit="female_casualsuit01", tex=lambda: tee("outfit_female_casualsuit01.jpg", TEE_F, (156, 47, 38), (231, 217, 180), "liwayway.png"), pants=("plain", "#4d4a34", .8), shoes="shoes04", shoe="#50351f", sando=("inabel#9c2f26#e7d9b4", "#e7d9b4"), gear=bagay_liwayway),
+    bituin=dict(mukha="f5", buhok="bun", dye=(52, 27, 26), kinang=(124, 78, 70), tali="tela#4a3f63", outfit="female_casualsuit01", tex=lambda: tee("outfit_female_casualsuit01.jpg", TEE_F, (212, 158, 46), (40, 36, 48), "bituin.png", tatak="araw"), pants=("plain", "#46607e", 1.2), shorts=.40, sando=("tela#d49e2e", "#2a2530"), shoes="shoes06", shoe="#c9c4ba", gear=bagay_bituin),
 )
 # ---- jersey: itim, may habing gilid, pangalan at numero sa likod
 APELYIDO, NUMERO = "MENDIOLA", "27"
@@ -137,6 +137,31 @@ def jersey(o, h):
 def balat(h, dele):
     """Ibalik ang balat na hindi na natatakpan"""
     (c, s_, d, zb), (ky, kz, dn) = hiwa(h); X = h.co; a = (np.abs(X[:, 0]) * c + X[:, 2] * s_ - d > -.022) & (X[:, 2] > zb - .01); b = (X[:, 2] + ky * X[:, 1] - kz * X[:, 0] ** 2 - dn > -.022) & (np.abs(X[:, 0]) < .14) & (X[:, 2] > zb); return {i for i in dele if not (a[i] or b[i])}
+def sukat_sando(h):
+    """(|x| ng strap, kilikili z, hiling ng strap), (hiwa ng leeg gaya ng sa jersey)"""
+    a = np.abs(np.array(h.bones["upperarm01.R"][0])); n0 = np.array(h.bones["neck01"][0]); return (a[0] - .040, a[2], a[2] - .070, .16), (.45, 7., n0[2] - .045 + .45 * n0[1])
+def sando(o, h):
+    """Gawing sando ang T-shirt: pabilog na butas ng braso hanggang kilikili (sarado ang gilid), at mababang leeg"""
+    (xa, za, zb, t), (ky, kz, dn) = sukat_sando(h); gi = {g.index for g in o.vertex_groups if g.name.startswith(("upperarm", "lowerarm"))}
+    def butas(c): p, q = abs(c.x) - xa + t * (c.z - za), c.z - zb; return .5 * (p + q - math.sqrt((p - q) ** 2 + .05 ** 2))
+    leeg = lambda c: c.z + ky * c.y - kz * c.x * c.x - dn if abs(c.x) < .16 and c.z > zb else -1.
+    me = o.data; W = [sum(g.weight for g in v.groups if g.group in gi) for v in me.vertices]; bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table(); lw = bm.verts.layers.float.new("braso")
+    for _ in range(5): W = [.4 * W[v.index] + .6 * sum(W[e.other_vert(v).index] for e in v.link_edges) / max(1, len(v.link_edges)) for v in bm.verts]   # pantay na gilid sa kilikili
+    for v, x in zip(bm.verts, W): v[lw] = x
+    for F in (lambda v: (v[lw] - (.30 + .16 * min(1., max(0., (v.co.z - zb) / .03)))) * .1, lambda v: butas(v.co), lambda v: leeg(v.co)):
+        new = set()
+        for e in list(bm.edges):
+            a, b = F(e.verts[0]), F(e.verts[1])
+            if a * b < 0 and min(abs(a), abs(b)) > 1e-5 and max(abs(a), abs(b)) < .9: new.add(bmesh.utils.edge_split(e, e.verts[0], a / (a - b))[1])
+        for f in list(bm.faces):
+            v = [x for x in f.verts if x in new or abs(F(x)) <= 1e-5]
+            if len(v) == 2 and not any(v[1] in e.verts for e in v[0].link_edges): bmesh.utils.face_split(f, v[0], v[1])
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if sum(F(v) for v in f.verts) > 0 and max(F(v) for v in f.verts) > 1e-5], context="FACES")
+    bm.verts.layers.float.remove(lw); bm.to_mesh(me); bm.free()
+def balat_sando(h, dele):
+    """Ibalik ang balat na nakalabas na: balikat, braso at leeg, pati kaunti sa ilalim ng tupi"""
+    (xa, za, zb, t), (ky, kz, dn) = sukat_sando(h); X = h.co; ax, z = np.abs(X[:, 0]), X[:, 2]; p, q = ax - xa + t * (z - za), z - zb; g = .5 * (p + q - np.sqrt((p - q) ** 2 + .05 ** 2)); leeg = (z + ky * X[:, 1] - kz * ax ** 2 - dn > -.016) & (ax < .16) & (z > zb)
+    bukas = (g > -.016) | leeg | ((ax > xa + .034) & (z > zb - .32)) | (np.hypot(np.hypot(ax - xa - .028, z - zb + .015), X[:, 1] - h.bones["upperarm01.R"][0][1]) < .060); return {i for i in dele if not bukas[i]}
 def ikli(h, w, dele):
     """Ibalik ang balat sa ibaba ng shorts at sa labas ng tube"""
     B = skeleton(h); X = h.co; lo = -9.
@@ -187,7 +212,13 @@ def define(name, w, h):
     """-> kulay, roughness, metallic, height, laki ng bump, normal"""
     n = N(mat(name)); x, y, z = n.xyz(); cav = n.ramp(n.ao(.03), .35, .95); grit = n.noise(38, 6, .62); big_ = n.noise(5, 4); fine = n.noise(1500, 2); nm = None; dust = L(130, 112, 88)
     def nmap(path, k): q = imgnode(n, path, "Non-Color"); m = n("NormalMap", uv_map="UVMap"); m.inputs["Strength"].default_value = k; n.t.links.new(q, m.inputs["Color"]); return m.outputs[0]
-    if "#" in name: return tela(n, name, x, y, z, cav, grit, big_, fine, dust)
+    if "#" in name:
+        out = tela(n, name, x, y, z, cav, grit, big_, fine, dust)
+        if w.get("sando") and name == w["sando"][0]:   # tupi sa paligid ng braso at leeg
+            (xa, za, zb, t), (ky, kz, dn) = sukat_sando(h); S = n.math; p = S("ADD", S("SUBTRACT", S("ABSOLUTE", x), xa), S("MULTIPLY", S("SUBTRACT", z, za), t)); q = S("SUBTRACT", z, zb); g = S("MULTIPLY", S("SUBTRACT", S("ADD", p, q), S("SQRT", S("ADD", S("POWER", S("SUBTRACT", p, q), 2.), .05 ** 2))), .5)
+            db = S("SUBTRACT", S("ADD", z, S("MULTIPLY", y, ky)), S("ADD", dn, S("MULTIPLY", S("MULTIPLY", x, x), kz))); k = n.ramp(S("MAXIMUM", g, db), -.0110, -.0098)
+            out = (n.mix(k, out[0], L(*(v * 255 for v in X(w["sando"][1])))), out[1], out[2], n.math("ADD", out[3], n.math("MULTIPLY", k, 3.)), *out[4:])
+        return out
     if name in ("outfit", "shoes", "pants"):
         kind = name; name = "outfit" if name == "pants" else name
         it = item("outfits" if name == "outfit" else "shoes", w[name])["material"]; c = imgnode(n, w["tex"]() if name == "outfit" and w.get("tex") else TX + it["diffuse"]); lum = lambda k, lo=.14: n.math("POWER", n.math("DIVIDE", n.math("MAXIMUM", bw(n, c), .004), lo), k)
@@ -283,14 +314,16 @@ for w in WHO.values(): w.update(KATAWAN[w["mukha"][0]])
 def assemble(name):
     w = WHO[name]; K = KATAWAN[w["mukha"][0]]; h = Human(K["t"], K["h"]); h.co = h.co + np.load(MUKHA + w["mukha"] + ".npz")["usog"].astype(float)
     dele = set(); P = []
-    for part, kind in (("outfit", "outfits"), ("shoes", "shoes")): o, d = fit(h, item(kind, w[part])["file"], part, part); dele |= ikli(h, w, balat(h, d) if w.get("jersey") else d) if part == "outfit" else d; P.append(o)
+    for part, kind in (("outfit", "outfits"), ("shoes", "shoes")): o, d = fit(h, item(kind, w[part])["file"], part, part); dele |= ikli(h, w, balat(h, d) if w.get("jersey") else balat_sando(h, d) if w.get("sando") else d) if part == "outfit" else d; P.append(o)
     if w.get("jersey"): jersey(P[0], h)
+    if w.get("sando"): sando(P[0], h)
     # talampakan sa z=0
     z = min(v.co.z for v in P[1].data.vertices); h.co[:, 2] -= z; h.bones = {n: (a - np.array([0, 0, z]), b - np.array([0, 0, z]), p) for n, (a, b, p) in h.bones.items()}; [o.data.transform(Matrix.Translation((0, 0, -z))) for o in P]
     b = h.mesh("body", "skin", "skin"); src = list(b.data["src"]); trim(b, lambda f: not all(src[v.index] in dele for v in f.verts)); bibig(b, h.bones["eye.R"][0][2] - .13); al = cv2.imread(TX + "eyes_darkbrown.png", -1)[..., 3]; _, EA = pack(CAT["eyeMesh"]); st = np.r_[0, np.cumsum(EA["faceSizes"].astype(int))]; EU = EA["uvs"].reshape(-1, 2)
     def clear(i, c): u = EU[EA["faceUVs"][st[i]:st[i + 1]]].mean(0) % 1; return al[min(int((1 - u[1]) * al.shape[0]), al.shape[0] - 1), min(int(u[0] * al.shape[1]), al.shape[1] - 1)] < 128   # kornea: malinaw, tanggalin
     eyes = [fit(h, CAT["eyeMesh"], "eyes", "eye", clear)[0]]
     s = P[0].modifiers.new("s", "SUBSURF"); s.levels = 1; bpy.context.view_layer.objects.active = P[0]; bpy.ops.object.modifier_apply(modifier="s"); full = P[0]; hati(P[0], w["h"]); pants = piraso(P[0], "pants"); top = piraso(P[0], "outfit"); hair = []
+    if w.get("sando"): top.data.materials[0] = mat(w["sando"][0])
     o, _ = fit(h, item("eyelashes", "eyelashes02")["file"], "eyelashes", "hair")
     for l in o.data.uv_layers[0].data: u, v = l.uv; l.uv = (.75 + min(max(u, 0), 1) * .25, 1 - .25 - (1 - min(max(v, 0), 1)) * .25)
     B = skeleton(h); U = Ulo(h, b); hr, tali, _ = ayos(w["buhok"], h, b, w["mukha"][0], sum(map(ord, w["mukha"])), w.get("tali")); w["O"], w["K"] = _.O, _.K; o.data.color_attributes.new("Color", "FLOAT_COLOR", "POINT").data.foreach_set("color", [1.] * (4 * len(o.data.vertices))); hair += [hr, o]
