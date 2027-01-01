@@ -171,6 +171,8 @@ struct Parked {
     belt: u16,
 }
 
+/// Layo (m) mula sa putok ng kanyon ng tanke na tiyak na patay.
+const KANYON_PATAY: f32 = 5.0;
 /// Bala o rocket sa hangin.
 struct Lipad {
     by: u8,
@@ -2294,6 +2296,7 @@ impl Game {
     }
 
     /// Granada, rocket o bala ng mortar.
+    /// Pagsabog ng kahit anong may `blast`.
     fn explode(&mut self, owner: usize, pos: Vec3, w: WeaponId) {
         let (radius, power, steel) = w.stats().blast.unwrap_or((FRAG_RADIUS, w.stats().damage, 620.0));
         for k in 0..self.cars.len() {
@@ -2307,7 +2310,7 @@ impl Game {
                 self.hurt_car(k, steel * k_ * (1.0 - d / radius), Some(owner as u8));
             }
         }
-        let size = match w { WeaponId::Rpg | WeaponId::Drone => 1.35, WeaponId::Mortar => 1.6, WeaponId::Kanyon => 1.45, WeaponId::C4 => 1.65, WeaponId::Trip => 1.2, _ => 1.0 };
+        let size = match w { WeaponId::Rpg | WeaponId::Drone => 1.35, WeaponId::Mortar => 1.6, WeaponId::Kanyon => 1.75, WeaponId::C4 => 1.65, WeaponId::Trip => 1.2, _ => 1.0 };
         self.out.push((To::Near(pos, 1100.0, 255), true, ServerMsg::Boom { pos, size }));
         self.sabugin(pos, size, owner as u8);
         self.sabayan(pos, radius * 0.7);
@@ -2334,8 +2337,11 @@ impl Game {
             }
             let c = p.sim.pos + Vec3::Y * p.sim.height() * 0.6;
             let d = c.distance(pos);
-            if d < radius && self.world.line_of_sight(pos, c) {
-                let dmg = power * (1.0 - d / radius).powf(0.8);
+            // kanyon: hindi sapat na panangga ang mababang umbok ng lupa kung kita pa ang ulo
+            let ulo = p.sim.pos + Vec3::Y * p.sim.height() * 0.95;
+            if d < radius && (self.world.line_of_sight(pos, c) || w == WeaponId::Kanyon && self.world.line_of_sight(pos, ulo)) {
+                // kanyon: patay agad ang malapit sa putok, kahit anong vest; sa labas nito, humihina hanggang sa dulo
+                let dmg = if w != WeaponId::Kanyon { power * (1.0 - d / radius).powf(0.8) } else if d < KANYON_PATAY { 500.0 } else { power * ((radius - d) / (radius - KANYON_PATAY)).powf(0.8) };
                 self.hurt(owner, j, dmg, w, Part::Body, pos);
             }
         }
@@ -3265,6 +3271,41 @@ mod tests {
                 assert!((car(&g).yaw - was).abs() > 0.15 && worst < 0.5 + far * 0.012, "lumiliko {worst}");
             }
             g.alight(a, true);
+        }
+    }
+    /// Kanyon: patay ang malapit kahit may pinakamakapal na vest, sugatan ang mas malayo, at isang tama lang ang karaniwang sasakyan, tatlo ang tanke.
+    #[test]
+    fn a_tank_shell_kills_everyone_close_to_it() {
+        let hit = |w: WeaponId, d: f32, vest: u8| {
+            let (mut g, a, b) = two_people();
+            let at = Vec3::new(70.0, 0.0, 150.0);
+            // sa itaas ng lahat ng bubong, para walang harang
+            let p = at.with_y(g.world.height(at.x, at.z) + 60.0);
+            stand(&mut g, a, p + Vec3::X * 60.0);
+            stand(&mut g, b, p);
+            let v = g.players[b].as_mut().unwrap();
+            (v.squad, v.shield, v.sim.vest) = (99, 0, (vest, VEST[vest as usize].1));
+            g.explode(a, p + Vec3::Y * 1.0 + Vec3::X * d, w);
+            let v = g.players[b].as_ref().unwrap();
+            if v.alive { v.hp } else { 0.0 }
+        };
+        for vest in 0..4 {
+            let l: Vec<String> = [0.5, 3.0, 4.8, 6.0, 8.0, 10.0].iter().map(|d| format!("{d} m: {:.0}", hit(WeaponId::Kanyon, *d, vest))).collect();
+            println!("vest {vest}: natirang HP {}", l.join(", "));
+            assert!(hit(WeaponId::Kanyon, 0.5, vest) <= 0.0 && hit(WeaponId::Kanyon, 4.7, vest) <= 0.0);
+            assert!(hit(WeaponId::Kanyon, 9.5, vest) > 20.0 && hit(WeaponId::Kanyon, 11.5, vest) == 100.0);
+        }
+        let shots = |w: WeaponId, k: Ride| {
+            let (mut g, a, _) = two_people();
+            let c = Car::park(k, 0.0, -120.0, 0.0, &g.world);
+            g.cars.push(Parked { car: c, paint: 0, hp: k.stats().hp, seats: [None; SEATS], awake: 0, by: None, burn: None, crash: 0, belt: 0 });
+            let i = g.cars.len() - 1;
+            (1..30).find(|_| { let at = g.cars[i].car.at(0.0, 1.0, k.stats().hull[0].1 + k.stats().radius); g.explode(a, at, w); g.cars[i].hp <= 0.0 }).unwrap_or(99)
+        };
+        for k in [Ride::Jeep, Ride::Pickup, Ride::Trak, Ride::Dozer, Ride::Tank] {
+            let (c, r) = (shots(WeaponId::Kanyon, k), shots(WeaponId::Rpg, k));
+            println!("{}: kanyon {c}, rpg {r}", k.stats().name);
+            assert!(c <= r && c == match k { Ride::Tank => 3, Ride::Dozer => 2, _ => 1 });
         }
     }
     /// Ang poste ay natutumba sa jeep at tanke, pero kaya nitong pigilan ang tricycle at motor; ang granada ay hindi sapat.

@@ -1,6 +1,8 @@
 Shown on the game's update card. One section per version: "## version", then lines starting with "- ".
 
 ## 0.4.9
+- Tank: a shell now kills anyone within 5 meters of where it lands, whatever vest they wear, and hurts people up to 11 meters away
+- Tank: one direct hit destroys a jeepney, pickup or truck. Another tank takes 3
 - Liwayway and Bituin now wear a sando
 
 ## 0.4.8

@@ -514,7 +514,8 @@ impl World {
     pub fn raycast(&self, o: Vec3, d: Vec3, max_t: f32, bullets: bool) -> Option<RayHit> {
         let mut best = self.ray_ground(o, d, max_t);
         let mut limit = best.map_or(max_t, |b| b.t);
-        let inv = d.recip();
+        // walang eksaktong 0: ang 0 * inf sa gilid ng kahon ay NaN, at nagmumukhang may harang
+        let inv = Vec3::from_array(d.to_array().map(|v| if v == 0.0 { 1e12 } else { v.recip() }));
         // lakad sa mga cell ng grid (DDA)
         let (mut gx, mut gz) = (gi(o.x) as i32, gi(o.z) as i32);
         let (sx, sz) = (if d.x > 0.0 { 1 } else { -1 }, if d.z > 0.0 { 1 } else { -1 });

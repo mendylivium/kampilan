@@ -169,8 +169,8 @@ impl WeaponId {
             },
             Self::Kanyon => &const {
                 Weapon {
-                    name: "CANNON", file: "kanyon", ammo: None, auto: false, damage: 170.0, head_mult: 1.0, rpm: 14.0, mag: 1, reload: 4.2, draw: 0.5, spread: [0.0; 4], recoil: (0.0, 0.0),
-                    aim_fov: 1.0, move_mult: 1.0, range: 1400.0, speed: 210.0, drag: 0.0, gravity: 9.8, zero: 0.0, blast: Some((7.4, 170.0, 1500.0)), desc: "", ..BASE
+                    name: "CANNON", file: "kanyon", ammo: None, auto: false, damage: 190.0, head_mult: 1.0, rpm: 14.0, mag: 1, reload: 4.2, draw: 0.5, spread: [0.0; 4], recoil: (0.0, 0.0),
+                    aim_fov: 1.0, move_mult: 1.0, range: 1400.0, speed: 210.0, drag: 0.0, gravity: 9.8, zero: 0.0, blast: Some((11.0, 190.0, 2750.0)), desc: "", ..BASE
                 }
             },
             Self::Kal50 => &const {
