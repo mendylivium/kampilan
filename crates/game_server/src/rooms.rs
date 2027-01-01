@@ -186,7 +186,7 @@ impl Hall {
                 }
                 let name = clean(&rules.name, 24);
                 let name = if name.is_empty() { format!("{}'s room", g.who) } else { name };
-                let rules = Rules { name: name.clone(), squad: rules.squad.clamp(1, 4), max: rules.max.clamp(2, if rules.laro.royale() { MAX_PLAYERS as u8 } else { SMALL_MAX }), bots: rules.bots.min(MAX_PLAYERS as u8), skill: rules.skill.min(100), ..rules };
+                let rules = Rules { name: name.clone(), squad: rules.squad.clamp(1, 4), max: rules.max.clamp(2, rules.laro.max()), bots: rules.bots.min(MAX_PLAYERS as u8), skill: rules.skill.min(100), ..rules };
                 let code = rules.private.then(|| {
                     let mut rng = rand::rng();
                     loop {

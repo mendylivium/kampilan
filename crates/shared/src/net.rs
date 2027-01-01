@@ -102,6 +102,8 @@ pub enum ClientMsg {
     Chat(String),
     /// Klase sa susunod na buhay (KLASE).
     Klase(u8),
+    /// Invasion: saan babalik (puwesto sa SUNOD, o KAHIT_SAAN).
+    Saan(u8),
     /// Lumipat sa kabilang panig.
     Panig,
 }

@@ -108,6 +108,8 @@ pub struct Session {
     pub laban: Laban,
     hawak: f32,
     klase: u8,
+    /// Invasion: napiling lugar ng pagbalik.
+    pub saan: u8,
     /// Tick ng pagbalik kapag namatay.
     pub balik: Option<u32>,
     /// Bagong buhay: humarap dito pagdating ng unang puwesto.
@@ -170,7 +172,7 @@ pub fn connect(join: Join, world: Arc<World>) -> Result<Session, String> {
         Join::Practice { bots, skill, squad, lobby, sky, laro, arena } => {
             let stop = Arc::new(AtomicBool::new(false));
             let (tx, rx) = std::sync::mpsc::channel();
-            let cfg = game_server::Config { name: "Practice".into(), bind: ([127, 0, 0, 1], 0).into(), fill: bots, skill, squad, lobby, sky, laro, arena, seats: if laro.royale() { MAX_PLAYERS } else { SMALL_MAX as usize }, ..Default::default() };
+            let cfg = game_server::Config { name: "Practice".into(), bind: ([127, 0, 0, 1], 0).into(), fill: bots, skill, squad, lobby, sky, laro, arena, seats: laro.max() as usize, ..Default::default() };
             let flag = stop.clone();
             std::thread::spawn(move || {
                 if let Err(e) = game_server::run(cfg, flag, move |a| { tx.send(a).ok(); }) {
@@ -207,7 +209,7 @@ impl Session {
     /// Bagong laban sa kasalukuyang koneksyon.
     fn over(net: Net, world: Arc<World>) -> Session {
         Session {
-        laban: Laban::default(), hawak: 0.0, klase: 255, balik: None, humarap: None, net, room: None, hello: false, auto: true, anyo: 0, world, id: None, server: String::new(), roster: HashMap::new(), me: None,
+        laban: Laban::default(), hawak: 0.0, klase: 255, saan: KAHIT_SAAN, balik: None, humarap: None, net, room: None, hello: false, auto: true, anyo: 0, world, id: None, server: String::new(), roster: HashMap::new(), me: None,
         prev: None, pending: VecDeque::new(), seq: 0, acc: 0.0, error: Vec3::ZERO, corrections: 0, hp: 0, tick: None, last_snap: 0,
         remotes: HashMap::new(), frags: HashMap::new(), cars: HashMap::new(), crates: HashMap::new(), drones: HashMap::new(), loot: HashMap::new(), bomba: vec![], loot_rev: 0, zone: Zone { from: (Vec2::ZERO, 9999.0), to: (Vec2::ZERO, 9999.0), start: 0, end: 1, stage: 0, dps: 0.0 }, plane: None, alive: 0, squads: 0, left: 0, phase: Phase::Lobby, result: None, watch: None, dead_for: 0.0, bleed: HashMap::new(), helps: HashMap::new(),
         }
@@ -506,7 +508,10 @@ pub fn receive(
                 ServerMsg::Result { place, of, kills } => s.result = Some((*place, *of, *kills)),
                 ServerMsg::Spawned { id } if Some(*id) == s.id => {
                     // sa maliit na mapa: nakaharap agad sa gitna
-                    if let Some(a) = (!s.laban.laro.royale()).then(|| &s.world.arenas[s.laban.arena as usize % s.world.arenas.len()]) {
+                    if s.laban.laro == Laro::Salakay {
+                        // sa pinakamalapit na pinaglalabanan; malalaman kapag dumating na ang puwesto
+                        s.humarap = Some(Vec2::INFINITY);
+                    } else if let Some(a) = crate::laro::arena(s) {
                         s.humarap = Some(a.mid);
                     }
                     (s.result, s.balik) = (None, None);
@@ -519,6 +524,8 @@ pub fn receive(
     }
     if let (Some(to), Some(m)) = (s.humarap, s.me) {
         s.humarap = None;
+        let here = Vec2::new(m.pos.x, m.pos.z);
+        let to = if to.is_finite() { to } else { (0..LUGAR).filter(|k| s.laban.salakay.bukas(*k)).map(|k| Vec2::new(s.world.bandila[k].x, s.world.bandila[k].z)).min_by(|a, b| a.distance(here).total_cmp(&b.distance(here))).unwrap_or(here + Vec2::NEG_Y) };
         (wish.yaw, wish.pitch) = ((m.pos.x - to.x).atan2(m.pos.z - to.y), 0.0);
     }
     // interpolation ng iba

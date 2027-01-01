@@ -6,7 +6,7 @@ const HELP: &str = "Kampilan game server
   --name NAME         name in the server list
   --port N            UDP port (default 27100)
   --public HOST:PORT  address the players connect to
-  --mode M            royale, tdm, ffa, capture or bomb (default royale)
+  --mode M            royale, invasion, tdm, ffa, capture or bomb (default royale)
   --map M             talipapa, daungan, kuta or baryo, for every mode except royale (default: changes every match)
   --bots N            fill with bots up to N players (0 = none)
   --skill 0..1        how good the bots are
@@ -46,6 +46,7 @@ fn main() {
                     "ffa" => shared::Laro::Ffa,
                     "capture" => shared::Laro::Abc,
                     "bomb" => shared::Laro::Bomba,
+                    "invasion" => shared::Laro::Salakay,
                     _ => fail(&a),
                 }
             }
@@ -66,7 +67,8 @@ fn main() {
         }
     }
     if !c.laro.royale() {
-        (c.squad, c.seats, c.fill) = (1, shared::SMALL_MAX as usize, c.fill.min(shared::SMALL_MAX as usize));
+        let max = c.laro.max() as usize;
+        (c.squad, c.seats, c.fill) = (1, max, c.fill.min(max));
     }
     c.bind.set_port(port);
     c.public = public.unwrap_or_else(|| format!("127.0.0.1:{port}"));

@@ -154,6 +154,8 @@ pub struct Core {
     pub plants: Vec<Plant>,
     pub pois: Vec<(String, Vec3)>,
     pub arenas: Vec<crate::Arena>,
+    /// Kinatatayuan ng mga bandila ng Invasion, ayon sa `SUNOD`.
+    pub bandila: [Vec3; crate::LUGAR],
     pub loot: Vec<Vec3>,
     pub wires: Vec<(u32, u32, u8)>,
     pub cars: Vec<(crate::Ride, Vec3, f32)>,
@@ -208,7 +210,7 @@ impl World {
             }
         }
         assert_eq!(h.len(), HM * HM);
-        let mut w = Core { name: raw.name, marupok: vec![], owner: vec![], gusali: vec![], bgrid: vec![vec![]; GN * GN], boxes: vec![], objects: vec![], plants: vec![], pois: vec![], arenas: vec![], loot: vec![], wires: raw.kable, cars: vec![], h, extents: HashMap::new(), grid: vec![vec![]; GN * GN] };
+        let mut w = Core { name: raw.name, marupok: vec![], owner: vec![], gusali: vec![], bgrid: vec![vec![]; GN * GN], boxes: vec![], objects: vec![], plants: vec![], pois: vec![], arenas: vec![], bandila: Default::default(), loot: vec![], wires: raw.kable, cars: vec![], h, extents: HashMap::new(), grid: vec![vec![]; GN * GN] };
         for (n, d) in &raw.prefabs {
             let e = d.boxes.iter().fold((Vec3::MAX, Vec3::MIN), |a, b| (a.0.min(Vec3::new(b.0, b.1, b.2)), a.1.max(Vec3::new(b.3, b.4, b.5))));
             w.extents.insert(n.clone(), e);
@@ -300,7 +302,25 @@ impl World {
         }
         w.owner.resize(w.boxes.len(), WALA);
         assert!(w.marupok.len() < GUSALI as usize && w.gusali.len() < 5000);
-        World { gone: World::blank(w.marupok.len()), sira: Sira::new(&w.gusali), core: Arc::new(w) }
+        let mut w = World { gone: World::blank(w.marupok.len()), sira: Sira::new(&w.gusali), core: Arc::new(w) };
+        let flags = crate::SUNOD.map(|n| w.bukana(w.pois.iter().find(|p| p.0 == n).expect("lugar").1));
+        Arc::get_mut(&mut w.core).unwrap().bandila = flags;
+        w
+    }
+    /// Pinakamalapit na patag at walang bubong na puwedeng tayuan ng bandila.
+    fn bukana(&self, p: Vec3) -> Vec3 {
+        for k in 0..2400 {
+            // paikot palabas, pantay ang layo ng mga sinusubok
+            let (r, a) = ((k as f32).sqrt() * 1.3, k as f32 * 2.399963);
+            let (x, z) = (p.x + r * a.cos(), p.z + r * a.sin());
+            let y = self.height(x, z);
+            let flat = (0..8).all(|i| { let a = i as f32 * 0.7854; (self.height(x + 3.5 * a.cos(), z + 3.5 * a.sin()) - y).abs() < 0.55 });
+            let at = Vec3::new(x, y, z);
+            if y > 0.8 && flat && !self.overlaps(at + Vec3::new(-2.4, 0.4, -2.4), at + Vec3::new(2.4, 14.0, 2.4)) {
+                return at;
+            }
+        }
+        p
     }
     fn blank(n: usize) -> Vec<AtomicU64> {
         (0..n.div_ceil(64)).map(|_| AtomicU64::new(0)).collect()

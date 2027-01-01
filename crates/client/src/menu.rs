@@ -8,7 +8,7 @@ use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
-use shared::{ANY_MAP, KLASE, LOOKS, Laro, SMALL_MAX, net::{ClientMsg, MAX_PLAYERS, Phase, RoomReq, Rules, api}};
+use shared::{ANY_MAP, KLASE, LOOKS, Laro, net::{ClientMsg, Phase, RoomReq, Rules, api}};
 use std::sync::{Mutex, mpsc};
 
 #[derive(Message)]
@@ -203,7 +203,7 @@ pub fn clicks(
                 m.refresh(&s);
             }
         }
-        Act::Practice(skill) => enter(Join::Practice { bots: if m.laro.royale() { 40 } else { 12 }, skill, squad: if m.laro.royale() { s.squad.clamp(1, 4) as usize } else { 1 }, lobby: if m.laro.royale() { 14.0 } else { 6.0 }, sky: m.sky, laro: m.laro, arena: m.arena }, &mut commands, &mut next, &mut notice, &isla),
+        Act::Practice(skill) => enter(Join::Practice { bots: if m.laro.malaki() { 40 } else { 12 }, skill, squad: if m.laro.royale() { s.squad.clamp(1, 4) as usize } else { 1 }, lobby: if m.laro.royale() { 14.0 } else { 6.0 }, sky: m.sky, laro: m.laro, arena: m.arena }, &mut commands, &mut next, &mut notice, &isla),
         Act::Direct => match connect(Join::Direct(s.address.clone()), isla.0.clone()) {
             Ok(x) => {
                 hall.dial(x);
@@ -229,13 +229,13 @@ pub fn clicks(
             hall.ask(RoomReq::Create { who: s.name.clone(), rules: Rules { name: m.room.clone(), private: m.private, squad: s.squad.clamp(1, 4), max: m.seats, bots: m.bots, skill: m.skill, sky: m.sky, laro: m.laro, arena: m.arena } });
         }
         Act::Private => m.private = !m.private,
-        Act::Seats(d) => { let top = if m.laro.royale() { MAX_PLAYERS as i16 } else { SMALL_MAX as i16 }; m.seats = (m.seats as i16 + d as i16).clamp(2, top) as u8 }
-        Act::Bots(d) => { let (top, d) = if m.laro.royale() { (MAX_PLAYERS as i16, d as i16) } else { (SMALL_MAX as i16, d.signum() as i16 * 2) }; m.bots = (m.bots as i16 + d).clamp(0, top) as u8 }
+        Act::Seats(d) => { let top = m.laro.max() as i16; m.seats = (m.seats as i16 + d as i16).clamp(2, top) as u8 }
+        Act::Bots(d) => { let (top, d) = (m.laro.max() as i16, if m.laro.malaki() { d as i16 } else { d.signum() as i16 * 2 }); m.bots = (m.bots as i16 + d).clamp(0, top) as u8 }
         Act::Laro(d) => {
             let n = Laro::ALL.len() as i8;
             let old = m.laro;
             m.laro = Laro::ALL[(m.laro as i8 + d).rem_euclid(n) as usize];
-            if old.royale() != m.laro.royale() { (m.seats, m.bots) = if m.laro.royale() { (16, 40) } else { (12, 12) } }
+            if old != m.laro { (m.seats, m.bots) = match m.laro { Laro::Royale => (16, 40), Laro::Salakay => (40, 40), _ => (12, 12) } }
         }
         Act::Mapa(d) => {
             let n = isla.0.arenas.len() as i8 + 1;
@@ -389,7 +389,7 @@ pub fn draw(up: Res<crate::update::Update>, mut commands: Commands, mut m: ResMu
     let mode = |p: &mut ChildSpawnerCommands| {
         step(p, "Mode", m.laro.name().into(), Act::Laro(-1), Act::Laro(1));
         text(p, m.laro.about().into(), 13.0, DIM);
-        if !m.laro.royale() {
+        if !m.laro.malaki() {
             step(p, "Map", isla.0.arenas.get(m.arena as usize).map_or("Random".into(), |a| a.name.clone()), Act::Mapa(-1), Act::Mapa(1));
         }
     };

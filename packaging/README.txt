@@ -6,6 +6,7 @@ Keep the program and the assets folder side by side. After a crash there is a cr
 
 GAME MODES
 Battle Royale: jump from the plane, find gear, stay in the zone, be the last one standing.
+Invasion: attackers take the island place by place. Defenders have 2 minutes to win a place back.
 Team Deathmatch: two teams, first to 40 kills. Free for All: first to 20 kills.
 Capture Points: stand in A, B or C to take it. Each point you hold scores every second. First to 300.
 Bomb Site: attackers plant the bomb at A or B (hold F for 4 seconds), defenders defuse it (hold F for 6 seconds).

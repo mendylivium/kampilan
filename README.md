@@ -2,7 +2,7 @@
 
 <p align="center">
   A shooter built with Rust and Bevy, set on a Philippine island.<br>
-  <b>Windows and Linux · battle royale, team deathmatch, free for all, capture points and bomb site · bots · jeepneys, motorcycles, a tank and a backhoe · revive your squad · voice chat · private rooms on your own server</b>
+  <b>Windows and Linux · battle royale, invasion, team deathmatch, free for all, capture points and bomb site · bots · jeepneys, motorcycles, a tank and a backhoe · revive your squad · voice chat · private rooms on your own server</b>
 </p>
 
 <p align="center"><img src="docs/screenshots/banner.jpg" alt="Players fighting on the main street of San Pedro" width="100%"></p>
@@ -50,6 +50,7 @@ All screenshots come from the game engine; some are posed scenes. The weapon pic
 ## Features
 
 - **Battle royale**: jump from the plane, find weapons, stay inside the shrinking zone, be the last one standing
+- **Invasion**: two teams fight over the whole island, place by place, with supplies, tanks and a 2-minute window to win back what was lost
 - **Four more modes on small maps**: Team Deathmatch, Free for All, Capture Points and Bomb Site, for up to 16 players, with bots filling the empty places
 - **Solo or squads** of up to 4 in battle royale
 - **A 2 × 2 km island** with ten named places: towns, a pier, a school, a military camp, a resort, a mine, rice fields and a radio tower on a mountain
@@ -94,16 +95,26 @@ A battle royale match lasts about 7 to 8 minutes with 40 players.
 | Mode | Goal | Respawn |
 |---|---|---|
 | Battle Royale | be the last player or squad standing | no, but squad mates can revive you |
+| Invasion | attackers take all 10 places on the island; defenders stop them | attackers after 6 seconds, defenders after 14 |
 | Team Deathmatch | first team to 40 kills, or the most after 8 minutes | after 4 seconds |
 | Free for All | first player to 20 kills, or the most after 8 minutes | after 4 seconds |
 | Capture Points | first team to 300. Every point you hold scores 1 per second | after 4 seconds |
 | Bomb Site | first team to 5 rounds | next round |
 
+**Invasion** uses the whole battle royale island, with its vehicles and breakable buildings, for up to 60 players. The places are fought over in five sectors of two: Pier and Resort, San Pedro and Tabing-Dagat, Bukid and Kampo, Baryo Itaas and Eskwela, Tore and Minahan.
+
+- Stand inside the ring around the flag, on foot, to take a place. The side with more players there wins it, faster with a bigger lead.
+- When the attackers take a place, the defenders have 2 minutes to win it back. After that it is gone for good, and the attackers can spawn there.
+- Attackers share a pool of lives. They lose if it runs out, or if a sector takes longer than 12 minutes. Every place they secure adds more lives.
+- While dead, pick where to spawn with Q and E. Defenders can spawn in any place they still have.
+- Each place has three supply crates that refill your ammo, bandages, grenades and armor. An opened crate fills up again after 45 seconds. A plane drops an extra crate at every secured place, and now and then at the front line.
+- Both teams get a tank, jeepneys and pickups in every sector. The teams swap sides after each match.
+
 **Capture Points**: stand inside the ring of A, B or C with no enemy in it. One player needs about 6 seconds, more players are faster. A held point stays yours until the other team takes it.
 
 **Bomb Site**: one attacker carries the bomb. At A or B, hold F for 4 seconds to plant it. It explodes after 40 seconds unless a defender holds F next to it for 6 seconds. Defenders also win when the 1:45 runs out before it is planted. If the carrier dies, another attacker picks the bomb up by walking over it. The teams swap sides after round 4.
 
-These four modes use small maps: **Talipapa** (a market around a covered court), **Daungan** (a container yard), **Kuta** (a military post) and **Baryo** (huts and houses). They are islets in the corners of the big map, about 120 × 90 m each, and both halves are mirrored so the sides are even. Leaving the blue ring hurts you.
+Team Deathmatch, Free for All, Capture Points and Bomb Site use small maps: **Talipapa** (a market around a covered court), **Daungan** (a container yard), **Kuta** (a military post) and **Baryo** (huts and houses). They are islets in the corners of the big map, about 120 × 90 m each, and both halves are mirrored so the sides are even. Leaving the blue ring hurts you.
 
 You start with a loadout, picked in the menu, in the pause menu or with the keys 1 to 8 while you are dead:
 
@@ -390,8 +401,8 @@ Open UDP port 27100 in your firewall. In the game, choose **Play online (rooms)*
 
 | Option | Meaning | Default |
 |---|---|---|
-| `--mode M` | `royale`, `tdm`, `ffa`, `capture` or `bomb` | `royale` |
-| `--map M` | `talipapa`, `daungan`, `kuta` or `baryo`, for every mode except `royale` | changes every match |
+| `--mode M` | `royale`, `invasion`, `tdm`, `ffa`, `capture` or `bomb` | `royale` |
+| `--map M` | `talipapa`, `daungan`, `kuta` or `baryo`, for every mode except `royale` and `invasion` | changes every match |
 | `--squad N` | players per squad in battle royale, 1 to 4 | 1 |
 | `--bots N` | fill the match with bots up to N players, 0 for none | 40 |
 | `--skill 0..1` | how good the bots are | 0.5 |

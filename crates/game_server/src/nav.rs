@@ -132,6 +132,30 @@ impl Nav {
         self.spent[3] += 1.0;
         r
     }
+    /// Mga 4 m na parisukat na nalalakad mula rito sa loob ng layong ito, at ang haba ng lakad (m).
+    pub fn abot(&mut self, w: &World, from: Vec3, r: f32) -> Vec<(Vec3, f32)> {
+        let s = wi(from.z) * WN + wi(from.x);
+        self.stamp += 1;
+        let st = self.stamp;
+        self.big[s as usize] = (0, -1, st);
+        let mut out = vec![];
+        let mut q = std::collections::VecDeque::from([s]);
+        while let Some(c) = q.pop_front() {
+            let p = wpos(c, w);
+            let d = self.big[c as usize].0;
+            if self.g.wide[c as usize] > 0 { out.push((p, d as f32 * WIDE)); }
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (a, b) = (c % WN + dx, c / WN + dz);
+                if a < 0 || b < 0 || a >= WN || b >= WN { continue }
+                let k = b * WN + a;
+                let n = wpos(k, w);
+                if self.g.wide[k as usize] == 0 || self.big[k as usize].2 == st || Vec2::new(n.x - from.x, n.z - from.z).length() > r { continue }
+                self.big[k as usize] = (d + 1, c, st);
+                q.push_back(k);
+            }
+        }
+        out
+    }
     fn route_(&mut self, w: &World, from: Vec3, to: Vec3) -> Vec<Vec3> {
         let near = |p: Vec3| {
             let (x, z) = (wi(p.x), wi(p.z));

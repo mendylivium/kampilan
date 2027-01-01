@@ -96,7 +96,19 @@ const SHOTS: &[(&str, Cond, f32, f32)] = &[
     ("15_resulta", |s, _| matches!(s.phase, net::Phase::Ended(_)), 1.0, 700.0),
 ];
 
-/// Kapareho, para sa maliliit na mapa (KMP_LARO=1..4).
+/// Invasion (KMP_LARO=1).
+const SALAKAY: &[(&str, Cond, f32, f32)] = &[
+    ("s1_simula", |s, _| s.phase == net::Phase::Playing, 1.5, 30.0),
+    ("s2_mapa", |_, _| true, 0.2, 9.0),
+    ("s3_bandila", |s, m| s.phase == net::Phase::Playing && s.world.bandila.iter().any(|b| b.distance(m.pos) < 26.0), 1.0, 90.0),
+    ("s4_agaw", |s, _| s.laban.salakay.kandado.iter().any(|k| *k > 0), 3.0, 240.0),
+    ("s5_patay", |s, _| s.me.is_none() && s.phase == net::Phase::Playing, 2.5, 200.0),
+    ("s6_kuha", |s, _| s.laban.salakay.kuha > 0, 1.2, 500.0),
+    ("s7_sektor", |s, _| s.laban.salakay.sektor > 0, 1.5, 500.0),
+    ("s8_patay", |s, _| s.me.is_none() && s.phase == net::Phase::Playing, 2.5, 200.0),
+    ("s9_lista", |_, _| true, 0.2, 9.0),
+];
+/// Kapareho, para sa maliliit na mapa (KMP_LARO=2..5).
 const MALIIT: &[(&str, Cond, f32, f32)] = &[
     ("a_lobby", |s, m| s.phase == net::Phase::Lobby && m.mode == Mode::Walk, 0.6, 20.0),
     ("b_simula", |s, _| s.phase == net::Phase::Playing, 1.2, 20.0),
@@ -160,7 +172,8 @@ pub fn run(
     game_server::PAUSE.store(d.hot > 0, std::sync::atomic::Ordering::Relaxed);
     let i = d.step - 1;
     let small = !s.royale();
-    let Some(&(name, cond, hold, limit)) = (if small { MALIIT } else { SHOTS }).get(i) else {
+    let invasion = s.laban.laro == Laro::Salakay;
+    let Some(&(name, cond, hold, limit)) = (if invasion { SALAKAY } else if small { MALIIT } else { SHOTS }).get(i) else {
         d.wait += dt;
         if d.wait > 2.0 {
             println!("demo tapos: corrections {} ping {} ms", s.corrections, s.ping());
@@ -168,13 +181,13 @@ pub fn run(
         }
         return;
     };
-    game_server::GOD.store(if small { i < 7 } else { i < 12 }, std::sync::atomic::Ordering::Relaxed);
+    game_server::GOD.store(if invasion { i < 4 } else if small { i < 7 } else { i < 12 }, std::sync::atomic::Ordering::Relaxed);
     let me = s.me.unwrap_or(PlayerSim::spawn(Vec3::ZERO, Vec3::ZERO, Mode::Walk));
     let ok = cond(&s, &me);
     d.wait += dt;
     d.held = if ok || d.hot > 0 { d.held + dt } else { 0.0 };
-    d.board = matches!(name, "13_listahan" | "h_lista");
-    big.0 = matches!(name, "07_mapa" | "d_mapa") && d.hot > 0;
+    d.board = matches!(name, "13_listahan" | "h_lista" | "s9_lista");
+    big.0 = matches!(name, "07_mapa" | "d_mapa" | "s2_mapa") && d.hot > 0;
     if (d.held > hold && ok) || d.hot > 0 {
         d.hot += 1;
         game_server::PAUSE.store(true, std::sync::atomic::Ordering::Relaxed);

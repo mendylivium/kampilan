@@ -4,6 +4,7 @@ mod laro;
 mod master;
 pub mod nav;
 mod rooms;
+mod salakay;
 
 use bot::{Bot, Scene, Seen};
 use nav::{Grid, Nav};
@@ -142,6 +143,8 @@ struct Player {
     klase: u8,
     panig: Option<u8>,
     balik: Option<u32>,
+    /// Invasion: pinili niyang babalikan; sa bot, ang lugar na inaasikaso.
+    saan: u8,
     shield: u32,
     masakit: u32,
 }
@@ -332,6 +335,8 @@ impl Game {
             laban: Laban::default(), lihim: Default::default(), left: cfg.lobby, go: false, cfg, world, nav, players: std::array::from_fn(|_| None), frags: vec![], fires: vec![], sira: vec![], liyab: vec![], hulog: vec![], next_drone: 0, sky: cfg_sky, smokes: vec![], bomba: vec![], bomba_bago: false, shells: vec![], crates: vec![], supply: u32::MAX, cargo: None, next_frag: 0, loot: vec![], cars: vec![], tick: 0, phase: Phase::Lobby, zone: idle, plane: None, out: vec![], results: vec![],
         };
         if !g.royale() {
+            // ang unang panig ang mauunang sumalakay; nagpapalitan bawat laban
+            g.laban.attack = 1;
             g.pili_mapa();
         }
         g
@@ -384,7 +389,7 @@ impl Game {
         let look = rand::rng().random_range(0..LOOKS.len()) as u8;
         self.players[id] = Some(Player {
             name, squad: id as u8, look, client, account, bot, sim: PlayerSim::spawn(Vec3::ZERO, Vec3::ZERO, Mode::Walk), hp: 100.0, alive: false, late: false, queue: VecDeque::new(), last_seq: 0, starve: 0, kills: 0, place: 0,
-            history: [None; HISTORY], last_chat: -9.0, fired: -9.0, watch: None, view: Vec3::ZERO, known: HashSet::new(), auto: true, tossed: vec![], ran: 0, voice: (0, 0), fell: None, downs: 0, helping: None, held: 0, deaths: 0, klase: 0, panig: None, balik: None, shield: 0, masakit: 0,
+            history: [None; HISTORY], last_chat: -9.0, fired: -9.0, watch: None, view: Vec3::ZERO, known: HashSet::new(), auto: true, tossed: vec![], ran: 0, voice: (0, 0), fell: None, downs: 0, helping: None, held: 0, deaths: 0, klase: 0, panig: None, balik: None, saan: KAHIT_SAAN, shield: 0, masakit: 0,
         });
         if self.phase == Phase::Lobby {
             self.lobby_spawn(id);
@@ -398,7 +403,7 @@ impl Game {
 
     /// Sa plaza ng bayan naghihintay ang lahat.
     fn lobby_spawn(&mut self, id: usize) {
-        if !self.royale() {
+        if !self.cfg.laro.malaki() {
             return self.isalang(id);
         }
         let mut rng = rand::rng();
@@ -456,7 +461,7 @@ impl Game {
             if !self.royale() && self.phase == Phase::Playing { self.punuan() }
             return;
         }
-        let want = self.cfg.fill.min(if self.royale() { MAX_PLAYERS } else { self.cfg.seats.min(SMALL_MAX as usize) });
+        let want = self.cfg.fill.min(if self.royale() { MAX_PLAYERS } else { self.cfg.seats.min(self.cfg.laro.max() as usize) });
         while self.players.iter().flatten().count() > want {
             let Some(i) = self.players.iter().position(|p| p.as_ref().is_some_and(|p| p.bot.is_some())) else { break };
             self.remove(i);
@@ -569,6 +574,7 @@ impl Game {
             }
             ClientMsg::Room(_) => {}
             ClientMsg::Klase(k) => p.klase = k.min(KLASE.len() as u8 - 1),
+            ClientMsg::Saan(k) => p.saan = if (k as usize) < LUGAR { k } else { KAHIT_SAAN },
             ClientMsg::Panig => self.lipat_panig(id),
             ClientMsg::Open(k) => self.open(id, k as usize),
             ClientMsg::Fly(true) => self.lipad(id),
@@ -978,7 +984,7 @@ impl Game {
         }
         let hot: Vec<Vec3> = self.world.pois.iter().filter(|p| ["Kampo", "Tore", "Minahan"].contains(&p.0.as_str())).map(|p| p.1).collect();
         for at in self.world.loot.clone() {
-            if rng.random_bool(0.16) {
+            if rng.random_bool(0.16) || !self.royale() && self.world.bandila.iter().all(|b| b.distance(at) > 130.0) {
                 continue;
             }
             let rich = hot.iter().any(|h| h.distance(at) < 110.0);
@@ -1053,6 +1059,9 @@ impl Game {
     }
     /// Magpadala ng eroplano: daraan ito sa ibabaw ng lugar sa loob ng susunod na zone.
     fn call_supply(&mut self) {
+        if !self.royale() {
+            return self.padala();
+        }
         let mut rng = rand::rng();
         self.supply = self.tick + ((SUPPLY.1 + rng.random_range(0.0..25.0)) * TICK_HZ as f32) as u32;
         let (c, r) = self.zone.to;
@@ -1062,12 +1071,17 @@ impl Game {
         }
         let spot = (0..300).find_map(|_| self.clear_spot(c + Vec2::from_angle(rng.random_range(0.0..std::f32::consts::TAU)) * r * 0.8 * rng.random_range(0.0f32..1.0).sqrt(), 60.0));
         let Some(pos) = spot else { return };
+        // minsan, tanke ang hulog: isa lang bawat laban
+        let tank = self.cfg.tank.unwrap_or_else(|| rng.random_bool(0.30)) && !self.crates.iter().any(|c| c.tank) && self.cars.len() < 250;
+        self.ihulog(pos, tank);
+    }
+    /// Eroplanong may dalang crate na lalapag dito.
+    fn ihulog(&mut self, pos: Vec3, tank: bool) {
+        let mut rng = rand::rng();
         let a = rng.random_range(0.0..std::f32::consts::TAU);
         let dir = Vec3::new(a.cos(), 0.0, a.sin());
         let wait = 15 * TICK_HZ;
         let from = pos.with_y(PLANE_Y) - dir * PLANE_V * wait as f32 * DT;
-        // minsan, tanke ang hulog: isa lang bawat laban
-        let tank = self.cfg.tank.unwrap_or_else(|| rng.random_bool(0.30)) && !self.crates.iter().any(|c| c.tank) && self.cars.len() < 250;
         self.cargo = Some(Krate { pos, yaw: rng.random_range(-3.1..3.1), air: true, tick: self.tick + wait, open: false, tank });
         let m = ServerMsg::Plane { from, dir, tick: self.tick, cargo: true };
         self.plane = Some(m.clone());
@@ -1079,8 +1093,10 @@ impl Game {
         let at = p.sim.pos;
         let Some(c) = self.crates.get_mut(k).filter(|c| !c.open && !c.tank && c.landed(now) && c.pos.distance(at) < 2.9) else { return };
         c.open = true;
+        if !self.cfg.laro.royale() && !c.air { c.tick = self.tick }
         let c = *c;
         self.out.push((To::All, true, ServerMsg::Crate { id: k as u8, k: c }));
+        self.punuin(id);
         let mut rng = rand::rng();
         let mut out: Vec<(Item, u16)> = vec![];
         let gun = |out: &mut Vec<(Item, u16)>, w: WeaponId, packs: u16| {
@@ -1971,8 +1987,8 @@ impl Game {
     }
     /// Bali na ang puno o guho na ang kubo.
     fn wasakin(&mut self, id: u16, yaw: f32, sunog: bool) {
-        // sa Battle Royale lang nasisira ang mga bagay
-        if !self.royale() || !self.world.sira(id) {
+        // sa malaking mapa lang nasisira ang mga bagay
+        if !self.cfg.laro.malaki() || !self.world.sira(id) {
             return;
         }
         self.liyab.retain(|l| l.0 != id);
@@ -2004,7 +2020,7 @@ impl Game {
     }
     /// Magliyab ang kubo o sari-sari store.
     fn sindihan(&mut self, id: u16, by: u8) {
-        if !self.royale() || self.world.marupok[id as usize].tibay != Tibay::Kubo || self.world.is_gone(id) || self.liyab.iter().any(|l| l.0 == id) {
+        if !self.cfg.laro.malaki() || self.world.marupok[id as usize].tibay != Tibay::Kubo || self.world.is_gone(id) || self.liyab.iter().any(|l| l.0 == id) {
             return;
         }
         self.liyab.push((id, self.tick, by));
@@ -2012,7 +2028,7 @@ impl Game {
     }
     /// Butasin ang mga gusaling abot ng pagsabog.
     fn butasin(&mut self, pos: Vec3, r: f32, by: Option<usize>) {
-        if !self.royale() {
+        if !self.cfg.laro.malaki() {
             return;
         }
         let b = Vec3::splat(r + 0.6);

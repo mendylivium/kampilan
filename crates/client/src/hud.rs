@@ -126,6 +126,8 @@ pub struct Pin {
     on: Map,
     what: What,
 }
+#[derive(Component)]
+pub struct PinTxt(pub u8);
 #[derive(Clone, Copy, PartialEq)]
 pub enum What {
     Me, Mate(u8), Now, Next, Plane, Path, Ping(u8), Down(u8), Crate(u8), Target, Punto(u8),
@@ -166,11 +168,11 @@ fn pins(p: &mut ChildSpawnerCommands, lib: &Library, on: Map) {
     p.spawn((Pin { on, what: What::Next }, ring(PAPER, 1.5)));
     p.spawn((Pin { on, what: What::Path }, Node { height: px(2), ..abs() }, BackgroundColor(GOLD.with_alpha(0.8)), UiTransform::IDENTITY, Visibility::Hidden));
     p.spawn((Pin { on, what: What::Plane }, Node { width: px(10), height: px(10), border_radius: BorderRadius::all(px(2)), ..abs() }, BackgroundColor(GOLD), UiTransform::from_rotation(Rot2::radians(0.785)), Visibility::Hidden));
-    for k in 0..4u8 {
-        // A, B, C at ang bomba
-        p.spawn((Pin { on, what: What::Punto(k) }, Node { width: px(18), height: px(18), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(1.5)), border_radius: BorderRadius::all(px(if k == 3 { 9 } else { 3 })), ..abs() }, BackgroundColor(INK), BorderColor::all(PAPER), Visibility::Hidden)).with_children(|p| { p.spawn((Text::new(["A", "B", "C", "!"][k as usize]), lib.text(12.0), TextColor(PAPER))); });
+    for k in 0..LUGAR as u8 {
+        // A, B, C at ang bomba; A hanggang J sa Invasion
+        p.spawn((Pin { on, what: What::Punto(k) }, Node { width: px(18), height: px(18), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(1.5)), border_radius: BorderRadius::all(px(if k == 3 { 9 } else { 3 })), ..abs() }, BackgroundColor(INK), BorderColor::all(PAPER), Visibility::Hidden)).with_children(|p| { p.spawn((PinTxt(k), Text::new(["A", "B", "C", "!", "E", "F", "G", "H", "I", "J"][k as usize]), lib.text(12.0), TextColor(PAPER))); });
     }
-    for k in 0..8 {
+    for k in 0..30 {
         p.spawn((Pin { on, what: What::Mate(k) }, Node { width: px(9), height: px(9), border_radius: BorderRadius::all(px(5)), border: UiRect::all(px(1)), ..abs() }, BackgroundColor(GREEN), BorderColor::all(Color::BLACK), Visibility::Hidden));
     }
     for k in 0..CRATES as u8 {
@@ -604,7 +606,9 @@ pub fn events(mut commands: Commands, mut msgs: MessageReader<GameMsg>, session:
                         // simula ng laban sa maliit na mapa
                         Phase::Playing if !s.royale() => {
                             sfx.play("start", 0.7, None);
-                            if s.laban.laro != Laro::Bomba {
+                            if s.laban.laro == Laro::Salakay {
+                                h.center = (7.0, if s.squad() == s.laban.attack { "ATTACK" } else { "DEFEND" }.into(), crate::laro::utos(&s));
+                            } else if s.laban.laro != Laro::Bomba {
                                 h.center = (4.0, s.laban.laro.name().to_uppercase(), s.laban.laro.about().into());
                             }
                         }
@@ -756,6 +760,7 @@ pub fn texts(session: Option<Res<Session>>, mut h: ResMut<HudState>, wish: Res<W
                     }
                 }
                 Phase::Ended(_) => format!("Next match in {}", clock(s.left as f32)),
+                _ if s.laban.laro == Laro::Salakay => crate::laro::kalagayan(&s),
                 _ if s.zone.stage == 0 => String::new(),
                 _ if small => {
                     let out = me.is_some_and(|m| Vec2::new(m.pos.x, m.pos.z).distance(zone.0) > zone.1);
@@ -1056,7 +1061,7 @@ pub fn maps(
         if i.rect != r { i.rect = r; }
     }
     for mut v in &mut names { v.set_if_neq(on(arena.is_none())); }
-    for mut t in &mut tag { let n = if arena.is_some() { "DEATHS" } else { "ALIVE" }; if t.0 != n { t.0 = n.into(); } }
+    for mut t in &mut tag { let n = if s.royale() { "ALIVE" } else { "DEATHS" }; if t.0 != n { t.0 = n.into(); } }
     let now = s.zone.now(s.now());
     let plane = s.plane_now();
     let mates: Vec<_> = s.roster.values().filter(|p| s.mate(p.id)).filter_map(|p| s.remotes.get(&p.id).and_then(|r| r.now)).filter(|v| v.flags & F_ALIVE != 0).collect();
@@ -1132,12 +1137,16 @@ pub fn maps(
             What::Punto(i) => {
                 let l = s.laban;
                 let k = i as usize;
-                let p = arena.and_then(|a| match l.laro {
+                let p = if l.laro == Laro::Salakay {
+                    // kupas ang mga lugar na hindi pa o hindi na pinaglalabanan
+                    let w = l.salakay;
+                    (s.phase == Phase::Playing && k < LUGAR && (is_big || w.bukas(k))).then(|| (s.world.bandila[k], crate::laro::kulay(&s, w.puntos[k].owner).with_alpha(if w.bukas(k) { 1.0 } else { 0.45 })))
+                } else { arena.and_then(|a| match l.laro {
                     Laro::Abc if k < 3 => Some((a.points[k], l.points[k].owner.map_or(PAPER, |o| if o == s.squad() { BLUE } else { RED }))),
                     Laro::Bomba if k < 2 => Some((a.sites[k], if l.bomb.site == Some(i) { RED } else { GOLD })),
                     Laro::Bomba if k == 3 && s.phase == Phase::Playing && l.bomb.site.is_none() && l.bomb.carrier.is_none() && s.squad() == l.attack => Some((unpack_pos(l.bomb.pos), GOLD)),
                     _ => None,
-                });
+                }) };
                 match p {
                     Some((a, c)) => {
                         let (x, z, _) = clamp(a.x, a.z);
@@ -1211,7 +1220,9 @@ pub fn tags(win: Query<&Window>, session: Option<Res<Session>>, scale: Res<UiSca
             let mate = s.mate(id);
             let d = r.pos.distance(eye);
             let aimed = || d < 60.0 && s.me.is_some() && hit_player(eye, fwd, &Pose { pos: r.pos, yaw: r.yaw, crouch: r.crouch, prone: r.prone, down: r.flags & shared::net::F_DOWN != 0, tail: 0.0 }).is_some_and(|h| s.world.raycast(eye, fwd, h.0, true).is_none());
-            if (mate || aimed()) && let Some(sd) = soldiers.iter().find(|x| x.id == id) && let Ok(p) = c.world_to_viewport(ct, sd.head) {
+            // sa Invasion, marami ang kakampi: ang malalapit lang ang may pangalan
+            let near = s.laban.laro != Laro::Salakay || d < 90.0;
+            if (mate && near || aimed()) && let Some(sd) = soldiers.iter().find(|x| x.id == id) && let Ok(p) = c.world_to_viewport(ct, sd.head) {
                 show = true;
                 // mas maliit ang camera kaysa sa window kapag binabaan ang render scale
                 let k = c.logical_viewport_size().map_or(1.0, |v| win.single().map_or(1.0, |w| w.width() / v.x));
@@ -1306,7 +1317,7 @@ pub fn board(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, session: O
                     p.spawn((Text::new(["DRAW", "VICTORY", "DEFEAT"][place as usize]), lib.title(84.0), TextColor(c), sh));
                     let l = s.laban;
                     let top = s.roster.values().max_by_key(|p| (p.kills, u16::MAX - p.deaths));
-                    let line = if l.laro.teams() { let me = s.squad().min(1) as usize; format!("{} : {}", l.score[me], l.score[1 - me]) } else { top.map_or(String::new(), |t| format!("{} wins with {} kills", t.name, t.kills)) };
+                    let line = if l.laro == Laro::Salakay { format!("Attackers took {} of {LUGAR} places", l.salakay.kuha.count_ones()) } else if l.laro.teams() { let me = s.squad().min(1) as usize; format!("{} : {}", l.score[me], l.score[1 - me]) } else { top.map_or(String::new(), |t| format!("{} wins with {} kills", t.name, t.kills)) };
                     p.spawn((Text::new(line), lib.title(34.0), TextColor(PAPER), sh));
                     let d = s.id.and_then(|i| s.roster.get(&i)).map_or(0, |p| p.deaths);
                     p.spawn((Text::new(format!("{kills} kills   {d} deaths{}", if l.laro.teams() { top.map_or(String::new(), |t| format!("      Top player: {} ({})", t.name, t.kills)) } else { String::new() })), lib.text(18.0), TextColor(DIM), sh));
@@ -1342,7 +1353,7 @@ pub fn board(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, session: O
                 };
                 if teams {
                     let me = s.squad().min(1) as usize;
-                    p.spawn((Text::new(format!("{}      {}", if side == 0 { "YOUR TEAM" } else { "ENEMY TEAM" }, s.laban.score[if side == 0 { me } else { 1 - me }])), lib.title(18.0), TextColor(if side == 0 { BLUE } else { RED })));
+                    p.spawn((Text::new({ let t = if side == 0 { me } else { 1 - me }; format!("{}      {}", if side == 0 { "YOUR TEAM" } else { "ENEMY TEAM" }, if s.laban.laro != Laro::Salakay { s.laban.score[t].to_string() } else if t == s.laban.attack as usize { "attacking".into() } else { "defending".into() }) }), lib.title(18.0), TextColor(if side == 0 { BLUE } else { RED })));
                 }
                 row(p, ["Name".into(), "Kills".into(), if small { "Deaths".into() } else { "".into() }, "Ping".into()], DIM, false);
                 for i in col {

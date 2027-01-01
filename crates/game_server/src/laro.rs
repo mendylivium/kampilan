@@ -2,10 +2,10 @@
 //! Dalawa ang panig (squad 0 at 1), o kanya-kanya sa Free for All. Bumabalik ang namatay, walang nakadown, at hindi nawawasak ang mga gusali.
 use super::*;
 
-fn ticks(s: f32) -> u32 {
+pub(super) fn ticks(s: f32) -> u32 {
     (s * TICK_HZ as f32) as u32
 }
-fn flat(a: Vec3, b: Vec3) -> f32 {
+pub(super) fn flat(a: Vec3, b: Vec3) -> f32 {
     Vec2::new(a.x - b.x, a.z - b.z).length()
 }
 
@@ -19,6 +19,7 @@ pub(super) struct Lihim {
     next: Option<u32>,
     /// Saang site pupunta ang mga bot sa round na ito.
     site: usize,
+    pub(super) salakay: super::salakay::Lihim,
 }
 
 impl Game {
@@ -33,7 +34,7 @@ impl Game {
         let n = self.world.arenas.len() as u8;
         let old = self.laban.arena;
         let a = if self.cfg.arena < n { self.cfg.arena } else { (old + rand::rng().random_range(1..n)) % n };
-        self.laban = Laban { laro: self.cfg.laro, arena: a, ..Default::default() };
+        self.laban = Laban { laro: self.cfg.laro, arena: a, attack: self.laban.attack, ..Default::default() };
     }
     pub(super) fn sabihin_laban(&mut self) {
         if !self.royale() {
@@ -100,7 +101,7 @@ impl Game {
     }
     /// Sa gitna ng laban: palitan ng bot ang umalis, at alisin ang bot para sa dumating.
     pub(super) fn punuan(&mut self) {
-        let want = self.cfg.fill.min(self.cfg.seats).min(SMALL_MAX as usize);
+        let want = self.cfg.fill.min(self.cfg.seats).min(self.cfg.laro.max() as usize);
         while self.players.iter().flatten().count() > want {
             let n = |t: u8| self.players.iter().flatten().filter(|p| p.squad == t).count();
             let big = if n(1) > n(0) { 1 } else { 0 };
@@ -127,27 +128,31 @@ impl Game {
     /// Pinakamagandang lugar para sa pagbalik: malayo at hindi tanaw ng kalaban.
     fn lugar(&self, id: usize) -> Vec3 {
         let a = self.arena();
-        let mut rng = rand::rng();
         let me = self.players[id].as_ref().unwrap().squad;
-        let foes: Vec<Vec3> = self.players.iter().flatten().filter(|p| p.alive && p.squad != me).map(|p| p.sim.eye()).collect();
-        let mates: Vec<Vec3> = self.players.iter().enumerate().filter(|(i, p)| *i != id && p.as_ref().is_some_and(|p| p.alive)).map(|(_, p)| p.as_ref().unwrap().sim.pos).collect();
         let own: &[Vec3] = if self.laban.laro.teams() { &a.spawns[me.min(1) as usize] } else { &[] };
         // sa Bomb Site at sa simula ng laban, sa sariling dulo lang
         let fixed = self.laban.laro == Laro::Bomba || self.laban.laro.teams() && self.phase != Phase::Playing;
         let own = if self.laban.laro == Laro::Bomba { &a.spawns[(me != self.laban.attack) as usize] } else { own };
         let list = own.iter().map(|p| (*p, 26.0)).chain(a.free.iter().filter(|_| !fixed).map(|p| (*p, 0.0)));
+        self.pinakamaganda(id, list).unwrap_or(Vec3::new(a.mid.x, 4.0, a.mid.y))
+    }
+    /// Sa mga lugar na ito (at dagdag na halaga), ang pinakamalayo at hindi tanaw ng kalaban.
+    pub(super) fn pinakamaganda(&self, id: usize, list: impl Iterator<Item = (Vec3, f32)>) -> Option<Vec3> {
+        let mut rng = rand::rng();
+        let me = self.players[id].as_ref().unwrap().squad;
+        let foes: Vec<Vec3> = self.players.iter().flatten().filter(|p| p.alive && p.squad != me).map(|p| p.sim.eye()).collect();
+        let mates: Vec<Vec3> = self.players.iter().enumerate().filter(|(i, p)| *i != id && p.as_ref().is_some_and(|p| p.alive)).map(|(_, p)| p.as_ref().unwrap().sim.pos).collect();
         let score = |(p, plus): (Vec3, f32), r: f32| {
             let near = foes.iter().map(|f| f.distance(p)).fold(70.0, f32::min);
             let seen = foes.iter().any(|f| f.distance(p) < 70.0 && self.world.line_of_sight(*f, p + Vec3::Y * 1.2));
             let full = mates.iter().any(|m| flat(*m, p) < 1.2);
             near + plus - if seen { 30.0 } else { 0.0 } - if full { 200.0 } else { 0.0 } + r
         };
-        list.map(|s| (s.0, score(s, rng.random_range(0.0..14.0)))).max_by(|a, b| a.1.total_cmp(&b.1)).map_or(Vec3::new(a.mid.x, 4.0, a.mid.y), |s| s.0)
+        list.map(|s| (s.0, score(s, rng.random_range(0.0..14.0)))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|s| s.0)
     }
     /// Buhayin sa maliit na mapa, dala ang klase niya.
     pub(super) fn isalang(&mut self, id: usize) {
-        let at = self.lugar(id);
-        let mid = self.arena().mid;
+        let (at, mid) = if self.cfg.laro == Laro::Salakay { self.lugar_salakay(id) } else { (self.lugar(id), self.arena().mid) };
         let mut rng = rand::rng();
         let tick = self.tick;
         let skill = self.cfg.skill;
@@ -188,8 +193,10 @@ impl Game {
         (self.supply, self.cargo, self.plane) = (u32::MAX, None, None);
         self.zone_arena();
         let (laro, arena) = (self.laban.laro, self.laban.arena);
+        let old = self.laban.attack;
         self.laban = Laban { laro, arena, end: self.tick + laro.secs() * TICK_HZ, ..Default::default() };
         self.lihim = Lihim::default();
+        if laro == Laro::Salakay { self.ihanda(1 - old.min(1)) }
         for p in self.players.iter_mut().flatten() {
             (p.kills, p.deaths, p.place, p.alive) = (0, 0, 0, false);
         }
@@ -260,7 +267,8 @@ impl Game {
             self.laban.score[s as usize & 1] += 1;
         }
         if self.laban.laro != Laro::Bomba {
-            let t = self.tick + ticks(RESPAWN as f32);
+            if self.laban.laro == Laro::Salakay && sq == self.laban.attack { self.laban.salakay.tiket = self.laban.salakay.tiket.saturating_sub(1) }
+            let t = self.tick + ticks(if self.laban.laro == Laro::Salakay { BALIK[(sq != self.laban.attack) as usize] } else { RESPAWN } as f32);
             self.players[to].as_mut().unwrap().balik = Some(t);
             self.out.push((To::One(to as u8), true, ServerMsg::Balik { tick: t }));
         }
@@ -285,13 +293,14 @@ impl Game {
         match self.laban.laro {
             Laro::Abc => self.step_abc(),
             Laro::Bomba => self.step_bomb(),
+            Laro::Salakay => self.step_salakay(),
             _ => {}
         }
         if self.tick % 30 == 0 {
             self.utos();
             self.sabihin_laban();
         }
-        if self.phase != Phase::Playing || self.laban.laro == Laro::Bomba { return }
+        if self.phase != Phase::Playing || matches!(self.laban.laro, Laro::Bomba | Laro::Salakay) { return }
         let goal = self.laban.laro.goal();
         let over = self.tick >= self.laban.end;
         if self.laban.laro == Laro::Ffa {
@@ -413,7 +422,7 @@ impl Game {
         self.out.push((To::All, true, ServerMsg::Round { win, why }));
         self.sabihin_laban();
     }
-    fn tapos(&mut self, win: Option<u8>) {
+    pub(super) fn tapos(&mut self, win: Option<u8>) {
         self.phase = Phase::Ended(win);
         self.left = 14.0;
         let players: Vec<_> = self.players.iter().flatten().filter_map(|p| Some(api::MatchPlayer { account_id: p.account?, kills: p.kills as i32, deaths: p.deaths as i32, won: Some(p.squad) == win })).collect();
@@ -427,6 +436,7 @@ impl Game {
 
     /// Sabihin sa bawat bot kung saan pupunta at kung may pipindutin doon.
     fn utos(&mut self) {
+        if self.laban.laro == Laro::Salakay { return self.utos_salakay() }
         let mut rng = rand::rng();
         let a = self.arena();
         let (points, sites, free) = (a.points, a.sites, a.free.clone());

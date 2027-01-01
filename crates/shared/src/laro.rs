@@ -10,11 +10,13 @@ pub enum Laro {
     Ffa,
     Abc,
     Bomba,
+    /// Invasion: sasalakayin ng isang panig ang buong isla, dalawang lugar bawat sektor.
+    Salakay,
 }
 impl Laro {
-    pub const ALL: [Laro; 5] = [Laro::Royale, Laro::Tdm, Laro::Ffa, Laro::Abc, Laro::Bomba];
+    pub const ALL: [Laro; 6] = [Laro::Royale, Laro::Salakay, Laro::Tdm, Laro::Ffa, Laro::Abc, Laro::Bomba];
     pub fn name(self) -> &'static str {
-        ["Battle Royale", "Team Deathmatch", "Free for All", "Capture Points", "Bomb Site"][self as usize]
+        ["Battle Royale", "Team Deathmatch", "Free for All", "Capture Points", "Bomb Site", "Invasion"][self as usize]
     }
     pub fn about(self) -> &'static str {
         [
@@ -23,23 +25,71 @@ impl Laro {
             "Everyone for themselves. First to 20 kills wins.",
             "Hold A, B and C. More points held, faster score. First to 300 wins.",
             "Attackers plant the bomb at A or B, defenders stop them. No respawn. First to 5 rounds wins.",
+            "The whole island. Attackers take it place by place. Defenders have 2 minutes to win a place back.",
         ][self as usize]
     }
     pub fn royale(self) -> bool {
         self == Laro::Royale
     }
+    /// Sa buong isla ba: may mga sasakyan at gamit, at nasisira ang mga bagay?
+    pub fn malaki(self) -> bool {
+        matches!(self, Laro::Royale | Laro::Salakay)
+    }
+    /// Pinakamaraming tao.
+    pub fn max(self) -> u8 {
+        if self.malaki() { net::MAX_PLAYERS as u8 } else { SMALL_MAX }
+    }
     /// Dalawang panig ba?
     pub fn teams(self) -> bool {
-        matches!(self, Laro::Tdm | Laro::Abc | Laro::Bomba)
+        matches!(self, Laro::Tdm | Laro::Abc | Laro::Bomba | Laro::Salakay)
     }
     pub fn goal(self) -> u16 {
-        [0, 40, 20, 300, 5][self as usize]
+        [0, 40, 20, 300, 5, LUGAR as u16][self as usize]
     }
     /// Segundo ng laban (o ng isang round sa Bomb Site).
     pub fn secs(self) -> u32 {
-        [0, 480, 480, 600, 105][self as usize]
+        [0, 480, 480, 600, 105, 720][self as usize]
     }
 }
+/// Invasion: bilang ng lugar at ng sektor; dalawa ang lugar sa bawat sektor.
+pub const LUGAR: usize = 10;
+pub const SEKTOR: usize = LUGAR / 2;
+/// Pagkakasunod ng mga lugar, mula sa dagat na pinagmumulan ng sumasalakay hanggang sa bundok.
+pub const SUNOD: [&str; LUGAR] = ["Pier", "Resort", "San Pedro", "Tabing-Dagat", "Bukid", "Kampo", "Baryo Itaas", "Eskwela", "Tore", "Minahan"];
+/// Abot ng bandila, at segundo para mabawi ang naagaw bago ito tuluyang mawala.
+pub const SAKOP_R: f32 = 20.0;
+pub const BAWI: u32 = 120;
+/// Segundo bago makabalik sa Invasion: ang sumasalakay, at ang nagtatanggol.
+pub const BALIK: [u32; 2] = [6, 14];
+/// Walang piniling lugar ng pagbalik.
+pub const KAHIT_SAAN: u8 = 255;
+
+/// Kalagayan ng Invasion. Ang mga lugar ay ayon sa pagkakasunod ng `SUNOD` (A hanggang J).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+pub struct Salakay {
+    pub sektor: u8,
+    /// Ilang buhay pa ang natitira sa sumasalakay.
+    pub tiket: u16,
+    pub puntos: [Punto; LUGAR],
+    /// Tick kung kailan tuluyang mapupunta sa sumasalakay; 0 kung hindi nila hawak.
+    pub kandado: [u32; LUGAR],
+    /// Mga lugar na tuluyan nang nakuha (bit bawat lugar).
+    pub kuha: u16,
+}
+impl Salakay {
+    pub fn nakuha(&self, k: usize) -> bool {
+        self.kuha >> k & 1 == 1
+    }
+    /// Pinaglalabanan ngayon.
+    pub fn bukas(&self, k: usize) -> bool {
+        k / 2 == self.sektor as usize && k < LUGAR && !self.nakuha(k)
+    }
+    /// Puwede bang dito bumalik ang panig na ito? Sa pinaglalabanan, sa labas lang nito kapag hindi kanila.
+    pub fn puwede(&self, k: usize, atake: bool) -> bool {
+        k < LUGAR && if atake { self.bukas(k) || self.nakuha(k) } else { !self.nakuha(k) }
+    }
+}
+
 /// Pinakamaraming tao sa maliliit na mapa.
 pub const SMALL_MAX: u8 = 16;
 /// Mapa na pabago-bago bawat laban.
@@ -129,10 +179,11 @@ pub struct Laban {
     pub end: u32,
     pub freeze: u32,
     pub round: u8,
-    /// Panig na umaatake sa Bomb Site.
+    /// Panig na umaatake sa Bomb Site at sa Invasion.
     pub attack: u8,
     pub points: [Punto; 3],
     pub bomb: Pampasabog,
+    pub salakay: Salakay,
 }
 impl Laban {
     pub fn frozen(&self, tick: f32) -> bool {

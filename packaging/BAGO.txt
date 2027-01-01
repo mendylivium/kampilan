@@ -1,5 +1,12 @@
 Shown on the game's update card. One section per version: "## version", then lines starting with "- ".
 
+## 0.4.8
+- New mode: Invasion. Two teams of up to 30 fight over the whole island, place by place, from the Pier (A) to the Minahan (J)
+- Attackers take two places at a time. Defenders have 2 minutes to win a lost place back; after that it is gone and attackers can spawn there
+- While dead, pick where to spawn with Q and E
+- Supply crates in every place refill your ammo, bandages and armor, and fill up again after 45 seconds. Planes drop more
+- Tanks, jeepneys and pickups for both teams in every sector
+
 ## 0.4.7
 - Tank: the shell now lands where the center of the screen points, near or far, in third person and in the scope
 - Tank: the turret turns and lifts faster, and stays on target while you steer or drive on a slope
